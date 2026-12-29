@@ -2,6 +2,32 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#373** Settle how admission lays out and names a member's extra files `#improvement` `#pipeline` *(2026-12-16 → 2026-12-29)*
+  Geoff, 2026-12-17: libraries lean opinionated and correct, and this wants examining before a ruling. Today the audio
+  is fully the server's: record 0081's layout puts each track at `<album artist>/<album>/<track> <title>.flac`
+  (`PlaceAlbum`, `internal/catalog/layout.go`). Extras are not. `ExtraPath` (`layout.go:134-147`) keeps a member's
+  relative path and only makes each component portable, and the gate treats every file that is not audio as an extra
+  (`IsAudio`, `internal/intake/gate/policy.go:68-72`). So `scans/`, `folder.jpg`, `front.jpg`, `cover.png`, `rip.log`,
+  and `notes.txt` land exactly as sent, beside the one `cover.jpg` that `cover-in-files` writes (PR #110). Some players
+  prefer `folder.jpg` over `cover.jpg`, and where the library kept no cover, a member's image becomes the art.
+  Cases: (1) reserve the cover names, which fixes the clash and leaves the rest free; (2) put every non-cover image
+  under one folder such as `Artwork/`, so nothing competes with `cover.jpg`, which is the lean; (3) allowlist the
+  extras the library keeps (artwork, `.cue`, `.log`, booklet PDFs) and refuse the rest. The cost rises with each album
+  admitted and no production album exists yet, so it is cheapest before the launch run over `~/Music` (#207). It is a
+  change to record 0081 (a superseding record) and to `ExtraPath`, and moving an admitted album's extras later means
+  renaming files. Found by `cover-in-files`' security review (PR #110).
+  Geoff ruled on 2026-12-21: "Artwork folder plus the keep-list."
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `extras-layout`
+  closes this.
+  Done: PR #184 (`extras-layout`) merged.
+
+- [x] **#333** Rewrite an admitted album's files when its cover changes, so the files and the library agree again
+  (hook 25; record 0080). `albums.cover_hash` names the picture in the files, and a `covers` row that differs marks
+  the album. Shares the file rewrite with #188's retag. #feature #pictures #milestone:queue (2026-12-14)
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `repair-recovery`
+  closes this, after `repair-journal`.
+  Done: PRs #187 (`repair-journal`) and #192 (`repair-recovery`) merged; #479 holds the open restore case.
+
 - [x] **#476** Wait for the settings to load before the settings capture counts them `#bug` `#infra` *(2026-12-27 → 2026-12-28)*
   The `capture/settings/loaded` rows (`web/scripts/rendered/run.ts:7065`) count settings as soon as the heading
   shows, so a slow load reads 0 rows. Five failed this way in `suite-gate` on PR #188. Left alone, it turns unrelated

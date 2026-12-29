@@ -94,6 +94,33 @@ living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:9
 Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved slice 8's Navidrome import after
 0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`. Only streamer slice 7's report page reads the decision queue, and the rest of slice 7 is built by spec docs/specs/2026-12-19-member-state.md before this milestone closes. Waits on: nothing.
 
+- [ ] **#358** Surface an admission entry that recovery cannot finish `#bug` `#pipeline` *(2026-12-16)*
+  An open journal entry that recovery cannot finish stops all admission until an admin acts: a changed moved file, a held album whose files already moved, or `built_path` stored as an absolute path after a library-root change. It shows only in the log and the stall mail, with no event or doctor row of its own. Found by `admit-recovery`'s security review (PR #106, M1).
+  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `stopped-settle` and
+  `stopped-list` build the server half. The page is the later web spec's, which closes this.
+  Built 2026-12-29: the server half is merged (PRs #201 and #204). What is left is the web spec's page.
+  Placement: milestone queue.
+
+- [ ] **#488** Sync and clean up a new artist directory `#bug` `#pipeline` *(2026-12-29)*
+  `makeParent` in `internal/intake/admit.go` does not sync the parent of a new artist directory, so a power loss just after a move or an admission can lose the album on some filesystems. A refused admission can also leave the directory empty. PRs #201 and #202.
+  Placement: milestone queue.
+
+- [ ] **#489** Look in the library before closing an ended upload's entry `#bug` `#pipeline` *(2026-12-29)*
+  `finish` in `internal/intake/admit.go` closes the entry of a submission that already ended without looking in the library, and the start commit does the same. After a lost commit and a restart that expires the submission, its files stay there with no rows. PR #201.
+  Placement: milestone queue.
+
+- [ ] **#490** Keep the lossy sweep from failing a song that moved `#bug` `#pipeline` *(2026-12-29)*
+  `sweepTracks` in `internal/copies/sweep.go` reads every path once, then encodes for as long as the backlog lasts. A song moved meanwhile is marked failed and gets no lossy copy until a restart. PR #202.
+  Placement: milestone queue.
+
+- [ ] **#491** Count an open repair's folder as taken `#bug` `#pipeline` *(2026-12-29)*
+  `PlaceAlbum` in `internal/catalog/layout.go` does not count an open repair's `final_dir`. While a cut-short move cannot settle, an upload of the same artist and title fails at each pass. PR #202.
+  Placement: milestone queue.
+
+- [ ] **#492** Fetch photos for the artists of a changed release `#bug` `#pictures` *(2026-12-29)*
+  `fillArtists` in `internal/pictures/artists.go` skips an upload that already has artist rows, so the artists of an album's new release get no photo until another upload credits them. PR #206.
+  Placement: milestone queue.
+
 - [ ] **#480** Stop a copy-only backup from miscounting or half-copying a repair `#bug` `#pipeline` *(2026-12-28)*
   `backup.go:141` copies the library before the store, and `guard.go:52` counts repairs toward `--max-delete` on a
   copy-only remote. Left alone, a repair during a backup can leave a mismatched copy or stop the run. PR #187.
@@ -146,20 +173,15 @@ Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved 
   Reworded 2026-12-20: the web paste path is still unbuilt, and the fetch-by-id references moved to the lines above.
   Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `named-release`,
   `ask-decisions`, and `release-repair` build the server half. The page is the later web spec's, which closes this.
+  Built 2026-12-29: the server half is merged (PRs #191, #198, and #206). What is left is the web spec's page.
   Placement: milestone queue.
 - [ ] **#331** Build the repair verbs the catalog spec left out: a query over the catalog's rows and a move of an
   admitted album, as web operations for an admin (record 0070). Retag against a named release is #188's path. Source:
   `docs/specs/2026-12-14-catalog.md`. #feature #pipeline #milestone:queue (2026-12-14)
   Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `album-moves`,
   `release-repair`, and `reports` build the server half. The page is the later web spec's, which closes this.
+  Built 2026-12-29: the server half is merged (PRs #199, #202, and #206). What is left is the web spec's page.
   Placement: milestone queue.
-- [ ] **#333** Rewrite an admitted album's files when its cover changes, so the files and the library agree again
-  (hook 25; record 0080). `albums.cover_hash` names the picture in the files, and a `covers` row that differs marks
-  the album. Shares the file rewrite with #188's retag. #feature #pictures #milestone:queue (2026-12-14)
-  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `repair-recovery`
-  closes this, after `repair-journal`.
-  Placement: milestone queue.
-
 ### library
 
 Builds from: `docs/specs/2026-09-24-visual-identity-design.md` "Open for rung 7", `:370` (living);
@@ -628,17 +650,12 @@ Items that wait for work on a named path.
 - [ ] **#371** Account for `cover.jpg` in the stray-file sweep `#improvement` `#pipeline` *(2026-12-16)*
   `cover.jpg` is a library file with no `submission_files` row. A later stray-file sweep must read `albums.cover_hash` to account for it. Found by `cover-in-files`' security review (PR #110, Low).
   Reworded 2026-12-25: the retag half is `repair-journal` in spec `docs/specs/2026-12-21-decision-queue.md`.
+  Built 2026-12-29: the retag half is merged (PR #187). What is left is the stray-file sweep.
   Placement: on touch `internal/catalog/`.
 
 - [ ] **#372** Decide what an admitted album does when its kept picture's file is lost `#improvement` `#pipeline` *(2026-12-16)*
   A kept picture whose stored file is lost holds its album `accepted`, retried each sweep, until the stall mail reaches the admins. This follows the spec's retry rule, and no fallback to admitting without a cover is built. Found by `cover-in-files`' diff review (PR #110).
   Placement: on touch `internal/intake/admit_cover.go`.
-
-- [ ] **#358** Surface an admission entry that recovery cannot finish `#bug` `#pipeline` *(2026-12-16)*
-  An open journal entry that recovery cannot finish stops all admission until an admin acts: a changed moved file, a held album whose files already moved, or `built_path` stored as an absolute path after a library-root change. It shows only in the log and the stall mail, with no event or doctor row of its own. Found by `admit-recovery`'s security review (PR #106, M1).
-  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `stopped-settle` and
-  `stopped-list` build the server half. The page is the later web spec's, which closes this.
-  Placement: on touch `internal/intake/admit.go`.
 
 - [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
   Nested extras directories are not synced before the plan, so a power loss can drop a nested extra, and recovery then stops for an admin. Found by `admit-recovery` (PR #106).
@@ -1133,6 +1150,26 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#493** Stop two library reads from scanning whole tables `#improvement` `#pipeline` *(2026-12-29)*
+  The `tracks_search_renamed` trigger in migration 0024 scans all of `search_index` for each renamed track, and reading `added` scans the albums table. Both slow down as the library grows. PRs #184 and #206.
+  Placement: unplaced.
+
+- [ ] **#494** Count covers only after they load in the albums rows `#bug` `#infra` *(2026-12-29)*
+  `web/scripts/rendered/albums.ts:203` counts covers before they load, so the row can fail on unchanged code. PR #184.
+  Placement: unplaced.
+
+- [ ] **#495** Keep a failing browser transcript whole `#bug` `#infra` *(2026-12-29)*
+  `web/scripts/rendered/test-events.ts` exits before its output is written, which cuts off a failing transcript and hides the failing row. PR #183.
+  Placement: unplaced.
+
+- [ ] **#496** Drop the no-art warning for a TIFF front cover `#bug` `#upload` *(2026-12-29)*
+  An album whose only art is `front.tif` gets a no-art warning (`internal/intake/gate/album.go:26`). PR #184.
+  Placement: unplaced.
+
+- [ ] **#497** Share the mail send loop `#improvement` `#pipeline` *(2026-12-29)*
+  `notify` in `internal/volume/notice.go` and in `internal/share/notice.go` repeats the loop `adminmail.go` now holds, so a fix to one can miss the others. PR #204.
+  Placement: unplaced.
+
 - [ ] **#486** Keep the header's focus ring clear of the current page's red line in forced colors `#bug` `#web` `#a11y` *(2026-12-28)*
   In forced colors the current place's focus ring touches the line, and no rendered row checks that ring. A comment
   at `web/scripts/gates/g9.ts:583` also counts 94 pairs where the gate counts 96. Found by `one-row-header` (PR #205).
@@ -1373,25 +1410,6 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#389** Share the sign-in limiter with `internal/auth` `#improvement` `#infra` *(2026-12-18)*
   `internal/apppass/limit.go` copies the address keying and keyed buckets of `internal/auth/limit.go`, because `apppass` may not import `auth`. Sharing them needs a new leaf package. Found in `sign-in` (PR #123).
-  Placement: unplaced.
-
-- [ ] **#373** Settle how admission lays out and names a member's extra files `#improvement` `#pipeline` *(2026-12-16)*
-  Geoff, 2026-12-17: libraries lean opinionated and correct, and this wants examining before a ruling. Today the audio
-  is fully the server's: record 0081's layout puts each track at `<album artist>/<album>/<track> <title>.flac`
-  (`PlaceAlbum`, `internal/catalog/layout.go`). Extras are not. `ExtraPath` (`layout.go:134-147`) keeps a member's
-  relative path and only makes each component portable, and the gate treats every file that is not audio as an extra
-  (`IsAudio`, `internal/intake/gate/policy.go:68-72`). So `scans/`, `folder.jpg`, `front.jpg`, `cover.png`, `rip.log`,
-  and `notes.txt` land exactly as sent, beside the one `cover.jpg` that `cover-in-files` writes (PR #110). Some players
-  prefer `folder.jpg` over `cover.jpg`, and where the library kept no cover, a member's image becomes the art.
-  Cases: (1) reserve the cover names, which fixes the clash and leaves the rest free; (2) put every non-cover image
-  under one folder such as `Artwork/`, so nothing competes with `cover.jpg`, which is the lean; (3) allowlist the
-  extras the library keeps (artwork, `.cue`, `.log`, booklet PDFs) and refuse the rest. The cost rises with each album
-  admitted and no production album exists yet, so it is cheapest before the launch run over `~/Music` (#207). It is a
-  change to record 0081 (a superseding record) and to `ExtraPath`, and moving an admitted album's extras later means
-  renaming files. Found by `cover-in-files`' security review (PR #110).
-  Geoff ruled on 2026-12-21: "Artwork folder plus the keep-list."
-  Folded 2026-12-25 into spec `docs/specs/2026-12-21-decision-queue.md`: `extras-layout`
-  closes this.
   Placement: unplaced.
 
 - [ ] **#339** Bound a check's decode time across an album `#improvement` `#upload` *(2026-12-15)*
