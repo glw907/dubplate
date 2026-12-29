@@ -126,7 +126,7 @@ press on its padding leaves the arrow keys and Escape working. A list taller tha
   role={kind === 'choices' ? 'menu' : 'list'}
   aria-labelledby={id}
   class={[
-    'dropdown dropdown-end menu max-h-[calc(100%-1.5rem)] min-w-48 flex-nowrap overflow-y-auto rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4',
+    'dropdown dropdown-end menu max-h-[calc(100%-1.5rem)] min-w-48 flex-nowrap scroll-py-1.5 overflow-y-auto rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4',
     panelClass
   ]}
   onbeforetoggle={focusButton}

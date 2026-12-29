@@ -139,7 +139,7 @@ live region.
       </PopoverMenu>
       <!-- The name's padding hangs past the content's edge, so its text and its panel both end there. -->
       <nav aria-label={MEMBER_STATE.nav_account} class="-me-3 flex min-w-0">
-        <PopoverMenu id="name-menu" kind="links" current={inNameMenu} triggerClass="nav-place group max-w-64 min-w-0 gap-1.5" panelClass="me-3">
+        <PopoverMenu id="name-menu" kind="links" current={inNameMenu} triggerClass="nav-place group max-w-64 min-w-0 gap-1.5" panelClass="supports-[position-area:bottom]:me-3">
           {#snippet trigger()}
             <span class="truncate">{me.name || MEMBER_STATE.nav_account}</span>
             <span class="shrink-0 group-has-[+:popover-open]:hidden"><Icon name="caret-down" size={16} /></span>

@@ -415,7 +415,7 @@ pointer cursor. Header nav links, the theme menu's button, the name, and both me
 
 The record slides home at an object's length. No shipped object opens by moving and no table row
 opens anything, so those two rows wait for the library pages. The items of the theme
-menu and the name menu tint as a line in a menu does. Add music's menus still take daisyUI's fills until they
+menu and the name menu tint as a line in a menu does, and the name menu's links underline. Add music's menus still take daisyUI's fills until they
 are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
 `web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
 these tables in a browser, day and night.

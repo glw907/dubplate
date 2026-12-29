@@ -81,15 +81,14 @@
   }
 
   /*
-   * A place the header leads to underlines, the member's name included. The ink stays, so its contrast holds. A menu's
-   * items take the tint alone.
+   * A link in the header underlines, a menu's links and the member's name included. The ink stays, so its contrast holds.
    */
-  :where(.site-header a:focus-visible:not([popover] *), .nav-place:focus-visible) {
+  :where(.site-header a:focus-visible, .nav-place:focus-visible) {
     text-decoration-line: underline;
   }
 
   @media (hover: hover) {
-    :where(.site-header a:hover:not([popover] *), .nav-place:hover) {
+    :where(.site-header a:hover, .nav-place:hover) {
       text-decoration-line: underline;
     }
   }

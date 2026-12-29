@@ -482,6 +482,23 @@ async function menuProbe(kit: Kit, context: BrowserContext, page: Page, id: stri
 }
 
 /** The focus ring on the item of `panel` that has one. */
+/**
+ * A menu item's underline and whether it carries a fill, once its
+ * transitions end.
+ */
+const itemAnswer = async (item: Locator): Promise<{ line: string; tinted: boolean }> => {
+  await animationsEnd(item);
+  return item.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const probe = document.createElement('canvas').getContext('2d');
+    if (probe) {
+      probe.fillStyle = s.backgroundColor;
+      probe.fillRect(0, 0, 1, 1);
+    }
+    return { line: s.textDecorationLine, tinted: (probe?.getImageData(0, 0, 1, 1).data[3] ?? 0) > 0 };
+  });
+};
+
 const ringIn = (panel: Locator): Promise<string> =>
   panel.evaluate((el) => {
     const item = el.querySelector(':focus-visible');
@@ -540,6 +557,22 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
       want(`${key} moves to`, await focused(), item);
     }
     want('ring', await ringIn(panel), `solid 2px 2px ${await resolvedColor(panel, 'var(--ink-primary)')}`);
+
+    // At rest, then each way an item answers. Sign out is a button, so it tints alone.
+    const members = panel.getByRole('link', { name: TITLES.members, exact: true });
+    const signOut = panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true });
+    await page.mouse.move(3, 3);
+    want('a link at rest', await itemAnswer(members), { line: 'none', tinted: false });
+    want('Sign out focused', await itemAnswer(signOut), { line: 'none', tinted: true });
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    want('a link focused', await itemAnswer(members), { line: 'underline', tinted: true });
+    await page.keyboard.press('Home');
+    await members.hover();
+    want('a link hovered', await itemAnswer(members), { line: 'underline', tinted: true });
+    await signOut.hover();
+    want('Sign out hovered', await itemAnswer(signOut), { line: 'none', tinted: true });
+    await page.mouse.move(3, 3);
 
     await page.keyboard.press('Escape');
     want('Escape closes', await settles(false), true);

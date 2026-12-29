@@ -166,15 +166,15 @@ function headerClear(page: Page): Promise<boolean> {
  * The listening volume link in the header's name menu: its count, and
  * the current page mark on the first. It leaves the menu closed.
  */
-async function volumeNav(page: Page): Promise<{ count: number; current: string | null }> {
+async function volumeNav(page: Page): Promise<{ read: boolean; count: number; current: string | null }> {
   // The admin's links come with the member's name, which replaces the unread "Account".
-  await appears(page.locator('#name-menu').filter({ hasNotText: 'Account' }));
+  const read = await appears(page.locator('#name-menu').filter({ hasNotText: 'Account' }));
   await openNameMenu(page);
   const link = page.locator('.site-header nav').getByRole('link', { name: LISTENING_VOLUME_TITLE, exact: true });
   const count = await link.count();
   const current = count > 0 ? await link.first().getAttribute('aria-current') : null;
   await page.keyboard.press('Escape');
-  return { count, current };
+  return { read, count, current };
 }
 
 /**
@@ -323,7 +323,7 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     const arrival = await kit.visit(context, 'app-passwords');
     const ready = (await showsHeading(arrival.page, APP_PASSWORDS_TITLE)) && (await appears(arrival.page.locator('main:not([aria-busy])')));
     const nav = await volumeNav(arrival.page);
-    return { fixture: ready && arrival.status === 200, property: nav.count === 0, detail: `status ${arrival.status}; listening volume links ${nav.count}` };
+    return { fixture: ready && nav.read && arrival.status === 200, property: nav.count === 0, detail: `status ${arrival.status}; listening volume links ${nav.count}` };
   });
 }
 
