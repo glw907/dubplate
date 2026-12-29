@@ -114,17 +114,14 @@ base-300, so no component needs to know which surface it sits on:
 reads "never text, never a focus or selector indicator". Neutral is the header bar and the shadow
 color. Links, red text, and badge ink use the inks above.
 
-Every focus ring, on every focusable element, is a 2px `--ink-primary` outline at a 2px offset.
-This overrides DaisyUI's per-button `--btn-color` outline, so a fill-only or low-contrast fill
-never becomes a focus indicator. `--ink-primary` clears the 3:1 focus-appearance floor on the
-three bases (4.54:1 or better) and on `label-night`'s neutral header (6.93:1). On `label`'s
-neutral header the same ring measures 2.34:1, below the floor, because "clears on every
-surface" measured the three bases only and neutral is a fourth. The signed-in header's
-`:focus-visible` state also takes a page-colored halo under the ring, `box-shadow: 0 0 0 6px
-var(--color-base-100)`, filling the offset gap and extending 2px past the ring's outer edge so
-`base-100` borders the ring on both sides (W9.1's page-colored-halo mechanism). This keeps
-the ring the one `--ink-primary` color everywhere; the halo is a page-colored addition scoped to
-the header, not a second ring color. Checkbox, toggle, and radio modifiers never take a
+Every focus ring, on every focusable element, is a 2px outline. On the page and inside a menu it is
+`--ink-primary` at a 2px offset. This overrides DaisyUI's per-button `--btn-color` outline, so a
+fill-only or low-contrast fill never becomes a focus indicator. `--ink-primary` clears the 3:1
+focus-appearance floor on the three bases (4.54:1 or better). On `label`'s neutral header bar it
+measures 2.34:1, below the floor, so a control on the bar takes the bar's own ink instead,
+`--color-neutral-content`, day and night: 14.31:1 on `label` and 15.15:1 on `label-night`. The ring of a
+place or of the member's name takes a -4px offset, inside its box, which touches the bar's edge.
+Checkbox, toggle, and radio modifiers never take a
 fill-only color.
 
 A `label-night` primary fill measures 2.94:1 on base-200 and 2.43:1 on base-300. A primary
@@ -141,7 +138,7 @@ adopter-facing setting is `DUBPLATE_THEME_PALETTE=system`. Every document carrie
 `<meta name="color-scheme" content="light dark">`. The theme-color metas use neutral:
 `#1f1b16` for light and `#110f0d` for dark, as a `media` pair when following the system, and
 as one value matching the stamped palette when the cookie overrides it. The theme menu is
-an icon button at the right end of the signed-in header. The icon is the theme on the page, a sun or a
+an icon button in the signed-in header, before the member's name. The icon is the theme on the page, a sun or a
 moon, and the button's name is "Theme". Its items are Light, Dark, and Match device, with a check mark
 beside the one in force. Everyone starts on the server's default, which is Match device unless
 `DUBPLATE_THEME_PALETTE` names another. Sign-in pages have no theme menu. A choice restamps the page at
@@ -150,6 +147,22 @@ stamps `data-theme` from it on the next render. Match device never clears the co
 no cookie takes the server's default. It also puts back the `media` pair of theme-color metas. The menu is
 never a DaisyUI `.theme-controller`: that input switches palettes through a `:has()` branch the inks don't
 follow, and DL R4.6 already bans the pattern.
+
+The signed-in header has one row from 60rem (960px) up and two below it. The one row holds the mark and
+wordmark, then Add music, Your albums, and Playlists, then the theme menu and the member's name at the far
+end. It is 60rem wide and shares the page's center line, because the 40rem page measure leaves a name about
+58px beside three places. Below 60rem the places take a second row and the bar keeps the page's measure.
+The Tab key follows the one-row order at every width.
+
+The name opens a list of links: App passwords, then an admin's pages under "Run the server", then Sign out.
+The button says "Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis
+on screen and keeps its whole text for a screen reader. In the menu, daisyUI's active fill marks the page.
+
+The place you are on stands on a black rectangle, `--color-bar-current`, with a 5px primary line along its
+foot, in full ink and bold. So does the name when the page is one of its menu's. The black is only 1.23:1 on
+`label`'s bar, so the line, the weight, and `aria-current` say it too. In forced colors the place takes an
+outline. The other places are the bar's ink at 78 percent; under the pointer or the keyboard they underline
+and tint.
 
 ## Type
 
@@ -238,7 +251,8 @@ physical world of records, and each keeps DaisyUI's own markup and classes (W5's
 contracts are unchanged):
 
 - Controls carry a 2px border in base-content. Inputs add a faint inset shadow. Focus is a 2px
-  primary outline at a 2px offset, on every focusable element.
+  primary outline at a 2px offset, on every focusable element outside the header's bar, which
+  has a light ring (see "Themes").
 - Badges are squared outlines: IBM Plex Mono, uppercase, letter-spaced, a 2px border in the
   status color, and a transparent fill. Warning badges on `label` use `--ink-warning`.
 - Tabs are daisyUI's `tabs-border`, underlined rather than boxed. The tab strip sits on a 2px
@@ -384,7 +398,9 @@ Every control answers the pointer and the keyboard by its kind.
 
 | Kind of control | Hover | Press | Keyboard focus |
 | --- | --- | --- | --- |
-| A place you can go: links, bar places | Underlines | Nothing more | Ring, and the underline |
+| A link | Underlines | Nothing more | Ring, and the underline |
+| A place on the header bar, the member's name included | Underlines and tints | 14 percent | Ring, tint, and underline |
+| The place you are on | Underlines | Nothing more | Ring, and the underline |
 | A line in a list or menu, a flat button, a tab | Tints: `currentColor` at 8 percent | 14 percent | Ring, and the tint |
 | A menu link | Tints and underlines | 14 percent | Ring, tint, and underline |
 | A raised button | daisyUI's darker fill | Moves 2px into its shadow | Ring |
@@ -394,8 +410,9 @@ Every control answers the pointer and the keyboard by its kind.
 | A table row | daisyUI's `row-hover`, only when the row opens something | Nothing more | Ring on its link |
 | Toggle, select, checkbox, file input, text field | None | None | Ring |
 
-The ring is a 2px `--ink-primary` outline at a 2px offset. Tabs, album figures, and list rows take a
-pointer cursor. Header nav links, the theme menu's button, and its items meet 44px.
+The ring is a 2px `--ink-primary` outline at a 2px offset, and on the header bar it is `--color-neutral-content`.
+Tabs, album figures, and list rows take a
+pointer cursor. Header nav links, the theme menu's button, the name, and both menus' items meet 44px.
 
 | Rule | Value |
 | --- | --- |
@@ -407,8 +424,9 @@ pointer cursor. Header nav links, the theme menu's button, and its items meet 44
 | Reduced motion | Nothing moves, and no delay is left |
 
 The record slides home at an object's length. No shipped object opens by moving and no table row
-opens anything, so those two rows wait for the library pages. The theme menu's items tint as a line in a
-menu does. The other menus still take daisyUI's fills until they are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
+opens anything, so those two rows wait for the library pages. The items of the theme
+menu and the name menu tint as a line in a menu does, and the name menu's links underline. Add music's menus still take daisyUI's fills until they
+are rebuilt. The theme cross-fade is ruled and not yet built. The tokens live in
 `web/src/lib/themes/interaction.css`, and the `component/interaction` rows hold seven controls to
 these tables in a browser, day and night.
 
@@ -416,8 +434,7 @@ these tables in a browser, day and night.
 
 These remain for rung 7, whose uploader and album pages are already Geoff's scheduled design
 review. Each follows the rules above. Geoff ruled the phone header, the tinted alerts, and the
-theme cross-fade (revision 1.4). The phone header keeps the mark and the wordmark until
-navigation arrives. "Refinement" holds the alerts, and "Interaction" names the cross-fade.
+theme cross-fade (revision 1.4). "Refinement" holds the alerts, and "Interaction" names the cross-fade.
 The list view below was shown but not ruled, so rung 7 presents it for a verdict rather than
 building it as settled.
 

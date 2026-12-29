@@ -50,6 +50,10 @@ func (s *Service) ListWaiting(ctx context.Context, actor identity.Actor, granted
 	if err != nil {
 		return ops.ListWaitingResponse{}, err
 	}
+	list.Stopped, err = s.stoppedAlbums(ctx)
+	if err != nil {
+		return ops.ListWaitingResponse{}, err
+	}
 	if named := req.SubmissionID; named != nil &&
 		!slices.ContainsFunc(asks, func(a ops.WaitingAsk) bool { return a.SubmissionID == *named }) {
 		if list.Settled, err = s.settledAsk(ctx, *named); err != nil {

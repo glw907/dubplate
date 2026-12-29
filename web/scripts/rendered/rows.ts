@@ -32,6 +32,8 @@ export interface Kit {
   base: string;
   /** The fixture's site name, which every page title carries. */
   siteName: string;
+  /** The fixture admin's display name. */
+  adminName: string;
   report(row: RowResult): Promise<void>;
   /**
    * Signs `context` in as the fixture's admin or member through a freshly
@@ -215,6 +217,19 @@ export function appears(locator: Locator): Promise<boolean> {
     .waitFor({ timeout: HEADING_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
+}
+
+/** Waits out every animation on `locator`'s element. */
+export const animationsEnd = (locator: Locator): Promise<unknown> =>
+  locator.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+
+/** Opens the header's name menu, waits out the panel's entrance, and returns the panel. */
+export async function openNameMenu(page: Page): Promise<Locator> {
+  await page.locator('#name-menu').click();
+  const panel = page.locator('#name-menu-panel');
+  await panel.waitFor({ state: 'visible' });
+  await animationsEnd(panel);
+  return panel;
 }
 
 /** Signs `context` in and opens `path` under `title`, at `viewport`. */

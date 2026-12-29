@@ -13,21 +13,26 @@ const NAMES = new Intl.ListFormat('en-US', { type: 'conjunction' });
 export const MEMBER_STATE = {
   /*
    * The header's navigation. Each destination's label repeats its page's
-   * title, and the rendered `site-header/menu-390` row holds the two equal.
+   * title, and the rendered `site-header/name-menu` row holds the two equal.
    */
   nav_label: 'Main',
   nav_add: 'Add music',
   nav_albums: 'Your albums',
   nav_playlists: 'Playlists',
   nav_apps: 'App passwords',
-  nav_admin: 'Admin',
   nav_members: 'Members',
   nav_settings: 'Server settings',
   nav_art: 'Covers and photos',
   nav_volume: 'Listening volume',
   nav_all_apps: 'Members’ app passwords',
-  nav_menu: 'Menu',
   nav_sign_out: 'Sign out',
+
+  /*
+   * The name menu: its button until the member's name is read, and the
+   * title over an admin's pages, which is the library mockup's (`nav.js`).
+   */
+  nav_account: 'Account',
+  nav_run: 'Run the server',
 
   /* The header's theme menu, from the library mockup (`docs/research/2026-12-24-library-mockup/nav.js`). */
   nav_theme: 'Theme',

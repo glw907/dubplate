@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// stallMailWait bounds the stall mail: the address read and every send.
+// stallMailWait bounds a stall mail or a stopped album's: the reads and
+// every send.
 const stallMailWait = 30 * time.Second
 
 // sweepEvery runs the sweep each sweep interval until ctx ends.
@@ -149,8 +151,10 @@ func (s *submissions) expireHeldSince(ctx context.Context, sub id.ID, cutoff int
 // begins at the latest event of the submission's state, and a stalled
 // event after it marks the stay recorded, so the record survives a
 // restart and is never repeated. An accepted upload waits on admission,
-// whose failures append events of their own during the stay. The events
-// land in one Update, and markStalled returns the ids it marked.
+// whose failures append events of their own during the stay. An album
+// that stopped there is passed over: its admins have a mail about it, and
+// it waits for one of them. The events land in one Update, and
+// markStalled returns the ids it marked.
 func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID, error) {
 	cutoff := in.cfg.Now().Add(-after).UnixMicro()
 	var marked []id.ID
@@ -160,6 +164,7 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID
 			AND e.seq = (SELECT max(seq) FROM submission_events WHERE submission_id = e.submission_id AND kind = s.state)
 			AND NOT EXISTS (SELECT 1 FROM submission_events x
 				WHERE x.submission_id = e.submission_id AND x.kind = ?5 AND x.seq > e.seq)
+			AND NOT EXISTS (SELECT 1 FROM `+queue.StoppedAlbums+` WHERE m.submission_id = s.id)
 			ORDER BY e.at, e.submission_id`, stateChecking, stateMatching, stateAccepted, cutoff, eventStalled)
 		if err != nil {
 			return fmt.Errorf("read long checks: %w", err)
@@ -197,17 +202,7 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID
 func (in *Intake) mailStalled(ctx context.Context, stalled []id.ID, after time.Duration) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stallMailWait)
 	defer cancel()
-	log := in.cfg.Log.With("stalled", len(stalled))
 
-	admins, err := in.cfg.Admins(ctx)
-	if err != nil {
-		log.Error("intake: stall mail not sent", "reason", err.Error())
-		return
-	}
-	if len(admins) == 0 {
-		log.Warn("intake: stall mail not sent: no live admin")
-		return
-	}
 	ids := make([]string, len(stalled))
 	for i, sub := range stalled {
 		ids[i] = sub.String()
@@ -216,9 +211,5 @@ func (in *Intake) mailStalled(ctx context.Context, stalled []id.ID, after time.D
 	body := fmt.Sprintf("%d uploads have waited longer than %s to be checked or added to the library. "+
 		"The server keeps trying; if they stay stalled, its log names the cause.\n\nSubmissions:\n%s\n",
 		len(stalled), after, strings.Join(ids, "\n"))
-	for _, to := range admins {
-		if err := in.cfg.Send(ctx, to, subject, body); err != nil {
-			log.Error("intake: stall mail failed", "to", to, "reason", err.Error())
-		}
-	}
+	in.mailAdmins(ctx, in.cfg.Log.With("stalled", len(stalled)), "stall", subject, body)
 }

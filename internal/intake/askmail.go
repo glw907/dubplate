@@ -16,8 +16,9 @@ import (
 // it until a connection is made, then applies its own 15-second limit.
 const askMailWait = 10 * time.Second
 
-// SetWaitingURL sets the address of the page an ask's mail links to. Call
-// it before serving, since the mail reads it with no lock.
+// SetWaitingURL sets the address of the page that an ask's mail and a
+// stopped album's link to. Call it before serving, since the mail reads it
+// with no lock.
 func (in *Intake) SetWaitingURL(url string) { in.cfg.WaitingURL = url }
 
 // askedUpload is what an ask's mail says about the upload. artist and
@@ -43,21 +44,8 @@ func (in *Intake) mailAsk(ctx context.Context, sub id.ID, note string) {
 		log.Error("intake: ask mail not sent", "reason", err.Error())
 		return
 	}
-	admins, err := in.cfg.Admins(ctx)
-	if err != nil {
-		log.Error("intake: ask mail not sent", "reason", err.Error())
-		return
-	}
-	if len(admins) == 0 {
-		log.Warn("intake: ask mail not sent: no live admin")
-		return
-	}
 	subject, body := upload.mail(note, link)
-	for _, to := range admins {
-		if err := in.cfg.Send(ctx, to, subject, body); err != nil {
-			log.Error("intake: ask mail failed", "to", to, "reason", err.Error())
-		}
-	}
+	in.mailAdmins(ctx, log, "ask", subject, body)
 }
 
 func (in *Intake) askedUpload(ctx context.Context, sub id.ID) (askedUpload, error) {

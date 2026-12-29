@@ -33,7 +33,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
-import type { Browser, BrowserContext, Cookie, Page, Response as PlaywrightResponse } from 'playwright';
+import type { Browser, BrowserContext, Cookie, Locator, Page, Response as PlaywrightResponse } from 'playwright';
 import { decodePNG, pixelHex, pixelRGBA } from './png.ts';
 import {
   ADD_MEMBER_LABELS,
@@ -91,10 +91,10 @@ import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
-import { headerRows, themeMenuRow } from './header.ts';
+import { headerRows, nameMenuRow, themeMenuRow } from './header.ts';
 import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
-import { afterFrames, guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { afterFrames, guardedRow, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
@@ -1462,6 +1462,8 @@ async function openThemedFixture(
 
 /** `--ink-primary`'s two palette values (VI's ink table). */
 const INK_PRIMARY = { label: '#9d2f26', 'label-night': '#ec7b6a' } as const;
+/** `--color-neutral-content`, the ring's color on the header's bar. */
+const NEUTRAL_CONTENT = { label: '#f4ead3', 'label-night': '#efe4cc' } as const;
 
 /**
  * The ink each status's text must paint, per palette, quoted from VI's
@@ -1621,6 +1623,9 @@ interface FocusedInfo {
    * judged on.
    */
   wrapper: Outline | null;
+  /** Whether the element stands on the header's bar, and there as a place, whose ring sits inside its box. */
+  onBar: boolean;
+  place: boolean;
   /** The ring-bearing element's box: the wrapper's when there is one. */
   rect: { x: number; y: number; width: number };
 }
@@ -1648,6 +1653,8 @@ async function focusedInfo(page: Page): Promise<FocusedInfo | null> {
         probe: el.getAttribute(attr),
         own: outline(el),
         wrapper: wrapperEl === null ? null : outline(wrapperEl),
+        onBar: el.closest('.site-header') !== null && el.closest('[popover]') === null,
+        place: el.matches('.nav-place'),
         rect: { x: rect.x, y: rect.y, width: rect.width }
       };
     },
@@ -1788,19 +1795,14 @@ async function focusRows(browser: Browser, endpoints: Endpoints): Promise<void> 
 }
 
 /**
- * Tabs through `page`'s whole tab order, asserting the
- * {@link INK_PRIMARY} ring (its shape, its color, and its contrast
- * inside and outside the offset gap) and coverage by identity against
- * `targets`, {@link enumerateTabbable}'s own result. Shared by
- * {@link focusRows} (the closed fixture set, after its own role
- * checks) and {@link membersFocusRows} (the real members page): both
- * need the identical walk, and the members page's header controls are
- * what proves the halo (page-colored, VI's Ruling 7) actually reads:
- * with it, the pixel just inside and just outside the ring is
- * `base-100`, which contrasts the ring color at 6.12:1 (`label`) or
- * 6.34:1 (`label-night`); without it, the same pixels are the header's
- * own `--color-neutral`, at about 2.34:1 on `label`, under the 3:1
- * floor.
+ * Tabs through `page`'s whole tab order, asserting the ring (its shape,
+ * its color, and its contrast on both sides) and coverage by identity
+ * against `targets`, {@link enumerateTabbable}'s own result. The ring is
+ * {@link INK_PRIMARY} on the page and {@link NEUTRAL_CONTENT} on the
+ * header's bar, where the page's ring would be 2.34:1 on `label`, under
+ * the 3:1 floor. Shared by {@link focusRows} (the closed fixture set,
+ * after its own role checks) and {@link membersFocusRows} (the real
+ * members page, header included).
  */
 async function walkFocusOrder(
   page: Page,
@@ -1808,8 +1810,6 @@ async function walkFocusOrder(
   targets: TabTarget[]
 ): Promise<{ fixture: boolean; property: boolean; detail: string }> {
   await resetFocusStart(page);
-  const want = hexRGBA(INK_PRIMARY[palette]);
-  const wantText = `solid 2px ${INK_PRIMARY[palette]} offset 2px`;
   const problems: string[] = [];
   const visitedProbes = new Set<string>();
   let visited = 0;
@@ -1836,20 +1836,21 @@ async function walkFocusOrder(
     }
     const ringOutline = focused.wrapper ?? focused.own;
     const ring = await paintedColor(page, ringOutline.color);
-    if (ringOutline.style !== 'solid' || ringOutline.width !== '2px' || ringOutline.offset !== '2px' || !sameRGBA(ring, want)) {
-      problems.push(`${focused.label}: outline ${describeOutline(ringOutline)} (want ${wantText})`);
+    const want = (focused.onBar ? NEUTRAL_CONTENT : INK_PRIMARY)[palette];
+    const offset = focused.place ? -4 : 2;
+    if (ringOutline.style !== 'solid' || ringOutline.width !== '2px' || ringOutline.offset !== `${offset}px` || !sameRGBA(ring, hexRGBA(want))) {
+      problems.push(`${focused.label}: outline ${describeOutline(ringOutline)} (want solid 2px ${want} offset ${offset}px)`);
       continue;
     }
     const x = Math.round(focused.rect.x + focused.rect.width / 2);
-    const clipY = Math.round(focused.rect.y - 8);
-    const shot = await page.screenshot({ clip: { x: x - 2, y: clipY, width: 4, height: 8 } });
+    const clipY = Math.round(focused.rect.y - offset - 3);
+    const shot = await page.screenshot({ clip: { x: x - 2, y: clipY, width: 4, height: 5 } });
     const image = decodePNG(shot);
-    // Relative to clipY: the outline band spans offset 2px to
-    // offset+width 4px above the element's top edge, so row 7 (one
-    // pixel below the band) sits inside the offset gap and row 3 (one
-    // pixel above the band) sits outside the ring.
-    const inside = pixelRGBA(image, 2, 7);
-    const outside = pixelRGBA(image, 2, 3);
+    // The outline band runs from the offset to 2px past it, measured up
+    // from the element's top edge, so in this clip it is rows 1 and 2:
+    // row 4 is inside the ring and row 0 outside it.
+    const inside = pixelRGBA(image, 2, 4);
+    const outside = pixelRGBA(image, 2, 0);
     const insideC = contrastRatio(inside, ring);
     const outsideC = contrastRatio(outside, ring);
     if (insideC < 3 || outsideC < 3) {
@@ -2737,12 +2738,11 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
 
 /**
  * `header/wordmark-phone`: the signed-in header's first row paints the
- * mark, the wordmark, one text control, and the theme menu's button, each
- * whole inside the viewport and none overlapping another, with no
- * sideways scroll.
- * The control is Menu below 640px and Sign out from there up. The home
- * link's accessible name is "dubplate". Checked at 320, 390, and 640px in
- * both color schemes. Reuses the header's signed-in session cookie.
+ * mark, the wordmark, the theme menu's button, and the member's name,
+ * each whole inside the viewport and none overlapping another, with no
+ * sideways scroll. The home link's accessible name is "dubplate". Checked
+ * at 320, 390, and 640px in both color schemes. Reuses the header's
+ * signed-in session cookie.
  */
 async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/wordmark-phone';
@@ -2753,6 +2753,7 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
       try {
         const visit = await openMembers(context, endpoints, session);
+        await visit.page.locator('#name-menu', { hasText: endpoints.adminDisplayName }).waitFor({ timeout: BOOT_TIMEOUT_MS });
         const shown = await visit.page.evaluate(() => {
           const box = (el: Element | null) => {
             if (el === null) return null;
@@ -2765,8 +2766,8 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
           const controls = [
             box(document.querySelector('.site-header .navbar-start img')),
             box(document.querySelector('.site-header .navbar-start .display')),
-            box(buttons[0] ?? null),
-            box(document.querySelector('#theme-menu'))
+            box(document.querySelector('#theme-menu')),
+            box(document.querySelector('#name-menu'))
           ];
           const ordered = controls.every((c, i) => c !== null && c.painted && c.inside && (i === 0 || c.left >= (controls[i - 1]?.right ?? 0)));
           return {
@@ -2776,11 +2777,10 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
             noScroll: document.documentElement.scrollWidth <= window.innerWidth
           };
         });
-        const wantButton = width >= 640 ? SIGN_OUT_CONTROL : MEMBER_STATE.nav_menu;
-        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && JSON.stringify(shown.buttons) === JSON.stringify([wantButton, '']);
+        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && JSON.stringify(shown.buttons) === JSON.stringify(['', endpoints.adminDisplayName]);
         property = property && ok;
         details.push(
-          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, buttons ${JSON.stringify(shown.buttons)} (want ${wantButton}, then the theme menu's icon)`
+          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, buttons ${JSON.stringify(shown.buttons)} (want the theme menu's icon, then the name)`
         );
       } finally {
         await context.close();
@@ -4572,11 +4572,12 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
     const formCount = await visit.page.locator('form').count();
     const rosterListCount = await visit.page.locator('#member-list').count();
     // Item 12's fold: the not-found body stays, but the signed-in
-    // header still renders (no Admin menu, which holds the link to this
-    // page, and sign-out kept) so the member is never stranded.
+    // header still renders (its name menu with no link to this page, and
+    // sign-out kept) so the member is never stranded.
     const headerPresent = (await visit.page.locator('.site-header').count()) > 0;
-    const adminMenuPresent = (await visit.page.getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true }).count()) > 0;
-    const signOutPresent = (await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).count()) > 0;
+    await openNameMenu(visit.page);
+    const adminLinkPresent = (await visit.page.locator('.site-header').getByRole('link', { name: TITLES.members, exact: true }).count()) > 0;
+    const signOutPresent = await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).isVisible();
 
     await report({
       id,
@@ -4589,9 +4590,9 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
         formCount === 0 &&
         rosterListCount === 0 &&
         headerPresent &&
-        !adminMenuPresent &&
+        !adminLinkPresent &&
         signOutPresent,
-      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Admin menu present ${adminMenuPresent}; sign-out present ${signOutPresent}`
+      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Members link present ${adminLinkPresent}; sign-out present ${signOutPresent}`
     });
   } finally {
     await context.close();
@@ -4645,6 +4646,7 @@ function rowKit(browser: Browser, endpoints: Endpoints): Kit {
     browser,
     base: endpoints.base,
     siteName: endpoints.siteName,
+    adminName: endpoints.adminDisplayName,
     report: (row) => report(row),
     async signIn(context, kind) {
       const visit = await signIn(context, await mintCaptureLink(endpoints, kind));
@@ -4762,12 +4764,10 @@ async function typographyLadderRow(browser: Browser, endpoints: Endpoints, sessi
 
 /**
  * `component/focus/members/<state>`: the real members page's own tab
- * order (the header's brand link, its theme menu, its sign-out control,
+ * order (the header's brand link, its places, its two menus' buttons,
  * and the add-member form), under a signed-in admin session reused by
  * cookie, walked the same way {@link focusRows} walks the closed
- * fixture set (`walkFocusOrder`). This is what proves the header halo:
- * see that function's own doc comment for the contrast numbers it
- * reads with and without the halo in place.
+ * fixture set (`walkFocusOrder`).
  */
 async function membersFocusRows(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const host = new URL(endpoints.base).hostname;
@@ -4803,7 +4803,7 @@ async function membersFocusRows(browser: Browser, endpoints: Endpoints, session:
 /**
  * `header/contrast/<palette>`: every header foreground's painted
  * contrast against the neutral bar at rest (VI's `--color-neutral` and
- * `--color-neutral-content` pairing), the theme menu's and sign-out's 44px
+ * `--color-neutral-content` pairing), the theme menu's and the name's 44px
  * targets (VI `:347`, Ruling 8), and the brand link's hover state
  * (a11y S7): its text keeps 4.5:1 on the bar, unchanged by the hover
  * itself (only the underline is new). Neither color is a literal here;
@@ -4824,7 +4824,8 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
       const measured = await visit.page.evaluate(() => {
         const header = document.querySelector('.site-header');
         const wordmark = document.querySelector('.site-header .display');
-        const signOut = document.querySelector('.site-header button');
+        const name = document.querySelector('#name-menu');
+        const place = document.querySelector('.site-header .nav-place:not([aria-current])');
         const themeIcon = document.querySelector('#theme-menu svg');
         const brandLink = document.querySelector('.site-header a');
         const rect = (el: Element | null) => {
@@ -4832,13 +4833,14 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
           const r = el.getBoundingClientRect();
           return { width: r.width, height: r.height };
         };
-        if (header === null || wordmark === null || signOut === null || themeIcon === null || brandLink === null) return null;
+        if (header === null || wordmark === null || name === null || place === null || themeIcon === null || brandLink === null) return null;
         return {
           neutral: getComputedStyle(header).backgroundColor,
           wordmark: getComputedStyle(wordmark).color,
-          signOut: getComputedStyle(signOut).color,
+          name: getComputedStyle(name).color,
+          place: getComputedStyle(place).color,
           themeIcon: getComputedStyle(themeIcon).color,
-          signOutRect: rect(signOut),
+          nameRect: rect(name),
           themeRect: rect(document.querySelector('#theme-menu')),
           brandRect: rect(brandLink)
         };
@@ -4850,15 +4852,17 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
       const neutral = await paintedColor(visit.page, measured.neutral);
       const foregrounds: Record<string, RGBA> = {
         wordmark: await paintedColor(visit.page, measured.wordmark),
-        signOut: await paintedColor(visit.page, measured.signOut),
+        name: await paintedColor(visit.page, measured.name),
+        place: await paintedColor(visit.page, measured.place),
         themeIcon: await paintedColor(visit.page, measured.themeIcon)
       };
       const problems: string[] = [];
       for (const [name, color] of Object.entries(foregrounds)) {
-        const c = contrastRatio(color, neutral);
-        if (c < 3) problems.push(`${name}: ${c.toFixed(2)}:1 against the bar (want 3:1 or better)`);
+        const floor = name === 'name' || name === 'place' ? TEXT_FLOOR : 3;
+        const c = contrastRatio(over(color, neutral), neutral);
+        if (c < floor) problems.push(`${name}: ${c.toFixed(2)}:1 against the bar (want ${floor}:1 or better)`);
       }
-      for (const [name, rect] of Object.entries({ signOut: measured.signOutRect, themeMenu: measured.themeRect, brand: measured.brandRect })) {
+      for (const [name, rect] of Object.entries({ name: measured.nameRect, themeMenu: measured.themeRect, brand: measured.brandRect })) {
         if (rect === null || rect.width < 44 || rect.height < 44) {
           problems.push(`${name}: ${rect ? `${rect.width}x${rect.height}` : 'missing'} (want 44px or more)`);
         }
@@ -4961,20 +4965,21 @@ async function rulingFourRow(browser: Browser, endpoints: Endpoints, session: Co
 }
 
 /**
- * W3.2's content measure: the header's inner row and `main` share one
- * capped, centered width and one visible left edge, at both a narrow
- * and a wide viewport, on the one real page that carries both (the
+ * W3.2's content measure: the header's bar and `main` are each capped
+ * and centered, on the one real page that carries both (the
  * render-and-read's "W3.2" defect: the header sat at `x=8` against
- * content at `x=32`, uncapped at 768, 1440, and 2560). Comparing the
- * two border boxes alone cannot catch a shared box with mismatched
- * inline padding, so this row also compares the mark link's left edge
- * against `h1.page-title`'s left edge, the two elements a reader's eye
- * actually lines up against the column. Reuses the header's own
+ * content at `x=32`, uncapped at 768, 1440, and 2560). While the bar is
+ * two rows, at 390px and 959px, they share one width and one visible
+ * left edge. At 1440px the one-row bar takes 60rem, on `main`'s center.
+ * Comparing the two border boxes alone cannot catch a shared box with
+ * mismatched inline padding, so this row also compares the mark link's
+ * left edge against `h1.page-title`'s left edge, the two elements a
+ * reader's eye actually lines up against the column. Reuses the header's own
  * signed-in session cookie, spending no extra consumption.
  */
 async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'layout/content-measure';
-  const widths = [390, 1440];
+  const widths = [390, 959, 1440];
   const details: string[] = [];
   let property = true;
   for (const width of widths) {
@@ -5012,9 +5017,15 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
       // edge to edge, which is not a capping failure.
       const capped =
         width <= 640 || (measured.mainWidth < measured.viewportWidth && measured.headerWidth < measured.viewportWidth);
-      const shared = Math.abs(measured.headerWidth - measured.mainWidth) < 1 && Math.abs(measured.headerLeft - measured.mainLeft) < 1;
-      const edgesAligned = Math.abs(measured.markLeft - measured.titleLeft) < 1;
-      property = property && capped && shared && edgesAligned;
+      const oneRow = width >= 960;
+      const center = (left: number, w: number) => left + w / 2;
+      const placed = oneRow
+        ? Math.abs(measured.headerWidth - 960) < 1 &&
+          Math.abs(center(measured.headerLeft, measured.headerWidth) - center(measured.mainLeft, measured.mainWidth)) < 1
+        : Math.abs(measured.headerWidth - measured.mainWidth) < 1 &&
+          Math.abs(measured.headerLeft - measured.mainLeft) < 1 &&
+          Math.abs(measured.markLeft - measured.titleLeft) < 1;
+      property = property && capped && placed;
       details.push(
         `${width}px: header row ${measured.headerWidth}px at x=${measured.headerLeft}; main ${measured.mainWidth}px at x=${measured.mainLeft}; mark left=${measured.markLeft}; title left=${measured.titleLeft}; viewport ${measured.viewportWidth}px`
       );
@@ -5026,7 +5037,7 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
 }
 
 /**
- * D1: the signed-in header's wordmark and its Menu button clear each
+ * D1: the signed-in header's wordmark and the theme menu beside it clear each
  * other by at least 8px at the narrowest two viewports, in both color
  * schemes. A render-and-read once found the wordmark's "e" at x=207 and
  * the control beside it at x=208.
@@ -5046,7 +5057,7 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
         const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
           const wordmark = document.querySelector('.site-header .navbar-start .display');
-          const menu = document.querySelector('#site-menu');
+          const menu = document.querySelector('#theme-menu');
           if (wordmark === null || menu === null) return null;
           return menu.getBoundingClientRect().left - wordmark.getBoundingClientRect().right;
         });
@@ -6090,6 +6101,7 @@ async function signOutRows(browser: Browser, endpoints: Endpoints, session: Cook
       }
       const visit = await openMembers(context, endpoints, session);
       visit.expectsAuthErrorStatus = true;
+      await openNameMenu(visit.page);
       await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
 
       const sessionHeld = async () => (await context.cookies()).some((k) => k.name === SESSION_COOKIE_NAME);
@@ -6199,11 +6211,9 @@ function over(fg: RGBA, bg: RGBA): RGBA {
 
 /**
  * `header/sign-out-contrast/<palette>`: Sign out's text against what
- * paints behind it (its own fill over the bar) at rest, hovered, and
- * keyboard-focused, each at 4.5:1 or better, and a hover state a reader
- * can see (a flat button's tint). DaisyUI fills a hovered or focused `.btn`
- * from base-200 unless the button names its own color, which put a
- * cream fill under cream text.
+ * paints behind it (its own fill over the name menu's panel) at rest,
+ * hovered, and keyboard-focused, each at 4.5:1 or better, and a hover
+ * state a reader can see (a menu item's tint).
  */
 async function signOutContrastRows(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const host = new URL(endpoints.base).hostname;
@@ -6222,20 +6232,22 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
         await settle();
         const got = await button.evaluate((el) => {
           const style = getComputedStyle(el);
-          const bar = document.querySelector('.site-header');
+          const panel = el.closest('#name-menu-panel');
           return {
             color: style.color,
             background: style.backgroundColor,
-            bar: bar === null ? 'transparent' : getComputedStyle(bar).backgroundColor,
+            panel: panel === null ? 'transparent' : getComputedStyle(panel).backgroundColor,
             focused: document.activeElement === el && el.matches(':focus-visible')
           };
         });
-        const bar = await paintedColor(visit.page, got.bar);
-        const behind = over(await paintedColor(visit.page, got.background), bar);
+        const panel = await paintedColor(visit.page, got.panel);
+        const behind = over(await paintedColor(visit.page, got.background), panel);
         const ratio = contrastRatio(over(await paintedColor(visit.page, got.color), behind), behind);
         return { ratio, fill: behind.slice(0, 3).join(' '), focused: got.focused };
       };
 
+      await openNameMenu(visit.page);
+      await button.waitFor({ timeout: BOOT_TIMEOUT_MS });
       await visit.page.mouse.move(-1, -1);
       const rest = await read();
       await button.hover();
@@ -6265,17 +6277,50 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
   }
 }
 
-/** The header's first row's pinned height (W3.4): DaisyUI's navbar at `h-16`. */
+/** The header's first row's pinned height (W3.4), DaisyUI's `h-16`. */
 const HEADER_HEIGHT_PX = 64;
+
+/** A place's height on a row of its own, the 44px target. */
+const PLACE_HEIGHT_PX = 44;
+
+const HEADER_PLACES = [MEMBER_STATE.nav_add, MEMBER_STATE.nav_albums, MEMBER_STATE.nav_playlists];
+const HEADER_ONE_ROW = [['dubplate', ...HEADER_PLACES, 'theme-menu', 'name-menu']];
+const HEADER_TWO_ROWS = [['dubplate', 'theme-menu', 'name-menu'], HEADER_PLACES];
+
+/** Each width `header/structure` resizes to, and the controls each row must hold there, left to right. */
+const HEADER_LAYOUTS: [number, string[][]][] = [
+  [390, HEADER_TWO_ROWS],
+  [768, HEADER_TWO_ROWS],
+  [959, HEADER_TWO_ROWS],
+  [960, HEADER_ONE_ROW],
+  [1440, HEADER_ONE_ROW]
+];
+
+/** The header's controls grouped by the row each is centered on, left to right, and the bar's height. */
+function headerLayout(page: Page): Promise<{ rows: string[][]; height: number }> {
+  return page.evaluate(() => {
+    const controls = [...document.querySelectorAll('.site-header :is(a, button):not([popover] *)')]
+      .map((el) => ({ name: el.id || (el.textContent ?? '').trim(), box: el.getBoundingClientRect() }))
+      .filter((c) => c.box.width > 0)
+      .map((c) => ({ name: c.name, left: c.box.left, middle: Math.round(c.box.top + c.box.height / 2) }));
+    const middles = [...new Set(controls.map((c) => c.middle))].sort((a, b) => a - b);
+    return {
+      rows: middles.map((m) => controls.filter((c) => c.middle === m).sort((a, b) => a.left - b.left).map((c) => c.name)),
+      height: document.querySelector('.site-header')?.getBoundingClientRect().height ?? 0
+    };
+  });
+}
 
 /**
  * `header/structure`: the header renders while the member list is still
  * loading, and in both that state and the loaded one its first row is a
  * stock DaisyUI navbar at its pinned height, starting with the home link
- * and holding the phone Menu in a `nav` landmark. The list call is held
+ * and holding the name menu in a `nav` landmark. The list call is held
  * until the loading state has been measured, then let through to the
- * real server. Measured at 320px, the narrowest capture width, where the
- * header has no second row.
+ * real server. Measured at 320px, the narrowest capture width. The
+ * loaded page is then resized: the bar is one row at 960px and 1440px
+ * and two at 390px, 768px, and 959px, with the three places in one
+ * order, left to right, at each.
  */
 async function headerStructureRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/structure';
@@ -6302,8 +6347,9 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           start: header !== null && header.querySelector('.navbar-start') !== null,
           end: header !== null && header.querySelector('.navbar-end') !== null,
           homeAtStart: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
-          menuInNav: header !== null && header.querySelector('nav #site-menu') !== null,
-          height: header === null ? 0 : header.getBoundingClientRect().height,
+          menuInNav: header !== null && header.querySelector('nav #name-menu') !== null,
+          height: header?.querySelector('.navbar-start')?.getBoundingClientRect().height ?? 0,
+          whole: header?.getBoundingClientRect().height ?? 0,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
         };
       });
@@ -6317,16 +6363,208 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
     await settledAdminPage(visit.page, TITLES.members);
     const loaded = await measure();
 
+    const shown: string[] = [];
+    const wrong: string[] = [];
+    for (const [width, want] of HEADER_LAYOUTS) {
+      await visit.page.setViewportSize({ width, height: 900 });
+      await afterFrames(visit.page);
+      const got = await headerLayout(visit.page);
+      shown.push(`${width}px ${got.rows.length}`);
+      if (JSON.stringify(got.rows) !== JSON.stringify(want)) wrong.push(`${width}px: rows ${JSON.stringify(got.rows)} (want ${JSON.stringify(want)})`);
+      const height = want.length === 1 ? HEADER_HEIGHT_PX : HEADER_HEIGHT_PX + PLACE_HEIGHT_PX;
+      if (Math.abs(got.height - height) >= 0.5) wrong.push(`${width}px: the bar is ${got.height}px tall (want ${height}px)`);
+    }
+
     const shapeOK = (m: typeof loading) =>
       m.header && m.navbar && m.start && m.end && m.homeAtStart && m.menuInNav && Math.abs(m.height - HEADER_HEIGHT_PX) < 0.5;
     await report({
       id,
       fixture: loading.busy && !loaded.busy,
-      property: headerShown && shapeOK(loading) && shapeOK(loaded),
-      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the Menu in nav, height ${HEADER_HEIGHT_PX}px)`
+      property: headerShown && shapeOK(loading) && shapeOK(loaded) && loading.whole === loaded.whole && wrong.length === 0,
+      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the name menu in nav, a first row of ${HEADER_HEIGHT_PX}px, and one whole height while loading and after); rows ${shown.join(', ')}${wrong.length > 0 ? `; ${wrong.join('; ')}` : ''}`
     });
   } finally {
     await context.close();
+  }
+}
+
+/** Opens Your albums signed in, in one palette, and waits for the header to mark its place. */
+async function openAlbums(context: BrowserContext, endpoints: Endpoints, session: Cookie, palette: string): Promise<Page> {
+  const host = new URL(endpoints.base).hostname;
+  await context.addCookies([session, { name: THEME_COOKIE, value: palette, domain: host, path: '/', secure: true }]);
+  const { visit } = await open(context, new URL('albums', endpoints.base).href, 'load');
+  await visit.page.locator('.place-bar [aria-current="page"]').waitFor({ timeout: BOOT_TIMEOUT_MS });
+  return visit.page;
+}
+
+/** Paints the root's custom property `name`, so a token compares with a computed color. */
+async function rootColor(page: Page, name: string): Promise<RGBA> {
+  return paintedColor(page, await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name));
+}
+
+/** What a place in the header paints, read once its transitions have ended. */
+function placeLook(place: Locator) {
+  return place.evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished));
+    const style = getComputedStyle(el);
+    const after = getComputedStyle(el, '::after');
+    const box = el.getBoundingClientRect();
+    return {
+      current: el.getAttribute('aria-current'),
+      ink: style.color,
+      fill: style.backgroundColor,
+      weight: style.fontWeight,
+      underline: style.textDecorationLine === 'underline',
+      marked: after.content !== 'none',
+      ground: after.backgroundColor,
+      line: `${after.borderBottomWidth} ${after.borderBottomStyle}`,
+      lineColor: after.borderBottomColor,
+      covers: Math.abs(parseFloat(after.width) - box.width) < 1 && Math.abs(parseFloat(after.height) - box.height) < 1,
+      outline: `${after.outlineWidth} ${after.outlineStyle}`
+    };
+  });
+}
+
+/**
+ * `header/places/<palette>`: on Your albums, at 390px and 1440px, the
+ * current place alone carries `aria-current`, a black ground over its
+ * whole box, a 5px line in the primary along its foot, and bold weight.
+ * The others are 78 percent ink on the bar at 4.5:1 or better, and one
+ * underlines and tints under the pointer. Forced colors put an outline
+ * on the current place. The name takes the same mark on a page its menu
+ * holds, which `site-header/admin-page-1280` checks.
+ */
+async function headerPlacesRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  for (const palette of ['label', 'label-night'] as const) {
+    const id = `header/places/${palette}`;
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await openAlbums(context, endpoints, session, palette);
+      const paint = async (css: string) => paintedColor(page, css);
+      const bar = await rootColor(page, '--color-neutral');
+      const full = await rootColor(page, '--color-neutral-content');
+      const primary = await rootColor(page, '--color-primary');
+      const wrong: string[] = [];
+      const shown: string[] = [];
+      const current = page.locator('.place-bar .nav-place[aria-current]');
+      const others = page.locator('.place-bar .nav-place:not([aria-current])');
+
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.mouse.move(width / 2, 890);
+        await afterFrames(page);
+        if ((await current.allTextContents()).join() !== 'Your albums') wrong.push(`${width}px: current ${(await current.allTextContents()).join()} (want Your albums)`);
+        const got = await placeLook(current);
+        const ground = await paint(got.ground);
+        const line = await paint(got.lineColor);
+        const ink = await paint(got.ink);
+        if (got.current !== 'page') wrong.push(`${width}px: aria-current ${got.current} (want page)`);
+        if (!got.marked || !sameRGBA(ground, [0, 0, 0, 255]) || !got.covers) wrong.push(`${width}px: ground ${ground.join(' ')}, over the whole place ${got.covers} (want black over all of it)`);
+        if (got.line !== '5px solid' || !sameRGBA(line, primary)) wrong.push(`${width}px: line ${got.line} ${line.join(' ')} (want 5px solid ${primary.join(' ')})`);
+        if (got.weight !== '700') wrong.push(`${width}px: weight ${got.weight} (want 700)`);
+        const onBlack = contrastRatio(ink, ground);
+        const lineOnBlack = contrastRatio(line, ground);
+        const lineOnBar = contrastRatio(line, bar);
+        if (onBlack < TEXT_FLOOR || lineOnBlack < 3 || lineOnBar < 3) wrong.push(`${width}px: text ${onBlack.toFixed(2)}:1, line ${lineOnBlack.toFixed(2)}:1 on black and ${lineOnBar.toFixed(2)}:1 on the bar`);
+        const rest: string[] = [];
+        for (const other of await others.all()) {
+          const o = await placeLook(other);
+          const muted = await paint(o.ink);
+          const ratio = contrastRatio(over(muted, bar), bar);
+          rest.push(`${ratio.toFixed(2)}:1`);
+          const mutedInk = Math.abs(muted[3] - 0.78 * 255) <= 1 && muted.slice(0, 3).every((v, i) => Math.abs(v - full[i]) <= 2);
+          if (o.marked || o.weight !== '600' || o.underline || !mutedInk || ratio < TEXT_FLOOR) wrong.push(`${width}px: another place ${JSON.stringify(o)} at ${ratio.toFixed(2)}:1`);
+        }
+        if (rest.length !== 2) wrong.push(`${width}px: ${rest.length} other places (want 2)`);
+        shown.push(`${width}px: text ${onBlack.toFixed(2)}:1, line ${lineOnBlack.toFixed(2)}:1 on black, ${lineOnBar.toFixed(2)}:1 on the bar, others ${rest.join(' and ')}`);
+      }
+
+      const pointed = others.first();
+      await pointed.hover();
+      const hover = await placeLook(pointed);
+      const tint = over(await paint(hover.fill), bar);
+      const onTint = contrastRatio(over(await paint(hover.ink), tint), tint);
+      shown.push(`hover ${onTint.toFixed(2)}:1 on ${tint.slice(0, 3).join(' ')}`);
+      if (!hover.underline || sameRGBA(tint, bar) || onTint < TEXT_FLOOR) wrong.push(`hover: underlined ${hover.underline}, ${onTint.toFixed(2)}:1 on ${tint.join(' ')} over ${bar.join(' ')}`);
+
+      await page.emulateMedia({ forcedColors: 'active' });
+      if (await page.evaluate(() => matchMedia('(forced-colors: active)').matches)) {
+        const forced = [(await placeLook(current)).outline, (await placeLook(others.last())).marked];
+        shown.push(`forced colors: outline ${forced[0]}`);
+        if (forced[0] !== '2px solid' || forced[1] !== false) wrong.push(`forced colors: outline ${forced[0]} (want 2px solid), another place marked ${forced[1]}`);
+      } else if (browser.browserType().name() === 'webkit') {
+        shown.push('forced colors: not in this engine');
+      } else {
+        wrong.push('forced colors never matched');
+      }
+      await report({ id, fixture: true, property: wrong.length === 0, detail: [...wrong, ...shown].join('; ') });
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/**
+ * `header/focus/<palette>`: focused from the keyboard at 390px and
+ * 1440px, each of the bar's six controls draws a solid 2px outline in
+ * the bar's ink, at 3:1 or better on what it stands on, with no
+ * `box-shadow` behind it. A menu's items keep the page's ring.
+ */
+async function headerFocusRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
+  for (const palette of ['label', 'label-night'] as const) {
+    const id = `header/focus/${palette}`;
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const page = await openAlbums(context, endpoints, session, palette);
+      const bar = await rootColor(page, '--color-neutral');
+      const want = await rootColor(page, '--color-neutral-content');
+      const pageRing = await rootColor(page, '--ink-primary');
+      const ring = (control: Locator) =>
+        control.evaluate(async (el) => {
+          await Promise.allSettled(el.getAnimations().map((a) => a.finished));
+          const s = getComputedStyle(el);
+          return {
+            name: el.id || (el.textContent ?? '').trim(),
+            visible: el.matches(':focus-visible'),
+            outline: `${s.outlineWidth} ${s.outlineStyle}`,
+            color: s.outlineColor,
+            shadow: s.boxShadow,
+            ground: el.hasAttribute('aria-current') ? getComputedStyle(el, '::after').backgroundColor : null
+          };
+        });
+      const wrong: string[] = [];
+      const shown: string[] = [];
+      let reached = true;
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await afterFrames(page);
+        // Firefox rings a scripted focus only after Tab.
+        await page.keyboard.press('Tab');
+        const controls = await page.locator('.site-header :is(a, button):visible').all();
+        if (controls.length !== 6) wrong.push(`${width}px: ${controls.length} controls (want 6)`);
+        const ratios: string[] = [];
+        for (const control of controls) {
+          await control.focus();
+          const got = await ring(control);
+          reached &&= got.visible;
+          const color = await paintedColor(page, got.color);
+          const ratio = contrastRatio(color, got.ground === null ? bar : await paintedColor(page, got.ground));
+          ratios.push(`${got.name} ${ratio.toFixed(2)}:1`);
+          if (got.outline !== '2px solid' || !sameRGBA(color, want) || ratio < 3) wrong.push(`${width}px: ${got.name}: ring ${got.outline} ${color.join(' ')} at ${ratio.toFixed(2)}:1`);
+          if (got.shadow !== 'none') wrong.push(`${width}px: ${got.name}: box-shadow ${got.shadow} (want none)`);
+        }
+        shown.push(`${width}px: ${ratios.join(', ')}`);
+      }
+      await page.locator('#name-menu').focus();
+      await page.keyboard.press('Enter');
+      const item = page.locator('#name-menu-panel :focus-visible');
+      await item.waitFor({ timeout: BOOT_TIMEOUT_MS });
+      const inside = await ring(item);
+      if (!sameRGBA(await paintedColor(page, inside.color), pageRing)) wrong.push(`in the menu: ${inside.name}: ring ${inside.color} (want the page's)`);
+      await report({ id, fixture: reached, property: wrong.length === 0, detail: [...wrong, ...shown].join('; ') });
+    } finally {
+      await context.close();
+    }
   }
 }
 
@@ -7068,10 +7306,9 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('server-settings', endpoints.base).href);
-      const heading = visit.page.getByRole('heading', { level: 1, name: TITLES.serverSettings, exact: true });
       let ok = true;
       try {
-        await heading.waitFor({ timeout: BOOT_TIMEOUT_MS });
+        await settledAdminPage(visit.page, TITLES.serverSettings);
       } catch {
         ok = false;
       }
@@ -7449,7 +7686,7 @@ const PAGES_ALONE: Record<string, PageModule> = {
   share: { rows: shareRows, captures: shareCaptures }
 };
 
-/** What every run reads: the base, the request log, the site name, and the two capture endpoints. The rest is empty. */
+/** What every run reads: the base, the request log, the site's and the admin's names, and the two capture endpoints. The rest is empty. */
 function sharedEndpoints(): Endpoints {
   return {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
@@ -7461,7 +7698,7 @@ function sharedEndpoints(): Endpoints {
     operatorBase: '',
     brandingPrimary: '',
     operatorPrimary: '',
-    adminDisplayName: '',
+    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: '',
     loginLinkSignedIn: '',
     membersAddLink: '',
@@ -7508,7 +7745,6 @@ async function pageAlone(name: string, page: PageModule): Promise<void> {
 async function capturesHalf(): Promise<void> {
   const endpoints: Endpoints = {
     ...sharedEndpoints(),
-    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     captureInterstitialReadyLink: requiredEnv('DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK')
   };
   namePages(endpoints);
@@ -7533,7 +7769,7 @@ function specimenOpener(browser: Browser, endpoints: Endpoints): OpenSpecimens {
   };
 }
 
-/** The rows that depend on how an engine draws a control or runs the theme menu. */
+/** The rows that depend on how an engine draws a control or runs the header's menus. */
 async function enginesPart(): Promise<void> {
   const endpoints = sharedEndpoints();
   namePages(endpoints);
@@ -7544,8 +7780,11 @@ async function enginesPart(): Promise<void> {
     if (session !== undefined) {
       await step('themeMenuRows', () => themeMenuRows(browser, endpoints, session));
       await step('deviceAfterDarkRow', () => deviceAfterDarkRow(browser, endpoints, session));
+      await step('headerPlacesRow', () => headerPlacesRow(browser, endpoints, session));
+      await step('headerFocusRow', () => headerFocusRow(browser, endpoints, session));
     }
     await step('themeMenuRow', () => themeMenuRow(kit));
+    await step('nameMenuRow', () => nameMenuRow(kit));
   });
 }
 
@@ -7557,7 +7796,6 @@ async function rowsHalf(): Promise<void> {
     operatorBase: requiredEnv('DUBPLATE_RENDERED_OPERATOR_BASE_URL'),
     brandingPrimary: requiredEnv('DUBPLATE_RENDERED_BRANDING_PRIMARY'),
     operatorPrimary: requiredEnv('DUBPLATE_RENDERED_OPERATOR_PRIMARY'),
-    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_ORDERING'),
     loginLinkSignedIn: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN'),
     membersAddLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_ADD_LINK'),
@@ -7627,6 +7865,8 @@ async function rowsHalf(): Promise<void> {
       await step('themeMenuRows', () => themeMenuRows(browser, endpoints, headerSession));
       await step('deviceAfterDarkRow', () => deviceAfterDarkRow(browser, endpoints, headerSession));
       await step('headerStructureRow', () => headerStructureRow(browser, endpoints, headerSession));
+      await step('headerPlacesRow', () => headerPlacesRow(browser, endpoints, headerSession));
+      await step('headerFocusRow', () => headerFocusRow(browser, endpoints, headerSession));
       await step('signOutContrastRows', () => signOutContrastRows(browser, endpoints, headerSession));
       await step('membersInheritedOutcomeRow', () => membersInheritedOutcomeRow(browser, endpoints, headerSession));
       await step('membersRefusalRows', () => membersRefusalRows(browser, endpoints, headerSession));
