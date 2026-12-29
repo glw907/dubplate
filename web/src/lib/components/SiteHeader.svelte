@@ -1,23 +1,22 @@
 <!--
 @component
-The signed-in header (visual identity spec, "Themes"; the member-state
-mockup's `COMPOSITION.md`, "The header"): a neutral bar whose first row, a
-stock DaisyUI `navbar` at a pinned height, carries the mark and wordmark as
-a link to the upload page, every member's landing, then sign-out and the
-theme menu. From `sm` (640px) a second row lists the member's four pages,
-and an admin's row ends in Admin, a menu of the admin pages. Below `sm` the
-labels don't fit beside each other, so every destination and sign-out move
-into one Menu. The two navigations share a landmark name because only one
-shows at a time.
+The signed-in header (visual identity spec, "Themes"): a neutral bar whose
+first row, a stock daisyUI `navbar` at a pinned height, carries the mark and
+wordmark as a link to the upload page, every member's landing, then the theme
+menu and the member's name. A second row lists the three pages a member works
+in. The name opens a list of links: the member's app passwords, the admin
+pages under a title for an admin, and Sign out.
 
-The current page carries the 4px primary bar: under its place in the row,
-at the start of its item in a menu, and under Admin on any admin page, the
-setup pages the menu does not list included.
+The current page's place in the row carries the 4px primary bar, and so does
+the name when the page is one of its menu's. The setup pages count as the
+admin's, though the menu does not list them. In the menu, `aria-current` marks
+the page and daisyUI paints it.
 
-`get_me` says whether the reader is an admin (`#lib/api/me.svelte.ts`), and
-each page's header asks it again. Until it answers, and when it can't, the
-header shows the member's pages alone. The links only lead: the server gates
-each admin page and its data.
+`get_me` says who the reader is (`#lib/api/me.svelte.ts`), and each page's
+header asks it again. Until it answers, and when it can't, the button says
+"Account" and the menu holds no admin page. The links only lead: the server
+gates each admin page and its data. A name can run to 200 bytes, so it is cut
+on screen, while the button's accessible name keeps all of it.
 
 Every foreground on the bar reads `--color-neutral-content`, since
 `base-content` measures 1.00:1 on the `label` bar. The wordmark stops at the
@@ -39,7 +38,6 @@ live region.
   import { page } from '$app/state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
-  import Menu from './Menu.svelte';
   import PopoverMenu from './PopoverMenu.svelte';
   import { endSession, me, readMe } from '#lib/api/me.svelte.js';
   import { announceFeedback, failureFeedback } from '#lib/feedback.js';
@@ -55,9 +53,10 @@ live region.
   const PLACES: Place[] = [
     { href: resolve('upload'), label: MEMBER_STATE.nav_add },
     { href: resolve('albums'), label: MEMBER_STATE.nav_albums },
-    { href: resolve('playlists'), label: MEMBER_STATE.nav_playlists },
-    { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps }
+    { href: resolve('playlists'), label: MEMBER_STATE.nav_playlists }
   ];
+
+  const APP_PASSWORDS: Place = { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps };
 
   const ADMIN_PLACES: Place[] = [
     { href: resolve('members'), label: MEMBER_STATE.nav_members },
@@ -76,7 +75,10 @@ live region.
   const theme = createTheme();
 
   const isCurrent = (href: string): boolean => page.url.pathname === href;
-  const onAdminPage = $derived(isCurrent(resolve('set-up')) || ADMIN_PLACES.some((place) => isCurrent(place.href)));
+  const inNameMenu = $derived(
+    isCurrent(APP_PASSWORDS.href) ||
+      (me.admin && (isCurrent(resolve('set-up')) || ADMIN_PLACES.some(({ href }) => isCurrent(href))))
+  );
 
   onMount(readMe);
 
@@ -100,51 +102,19 @@ live region.
   }
 </script>
 
-{#snippet menuPlaces(places: Place[])}
-  {#each places as { href, label } (href)}
-    <li role="listitem">
-      <!-- The current item gives up 4px of padding to its bar, so every label keeps one edge. -->
-      <a
-        {href}
-        class="aria-[current=page]:rounded-s-none aria-[current=page]:border-s-4 aria-[current=page]:border-primary aria-[current=page]:ps-2 aria-[current=page]:bg-primary/10 aria-[current=page]:bg-none aria-[current=page]:font-semibold aria-[current=page]:text-base-content aria-[current=page]:shadow-none"
-        aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a
-      >
-    </li>
-  {/each}
+{#snippet menuPlace({ href, label }: Place)}
+  <li role="listitem"><a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
 {/snippet}
 
 <header class="site-header bg-neutral text-neutral-content">
-  <div class="navbar content-measure relative h-16 gap-2">
-    <div class="navbar-start w-auto flex-1">
-      <a href={resolve('upload')} class="flex min-h-11 shrink-0 items-center gap-1 text-neutral-content xs:gap-2">
+  <div class="navbar content-measure h-16 gap-2">
+    <div class="navbar-start w-auto shrink-0">
+      <a href={resolve('upload')} class="flex min-h-11 items-center gap-1 text-neutral-content xs:gap-2">
         <Mark size={32} class="size-6 xs:size-8" />
         <span class="display text-xl xs:text-2xl">dubplate</span>
       </a>
     </div>
-    <div class="navbar-end ms-auto w-auto gap-1 xs:gap-2">
-      <button type="button" class="btn btn-ghost px-3 max-sm:hidden" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
-      <nav aria-label={MEMBER_STATE.nav_label} class="sm:hidden">
-        <!-- The panel hangs from the bar rather than the button, so it has the bar's whole width to fit in. -->
-        <Menu
-          id="site-menu"
-          class="static"
-          triggerClass="btn btn-ghost gap-2 px-3 text-neutral-content"
-          panelClass="end-0 top-full mt-1.5 w-64 p-1.5"
-        >
-          {#snippet trigger()}<Icon name="list" size={20} />{MEMBER_STATE.nav_menu}{/snippet}
-          {#snippet items()}
-            {@render menuPlaces(PLACES)}
-            {#if me.admin}
-              <li role="listitem" class="menu-title">{MEMBER_STATE.nav_admin}</li>
-              {@render menuPlaces(ADMIN_PLACES)}
-            {/if}
-            <li role="listitem" class="mt-1 border-t border-base-300 pt-1">
-              <!-- The menu stays up until the answer: closed, a refused sign-out would look done. -->
-              <button type="button" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
-            </li>
-          {/snippet}
-        </Menu>
-      </nav>
+    <div class="navbar-end ms-auto w-auto min-w-0 xs:gap-2">
       <PopoverMenu id="theme-menu" kind="choices" label={MEMBER_STATE.nav_theme}>
         {#snippet trigger()}<Icon name={theme.night ? 'moon' : 'sun'} />{/snippet}
         {#snippet items(close)}
@@ -167,30 +137,34 @@ live region.
           {/each}
         {/snippet}
       </PopoverMenu>
+      <!-- The name's padding hangs past the content's edge, so its text and its panel both end there. -->
+      <nav aria-label={MEMBER_STATE.nav_account} class="-me-3 flex min-w-0 *:[ul]:me-3">
+        <PopoverMenu id="name-menu" kind="links" current={inNameMenu} triggerClass="nav-place group max-w-64 min-w-0 gap-1.5">
+          {#snippet trigger()}
+            <span class="truncate">{me.name || MEMBER_STATE.nav_account}</span>
+            <span class="shrink-0 group-has-[+:popover-open]:hidden"><Icon name="caret-down" size={16} /></span>
+            <span class="hidden shrink-0 group-has-[+:popover-open]:inline"><Icon name="caret-up" size={16} /></span>
+          {/snippet}
+          {#snippet items()}
+            {@render menuPlace(APP_PASSWORDS)}
+            {#if me.admin}
+              <li role="listitem" class="menu-title">{MEMBER_STATE.nav_run}</li>
+              {#each ADMIN_PLACES as place (place.href)}{@render menuPlace(place)}{/each}
+            {/if}
+            <li role="listitem" class="mt-1 border-t border-base-300 pt-1">
+              <!-- The menu stays up until the answer: closed, a refused sign-out would look done. -->
+              <button type="button" onclick={signOut}>{SIGN_OUT_CONTROL}</button>
+            </li>
+          {/snippet}
+        </PopoverMenu>
+      </nav>
     </div>
   </div>
-  <nav aria-label={MEMBER_STATE.nav_label} class="content-measure max-sm:hidden">
+  <nav aria-label={MEMBER_STATE.nav_label} class="content-measure">
     <ul class="place-bar">
       {#each PLACES as { href, label } (href)}
         <li><a {href} class="nav-place" aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
       {/each}
-      {#if me.admin}
-        <li class="ms-auto flex">
-          <Menu
-            id="admin-menu"
-            current={onAdminPage}
-            triggerClass="nav-place group gap-1.5"
-            panelClass="top-full mt-1.5 p-1.5"
-          >
-            {#snippet trigger()}
-              {MEMBER_STATE.nav_admin}
-              <span class="group-aria-expanded:hidden"><Icon name="caret-down" size={16} /></span>
-              <span class="hidden group-aria-expanded:inline"><Icon name="caret-up" size={16} /></span>
-            {/snippet}
-            {#snippet items()}{@render menuPlaces(ADMIN_PLACES)}{/snippet}
-          </Menu>
-        </li>
-      {/if}
     </ul>
   </nav>
 </header>

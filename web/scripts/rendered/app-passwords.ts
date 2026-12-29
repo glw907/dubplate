@@ -141,6 +141,7 @@ export async function appPasswordsRows(kit: Kit): Promise<void> {
       hint: await text(NAME_HINT),
       button: await page.getByRole('button', { name: MAKE_APP_PASSWORD, exact: true }).isVisible()
     };
+    await page.locator('#name-menu').click();
     const nav = page.locator('.site-header nav').getByRole('link', { name: APP_PASSWORDS_TITLE, exact: true });
     const current = await nav.getAttribute('aria-current').catch(() => null);
     const href = await nav.evaluate((a) => (a as HTMLAnchorElement).href).catch(() => '');

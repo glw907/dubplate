@@ -163,15 +163,14 @@ function headerClear(page: Page): Promise<boolean> {
   });
 }
 
-const adminMenu = (page: Page) => page.locator('.site-header nav').getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true });
-
 /**
- * The listening volume link in the header's Admin menu: its count, and
+ * The listening volume link in the header's name menu: its count, and
  * the current page mark on the first. It leaves the menu closed.
  */
 async function volumeNav(page: Page): Promise<{ count: number; current: string | null }> {
-  await adminMenu(page).click({ timeout: WAIT_MS });
+  await page.locator('#name-menu').click({ timeout: WAIT_MS });
   const link = page.locator('.site-header nav').getByRole('link', { name: LISTENING_VOLUME_TITLE, exact: true });
+  await appears(link);
   const count = await link.count();
   const current = count > 0 ? await link.first().getAttribute('aria-current') : null;
   await page.keyboard.press('Escape');
@@ -182,7 +181,7 @@ async function volumeNav(page: Page): Promise<{ count: number; current: string |
  * The pages' rows:
  *
  * - `admin-playback/empty`: with no app password anywhere, the admin's
- *   list shows its empty state and no limit field, and the header's Admin
+ *   list shows its empty state and no limit field, and the header's name
  *   menu carries the listening volume link.
  * - `admin-playback/three-members`: three members' app passwords show in
  *   the server's order under the six columns, a never-used one reads
@@ -201,7 +200,7 @@ async function volumeNav(page: Page): Promise<{ count: number; current: string |
  *   app password or a shared link, their size, and their tracks, with
  *   the week total, and no cell names a track or a time.
  * - `admin-playback/member-nav`: a member who is no admin sees no
- *   Admin menu on their own app passwords page.
+ *   listening volume link on their own app passwords page.
  */
 export async function adminPlaybackRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'admin-playback/empty', async (context) => {
@@ -323,8 +322,8 @@ export async function adminPlaybackRows(kit: Kit): Promise<void> {
     await kit.signIn(context, 'member');
     const arrival = await kit.visit(context, 'app-passwords');
     const ready = (await showsHeading(arrival.page, APP_PASSWORDS_TITLE)) && (await appears(arrival.page.locator('main:not([aria-busy])')));
-    const menus = await adminMenu(arrival.page).count();
-    return { fixture: ready && arrival.status === 200, property: menus === 0, detail: `status ${arrival.status}; Admin menus ${menus}` };
+    const nav = await volumeNav(arrival.page);
+    return { fixture: ready && arrival.status === 200, property: nav.count === 0, detail: `status ${arrival.status}; listening volume links ${nav.count}` };
   });
 }
 

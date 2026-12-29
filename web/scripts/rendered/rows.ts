@@ -32,6 +32,8 @@ export interface Kit {
   base: string;
   /** The fixture's site name, which every page title carries. */
   siteName: string;
+  /** The fixture admin's display name. */
+  adminName: string;
   report(row: RowResult): Promise<void>;
   /**
    * Signs `context` in as the fixture's admin or member through a freshly

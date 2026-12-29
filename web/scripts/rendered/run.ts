@@ -91,7 +91,7 @@ import { appPasswordsCaptures, appPasswordsRows } from './app-passwords.ts';
 import { adminPlaybackCaptures, adminPlaybackRows } from './admin-playback.ts';
 import { shareCaptures, shareRows } from './share.ts';
 import { coversCaptures, coversRows } from './covers.ts';
-import { headerRows, themeMenuRow } from './header.ts';
+import { headerRows, nameMenuRow, themeMenuRow } from './header.ts';
 import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { afterFrames, guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
@@ -2737,12 +2737,11 @@ async function choiceGroupKeysRow(browser: Browser, endpoints: Endpoints): Promi
 
 /**
  * `header/wordmark-phone`: the signed-in header's first row paints the
- * mark, the wordmark, one text control, and the theme menu's button, each
- * whole inside the viewport and none overlapping another, with no
- * sideways scroll.
- * The control is Menu below 640px and Sign out from there up. The home
- * link's accessible name is "dubplate". Checked at 320, 390, and 640px in
- * both color schemes. Reuses the header's signed-in session cookie.
+ * mark, the wordmark, the theme menu's button, and the member's name,
+ * each whole inside the viewport and none overlapping another, with no
+ * sideways scroll. The home link's accessible name is "dubplate". Checked
+ * at 320, 390, and 640px in both color schemes. Reuses the header's
+ * signed-in session cookie.
  */
 async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/wordmark-phone';
@@ -2753,6 +2752,7 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
       try {
         const visit = await openMembers(context, endpoints, session);
+        await visit.page.locator('#name-menu', { hasText: endpoints.adminDisplayName }).waitFor({ timeout: BOOT_TIMEOUT_MS });
         const shown = await visit.page.evaluate(() => {
           const box = (el: Element | null) => {
             if (el === null) return null;
@@ -2765,8 +2765,8 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
           const controls = [
             box(document.querySelector('.site-header .navbar-start img')),
             box(document.querySelector('.site-header .navbar-start .display')),
-            box(buttons[0] ?? null),
-            box(document.querySelector('#theme-menu'))
+            box(document.querySelector('#theme-menu')),
+            box(document.querySelector('#name-menu'))
           ];
           const ordered = controls.every((c, i) => c !== null && c.painted && c.inside && (i === 0 || c.left >= (controls[i - 1]?.right ?? 0)));
           return {
@@ -2776,11 +2776,10 @@ async function headerWordmarkPhoneRow(browser: Browser, endpoints: Endpoints, se
             noScroll: document.documentElement.scrollWidth <= window.innerWidth
           };
         });
-        const wantButton = width >= 640 ? SIGN_OUT_CONTROL : MEMBER_STATE.nav_menu;
-        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && JSON.stringify(shown.buttons) === JSON.stringify([wantButton, '']);
+        const ok = shown.controls && shown.noScroll && shown.homeName === 'dubplate' && JSON.stringify(shown.buttons) === JSON.stringify(['', endpoints.adminDisplayName]);
         property = property && ok;
         details.push(
-          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, buttons ${JSON.stringify(shown.buttons)} (want ${wantButton}, then the theme menu's icon)`
+          `${width}px ${scheme}: controls whole and apart ${shown.controls}, no sideways scroll ${shown.noScroll}, home name ${JSON.stringify(shown.homeName)}, buttons ${JSON.stringify(shown.buttons)} (want the theme menu's icon, then the name)`
         );
       } finally {
         await context.close();
@@ -4572,11 +4571,12 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
     const formCount = await visit.page.locator('form').count();
     const rosterListCount = await visit.page.locator('#member-list').count();
     // Item 12's fold: the not-found body stays, but the signed-in
-    // header still renders (no Admin menu, which holds the link to this
-    // page, and sign-out kept) so the member is never stranded.
+    // header still renders (its name menu with no link to this page, and
+    // sign-out kept) so the member is never stranded.
     const headerPresent = (await visit.page.locator('.site-header').count()) > 0;
-    const adminMenuPresent = (await visit.page.getByRole('button', { name: MEMBER_STATE.nav_admin, exact: true }).count()) > 0;
-    const signOutPresent = (await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).count()) > 0;
+    await visit.page.locator('#name-menu').click();
+    const adminLinkPresent = (await visit.page.locator('.site-header').getByRole('link', { name: TITLES.members, exact: true }).count()) > 0;
+    const signOutPresent = await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).isVisible();
 
     await report({
       id,
@@ -4589,9 +4589,9 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
         formCount === 0 &&
         rosterListCount === 0 &&
         headerPresent &&
-        !adminMenuPresent &&
+        !adminLinkPresent &&
         signOutPresent,
-      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Admin menu present ${adminMenuPresent}; sign-out present ${signOutPresent}`
+      detail: `list_members status ${listStatus}; list_members calls logged ${listCalls}; document request for ${membersPath} ${documentRequested}; admin address leaked ${adminAddressLeaked}; form count ${formCount}; roster list count ${rosterListCount}; header present ${headerPresent}; Members link present ${adminLinkPresent}; sign-out present ${signOutPresent}`
     });
   } finally {
     await context.close();
@@ -4645,6 +4645,7 @@ function rowKit(browser: Browser, endpoints: Endpoints): Kit {
     browser,
     base: endpoints.base,
     siteName: endpoints.siteName,
+    adminName: endpoints.adminDisplayName,
     report: (row) => report(row),
     async signIn(context, kind) {
       const visit = await signIn(context, await mintCaptureLink(endpoints, kind));
@@ -4803,7 +4804,7 @@ async function membersFocusRows(browser: Browser, endpoints: Endpoints, session:
 /**
  * `header/contrast/<palette>`: every header foreground's painted
  * contrast against the neutral bar at rest (VI's `--color-neutral` and
- * `--color-neutral-content` pairing), the theme menu's and sign-out's 44px
+ * `--color-neutral-content` pairing), the theme menu's and the name's 44px
  * targets (VI `:347`, Ruling 8), and the brand link's hover state
  * (a11y S7): its text keeps 4.5:1 on the bar, unchanged by the hover
  * itself (only the underline is new). Neither color is a literal here;
@@ -4824,7 +4825,8 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
       const measured = await visit.page.evaluate(() => {
         const header = document.querySelector('.site-header');
         const wordmark = document.querySelector('.site-header .display');
-        const signOut = document.querySelector('.site-header button');
+        const name = document.querySelector('#name-menu');
+        const place = document.querySelector('.site-header .nav-place:not([aria-current])');
         const themeIcon = document.querySelector('#theme-menu svg');
         const brandLink = document.querySelector('.site-header a');
         const rect = (el: Element | null) => {
@@ -4832,13 +4834,14 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
           const r = el.getBoundingClientRect();
           return { width: r.width, height: r.height };
         };
-        if (header === null || wordmark === null || signOut === null || themeIcon === null || brandLink === null) return null;
+        if (header === null || wordmark === null || name === null || place === null || themeIcon === null || brandLink === null) return null;
         return {
           neutral: getComputedStyle(header).backgroundColor,
           wordmark: getComputedStyle(wordmark).color,
-          signOut: getComputedStyle(signOut).color,
+          name: getComputedStyle(name).color,
+          place: getComputedStyle(place).color,
           themeIcon: getComputedStyle(themeIcon).color,
-          signOutRect: rect(signOut),
+          nameRect: rect(name),
           themeRect: rect(document.querySelector('#theme-menu')),
           brandRect: rect(brandLink)
         };
@@ -4850,15 +4853,17 @@ async function headerContrastRow(browser: Browser, endpoints: Endpoints, session
       const neutral = await paintedColor(visit.page, measured.neutral);
       const foregrounds: Record<string, RGBA> = {
         wordmark: await paintedColor(visit.page, measured.wordmark),
-        signOut: await paintedColor(visit.page, measured.signOut),
+        name: await paintedColor(visit.page, measured.name),
+        place: await paintedColor(visit.page, measured.place),
         themeIcon: await paintedColor(visit.page, measured.themeIcon)
       };
       const problems: string[] = [];
       for (const [name, color] of Object.entries(foregrounds)) {
-        const c = contrastRatio(color, neutral);
-        if (c < 3) problems.push(`${name}: ${c.toFixed(2)}:1 against the bar (want 3:1 or better)`);
+        const floor = name === 'name' || name === 'place' ? TEXT_FLOOR : 3;
+        const c = contrastRatio(over(color, neutral), neutral);
+        if (c < floor) problems.push(`${name}: ${c.toFixed(2)}:1 against the bar (want ${floor}:1 or better)`);
       }
-      for (const [name, rect] of Object.entries({ signOut: measured.signOutRect, themeMenu: measured.themeRect, brand: measured.brandRect })) {
+      for (const [name, rect] of Object.entries({ name: measured.nameRect, themeMenu: measured.themeRect, brand: measured.brandRect })) {
         if (rect === null || rect.width < 44 || rect.height < 44) {
           problems.push(`${name}: ${rect ? `${rect.width}x${rect.height}` : 'missing'} (want 44px or more)`);
         }
@@ -5026,7 +5031,7 @@ async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, s
 }
 
 /**
- * D1: the signed-in header's wordmark and its Menu button clear each
+ * D1: the signed-in header's wordmark and the theme menu beside it clear each
  * other by at least 8px at the narrowest two viewports, in both color
  * schemes. A render-and-read once found the wordmark's "e" at x=207 and
  * the control beside it at x=208.
@@ -5046,7 +5051,7 @@ async function headerWordmarkClearanceRow(browser: Browser, endpoints: Endpoints
         const visit = await openMembers(context, endpoints, session);
         const gap = await visit.page.evaluate(() => {
           const wordmark = document.querySelector('.site-header .navbar-start .display');
-          const menu = document.querySelector('#site-menu');
+          const menu = document.querySelector('#theme-menu');
           if (wordmark === null || menu === null) return null;
           return menu.getBoundingClientRect().left - wordmark.getBoundingClientRect().right;
         });
@@ -6090,6 +6095,7 @@ async function signOutRows(browser: Browser, endpoints: Endpoints, session: Cook
       }
       const visit = await openMembers(context, endpoints, session);
       visit.expectsAuthErrorStatus = true;
+      await visit.page.locator('#name-menu').click();
       await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
 
       const sessionHeld = async () => (await context.cookies()).some((k) => k.name === SESSION_COOKIE_NAME);
@@ -6199,11 +6205,9 @@ function over(fg: RGBA, bg: RGBA): RGBA {
 
 /**
  * `header/sign-out-contrast/<palette>`: Sign out's text against what
- * paints behind it (its own fill over the bar) at rest, hovered, and
- * keyboard-focused, each at 4.5:1 or better, and a hover state a reader
- * can see (a flat button's tint). DaisyUI fills a hovered or focused `.btn`
- * from base-200 unless the button names its own color, which put a
- * cream fill under cream text.
+ * paints behind it (its own fill over the name menu's panel) at rest,
+ * hovered, and keyboard-focused, each at 4.5:1 or better, and a hover
+ * state a reader can see (a menu item's tint).
  */
 async function signOutContrastRows(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const host = new URL(endpoints.base).hostname;
@@ -6222,20 +6226,22 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
         await settle();
         const got = await button.evaluate((el) => {
           const style = getComputedStyle(el);
-          const bar = document.querySelector('.site-header');
+          const panel = el.closest('#name-menu-panel');
           return {
             color: style.color,
             background: style.backgroundColor,
-            bar: bar === null ? 'transparent' : getComputedStyle(bar).backgroundColor,
+            panel: panel === null ? 'transparent' : getComputedStyle(panel).backgroundColor,
             focused: document.activeElement === el && el.matches(':focus-visible')
           };
         });
-        const bar = await paintedColor(visit.page, got.bar);
-        const behind = over(await paintedColor(visit.page, got.background), bar);
+        const panel = await paintedColor(visit.page, got.panel);
+        const behind = over(await paintedColor(visit.page, got.background), panel);
         const ratio = contrastRatio(over(await paintedColor(visit.page, got.color), behind), behind);
         return { ratio, fill: behind.slice(0, 3).join(' '), focused: got.focused };
       };
 
+      await visit.page.locator('#name-menu').click();
+      await button.waitFor({ timeout: BOOT_TIMEOUT_MS });
       await visit.page.mouse.move(-1, -1);
       const rest = await read();
       await button.hover();
@@ -6272,10 +6278,9 @@ const HEADER_HEIGHT_PX = 64;
  * `header/structure`: the header renders while the member list is still
  * loading, and in both that state and the loaded one its first row is a
  * stock DaisyUI navbar at its pinned height, starting with the home link
- * and holding the phone Menu in a `nav` landmark. The list call is held
+ * and holding the name menu in a `nav` landmark. The list call is held
  * until the loading state has been measured, then let through to the
- * real server. Measured at 320px, the narrowest capture width, where the
- * header has no second row.
+ * real server. Measured at 320px, the narrowest capture width.
  */
 async function headerStructureRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
   const id = 'header/structure';
@@ -6302,8 +6307,8 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           start: header !== null && header.querySelector('.navbar-start') !== null,
           end: header !== null && header.querySelector('.navbar-end') !== null,
           homeAtStart: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
-          menuInNav: header !== null && header.querySelector('nav #site-menu') !== null,
-          height: header === null ? 0 : header.getBoundingClientRect().height,
+          menuInNav: header !== null && header.querySelector('nav #name-menu') !== null,
+          height: bar === null ? 0 : bar.getBoundingClientRect().height,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
         };
       });
@@ -6323,7 +6328,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
       id,
       fixture: loading.busy && !loaded.busy,
       property: headerShown && shapeOK(loading) && shapeOK(loaded),
-      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the Menu in nav, height ${HEADER_HEIGHT_PX}px)`
+      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the name menu in nav, a first row of ${HEADER_HEIGHT_PX}px)`
     });
   } finally {
     await context.close();
@@ -7449,7 +7454,7 @@ const PAGES_ALONE: Record<string, PageModule> = {
   share: { rows: shareRows, captures: shareCaptures }
 };
 
-/** What every run reads: the base, the request log, the site name, and the two capture endpoints. The rest is empty. */
+/** What every run reads: the base, the request log, the site's and the admin's names, and the two capture endpoints. The rest is empty. */
 function sharedEndpoints(): Endpoints {
   return {
     base: requiredEnv('DUBPLATE_RENDERED_BASE_URL'),
@@ -7461,7 +7466,7 @@ function sharedEndpoints(): Endpoints {
     operatorBase: '',
     brandingPrimary: '',
     operatorPrimary: '',
-    adminDisplayName: '',
+    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: '',
     loginLinkSignedIn: '',
     membersAddLink: '',
@@ -7508,7 +7513,6 @@ async function pageAlone(name: string, page: PageModule): Promise<void> {
 async function capturesHalf(): Promise<void> {
   const endpoints: Endpoints = {
     ...sharedEndpoints(),
-    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     captureInterstitialReadyLink: requiredEnv('DUBPLATE_RENDERED_CAPTURE_INTERSTITIAL_READY_LINK')
   };
   namePages(endpoints);
@@ -7533,7 +7537,7 @@ function specimenOpener(browser: Browser, endpoints: Endpoints): OpenSpecimens {
   };
 }
 
-/** The rows that depend on how an engine draws a control or runs the theme menu. */
+/** The rows that depend on how an engine draws a control or runs the header's menus. */
 async function enginesPart(): Promise<void> {
   const endpoints = sharedEndpoints();
   namePages(endpoints);
@@ -7546,6 +7550,7 @@ async function enginesPart(): Promise<void> {
       await step('deviceAfterDarkRow', () => deviceAfterDarkRow(browser, endpoints, session));
     }
     await step('themeMenuRow', () => themeMenuRow(kit));
+    await step('nameMenuRow', () => nameMenuRow(kit));
   });
 }
 
@@ -7557,7 +7562,6 @@ async function rowsHalf(): Promise<void> {
     operatorBase: requiredEnv('DUBPLATE_RENDERED_OPERATOR_BASE_URL'),
     brandingPrimary: requiredEnv('DUBPLATE_RENDERED_BRANDING_PRIMARY'),
     operatorPrimary: requiredEnv('DUBPLATE_RENDERED_OPERATOR_PRIMARY'),
-    adminDisplayName: requiredEnv('DUBPLATE_RENDERED_ADMIN_DISPLAY_NAME'),
     loginLinkOrdering: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_ORDERING'),
     loginLinkSignedIn: requiredEnv('DUBPLATE_RENDERED_LOGIN_LINK_SIGNED_IN'),
     membersAddLink: requiredEnv('DUBPLATE_RENDERED_MEMBERS_ADD_LINK'),
