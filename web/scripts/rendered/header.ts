@@ -12,7 +12,23 @@ import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
-import { SESSION_COOKIE, afterFrames, appears, captureScene, guardedRow, openAs, printedFrame, resolvedColor, same, showsHeading, type Kit } from './rows.ts';
+import {
+  HEADING_TIMEOUT_MS,
+  SESSION_COOKIE,
+  afterFrames,
+  animationsEnd,
+  appears,
+  captureScene,
+  guardedRow,
+  json,
+  openAs,
+  openNameMenu,
+  printedFrame,
+  resolvedColor,
+  same,
+  showsHeading,
+  type Kit
+} from './rows.ts';
 
 const SCENE_DIR = 'rendered-captures/site-header';
 
@@ -61,28 +77,11 @@ const panelOf = (page: Page) => page.locator('#name-menu-panel');
 const adminLinks = (page: Page) => panelOf(page).locator('a', { hasText: /^Server settings$/ });
 const themeButton = (page: Page) => page.locator('.site-header').getByRole('button', { name: 'Theme', exact: true });
 
-/** Opens the name menu and waits out the panel's entrance. */
-async function openMenu(page: Page): Promise<Locator> {
-  await nameButton(page).click();
-  const panel = panelOf(page);
-  await panel.waitFor({ state: 'visible' });
-  await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
-  return panel;
-}
-
-/** Whether `locator` leaves the page soon after a step that removes it. */
-function gone(locator: Locator): Promise<boolean> {
-  return locator
-    .waitFor({ state: 'detached', timeout: 2_000 })
-    .then(() => true)
-    .catch(() => false);
-}
-
 /** Whether `locator` is in the page soon, shown or not. */
 function attached(locator: Locator): Promise<boolean> {
   return locator
     .first()
-    .waitFor({ state: 'attached', timeout: 10_000 })
+    .waitFor({ state: 'attached', timeout: HEADING_TIMEOUT_MS })
     .then(() => true)
     .catch(() => false);
 }
@@ -205,12 +204,9 @@ export async function headerRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'site-header/name-width', async (context) => {
     // Two bytes a letter, so the limit is in bytes. Its first word alone overruns the bar.
-    const name = `${'é'.repeat(60)} ${'ñandú '.repeat(11)}é`.padEnd(200, 'x');
-    const long = Buffer.from(name).subarray(0, NAME_MAX_BYTES).toString('utf8').replace(/\uFFFD$/, '').trim();
+    const long = 'é'.repeat(60) + ' ñandú'.repeat(10);
     const bytes = Buffer.byteLength(long);
-    await context.route('**/api/v1/get_me', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ display_name: long, admin: false }) })
-    );
+    await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: long, admin: false })));
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, { width: 320, height: 900 });
     const named = await appears(page.locator('.site-header').getByRole('button', { name: long, exact: true }));
     const problems: string[] = [];
@@ -240,7 +236,7 @@ export async function headerRows(kit: Kit): Promise<void> {
       await capture(page, `header-long-name-${width}`);
     }
     return {
-      fixture: ready && bytes > NAME_MAX_BYTES - 4 && bytes <= NAME_MAX_BYTES,
+      fixture: ready && bytes === NAME_MAX_BYTES,
       property: named && problems.length === 0,
       detail: `a ${bytes}-byte name, whole in the accessible name ${named}; ${problems.length === 0 ? 'cut, 44px, and no sideways scroll at 320px and 390px' : problems.join('; ')}`
     };
@@ -251,7 +247,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const adminRead = await attached(adminLinks(page));
     const nameMark = await nameButton(page).getAttribute('aria-current');
     const bar = await placeBar(nameButton(page));
-    await openMenu(page);
+    await openNameMenu(page);
     const current = await currentIn(page.locator('.site-header'));
     const mark = await itemMark(panelOf(page).locator('[aria-current="page"]'));
     await capture(page, 'header-admin-page-1280');
@@ -273,7 +269,7 @@ export async function headerRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'site-header/item-geometry', async (context) => {
     const { page, ready } = await openAs(kit, context, 'admin', 'app-passwords', APP_PASSWORDS_TITLE, { width: 320, height: 900 });
     const adminRead = await attached(adminLinks(page));
-    const panel = await openMenu(page);
+    const panel = await openNameMenu(page);
     const items = await lineBoxes(panel.locator('li > :is(a, button)'));
     const places = await lineBoxes(page.locator('.place-bar .nav-place'));
     const panelFits = await fits(page, panel);
@@ -316,7 +312,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const kept = await reader(page);
     await page.reload({ waitUntil: 'load' });
     await showsHeading(page, UPLOAD_TITLE);
-    const panel = await openMenu(page);
+    const panel = await openNameMenu(page);
     await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
     const landed = await showsHeading(page, kit.siteName);
     const held = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
@@ -335,9 +331,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     await page.goto(new URL('app-passwords', kit.base).href);
     const adminRead = await attached(adminLinks(page));
     let refusal = { status: 503, code: 'unavailable' };
-    await context.route('**/api/v1/get_me', (route) =>
-      route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code } }) })
-    );
+    await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ error: { code: refusal.code } }, refusal.status)));
     const go = async (label: string, title: string) => {
       const answered = page.waitForResponse((r) => r.url().endsWith('/api/v1/get_me'));
       await page.locator('.site-header').getByRole('link', { name: label, exact: true }).click();
@@ -349,7 +343,8 @@ export async function headerRows(kit: Kit): Promise<void> {
     const kept = await reader(page);
     refusal = { status: 401, code: 'unauthenticated' };
     const refused = await go('Playlists', MEMBER_STATE.pl_title);
-    await gone(adminLinks(page));
+    // A link that stays fails the read of the header below.
+    await adminLinks(page).waitFor({ state: 'detached', timeout: 2_000 }).catch(() => undefined);
     const dropped = await reader(page);
     return {
       fixture: adminRead && busy && refused,
@@ -369,7 +364,7 @@ export async function headerRows(kit: Kit): Promise<void> {
       reads += 1;
       if (reads > 1) return route.continue();
       await held;
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ display_name: 'Late', admin: true }) });
+      return route.fulfill(json({ display_name: 'Late', admin: true }));
     });
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, DESKTOP);
     const second = page.waitForResponse((r) => r.url().endsWith('/api/v1/get_me'));
@@ -415,7 +410,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const second = page.waitForResponse((r) => r.url().endsWith('/api/v1/get_me'));
     moved = (await go('Playlists', MEMBER_STATE.pl_title)) && moved;
     await second;
-    await (await openMenu(page)).getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
+    await (await openNameMenu(page)).getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
     moved = (await go('Add music', UPLOAD_TITLE)) && moved;
     await page.waitForTimeout(300);
     const early = signOuts;
@@ -435,7 +430,7 @@ export async function headerRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'site-header/phone-sign-out', async (context) => {
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, PHONE);
-    const panel = await openMenu(page);
+    const panel = await openNameMenu(page);
     // A 200 that does not say `signed_out`, which the client reads as a failed sign-out and Chromium logs no error for.
     await context.route('**/sign-out', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
@@ -474,7 +469,7 @@ async function menuProbe(kit: Kit, context: BrowserContext, page: Page, id: stri
       .then(() => true)
       .catch(() => false);
     await afterFrames(page);
-    await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)));
+    await animationsEnd(panel);
     return done;
   };
   const problems: string[] = [];
@@ -580,7 +575,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
 
     const reached: string[] = [];
     for (const [label, path, title] of ADMIN_PLACES) {
-      await (await openMenu(page)).getByRole('link', { name: label, exact: true }).click();
+      await (await openNameMenu(page)).getByRole('link', { name: label, exact: true }).click();
       if ((await showsHeading(page, title)) && page.url() === new URL(path, kit.base).href && label === title) reached.push(label);
       // The new page's header is a new one, its menu closed.
       if (await panel.isVisible()) reached.push(`${label}: the menu stayed open`);
@@ -596,7 +591,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
       const memberReady = await appears(theirs.locator('.site-header').getByRole('button', { name: String(body.display_name), exact: true }));
       want('the member is read', [memberReady, body.admin], [true, false]);
       want("a member's menu", await reader(theirs), { name: String(body.display_name), items: MEMBER_ITEMS });
-      const theirPanel = await openMenu(theirs);
+      const theirPanel = await openNameMenu(theirs);
       want("a member's links", await links(theirPanel, kit.base), MEMBER_LINKS);
       want("a member's current page", await currentIn(theirs.locator('.site-header')), ['Your albums']);
       const bar = await placeBar(theirs.locator('.place-bar [aria-current="page"]'));

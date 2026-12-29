@@ -80,7 +80,6 @@ import {
   settingSavedLine,
   unknownAddressLine
 } from '../../src/lib/copy/deck.ts';
-import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { ICONS, type IconName } from '../../src/lib/icons.ts';
@@ -94,7 +93,7 @@ import { coversCaptures, coversRows } from './covers.ts';
 import { headerRows, nameMenuRow, themeMenuRow } from './header.ts';
 import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
-import { afterFrames, guardedRow, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { afterFrames, guardedRow, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 
@@ -4574,7 +4573,7 @@ async function membersNonAdminRow(browser: Browser, endpoints: Endpoints): Promi
     // header still renders (its name menu with no link to this page, and
     // sign-out kept) so the member is never stranded.
     const headerPresent = (await visit.page.locator('.site-header').count()) > 0;
-    await visit.page.locator('#name-menu').click();
+    await openNameMenu(visit.page);
     const adminLinkPresent = (await visit.page.locator('.site-header').getByRole('link', { name: TITLES.members, exact: true }).count()) > 0;
     const signOutPresent = await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).isVisible();
 
@@ -6095,7 +6094,7 @@ async function signOutRows(browser: Browser, endpoints: Endpoints, session: Cook
       }
       const visit = await openMembers(context, endpoints, session);
       visit.expectsAuthErrorStatus = true;
-      await visit.page.locator('#name-menu').click();
+      await openNameMenu(visit.page);
       await visit.page.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
 
       const sessionHeld = async () => (await context.cookies()).some((k) => k.name === SESSION_COOKIE_NAME);
@@ -6240,7 +6239,7 @@ async function signOutContrastRows(browser: Browser, endpoints: Endpoints, sessi
         return { ratio, fill: behind.slice(0, 3).join(' '), focused: got.focused };
       };
 
-      await visit.page.locator('#name-menu').click();
+      await openNameMenu(visit.page);
       await button.waitFor({ timeout: BOOT_TIMEOUT_MS });
       await visit.page.mouse.move(-1, -1);
       const rest = await read();

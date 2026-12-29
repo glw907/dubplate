@@ -30,6 +30,7 @@ its panel is open is styled by `:has(+ :popover-open)`.
     /** Whether the menu holds the page the reader is on, which the button then says with `aria-current`. */
     current?: boolean;
     triggerClass?: string;
+    panelClass?: string;
     trigger: Snippet;
     /** The items; `close` shuts the panel and sends focus back to the button. */
     items: Snippet<[close: () => void]>;
@@ -41,6 +42,7 @@ its panel is open is styled by `:has(+ :popover-open)`.
     label,
     current = false,
     triggerClass = 'btn btn-square btn-ghost',
+    panelClass,
     trigger,
     items
   }: Props = $props();
@@ -123,7 +125,10 @@ press on its padding leaves the arrow keys and Escape working. A list taller tha
   tabindex="-1"
   role={kind === 'choices' ? 'menu' : 'list'}
   aria-labelledby={id}
-  class="dropdown dropdown-end menu max-h-[calc(100%-1.5rem)] min-w-48 flex-nowrap overflow-y-auto rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4"
+  class={[
+    'dropdown dropdown-end menu max-h-[calc(100%-1.5rem)] min-w-48 flex-nowrap overflow-y-auto rounded-box bg-base-100 p-1.5 text-base-content supports-[position-area:bottom]:mt-4',
+    panelClass
+  ]}
   onbeforetoggle={focusButton}
   ontoggle={focusCurrent}
   onkeydown={walk}

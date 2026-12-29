@@ -101,8 +101,12 @@ export interface Reader {
   admin: boolean;
 }
 
-export function readReader(): Promise<Result<Reader>> {
-  return post('api/v1/get_me', {}, ({ display_name: name, admin }, ok) =>
-    ok && typeof name === 'string' && typeof admin === 'boolean' ? { name, admin } : undefined
+export function readReader(signal?: AbortSignal): Promise<Result<Reader>> {
+  return post(
+    'api/v1/get_me',
+    {},
+    ({ display_name: name, admin }, ok) =>
+      ok && typeof name === 'string' && typeof admin === 'boolean' ? { name, admin } : undefined,
+    signal
   );
 }

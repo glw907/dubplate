@@ -16,7 +16,6 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright';
 import { CONFIRM_CANCEL, SETTING_APPLY, SETTING_SAVE } from '../../src/lib/copy/deck.ts';
-import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import {
   ADMIN_APP_PASSWORDS_EMPTY,
   ADMIN_LIST_COLUMNS,
@@ -36,7 +35,7 @@ import {
   removedAppPasswordLine,
   weekStreamsLine
 } from '../../src/lib/copy/playback.ts';
-import { appears, callOperation as call, guardedRow, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { appears, callOperation as call, guardedRow, openNameMenu, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** How long a step has to show what it waits for. */
 const WAIT_MS = 10_000;
@@ -168,9 +167,10 @@ function headerClear(page: Page): Promise<boolean> {
  * the current page mark on the first. It leaves the menu closed.
  */
 async function volumeNav(page: Page): Promise<{ count: number; current: string | null }> {
-  await page.locator('#name-menu').click({ timeout: WAIT_MS });
+  // The admin's links come with the member's name, which replaces the unread "Account".
+  await appears(page.locator('#name-menu').filter({ hasNotText: 'Account' }));
+  await openNameMenu(page);
   const link = page.locator('.site-header nav').getByRole('link', { name: LISTENING_VOLUME_TITLE, exact: true });
-  await appears(link);
   const count = await link.count();
   const current = count > 0 ? await link.first().getAttribute('aria-current') : null;
   await page.keyboard.press('Escape');

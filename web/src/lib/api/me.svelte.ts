@@ -6,12 +6,8 @@
  * every admin page and operation itself.
  */
 import { signOut } from './auth.js';
-import { post, type Result } from './request.js';
-
-interface Reader {
-  name: string;
-  admin: boolean;
-}
+import { readReader, type Reader } from './notes.js';
+import type { Result } from './request.js';
 
 const UNREAD: Reader = { name: '', admin: false };
 
@@ -52,15 +48,7 @@ async function both(earlier: Promise<void>, later: Promise<void>): Promise<void>
 }
 
 async function read(turn: number): Promise<void> {
-  const result = await post(
-    'api/v1/get_me',
-    {},
-    (body, ok) =>
-      ok && typeof body.admin === 'boolean' && typeof body.display_name === 'string'
-        ? { name: body.display_name, admin: body.admin }
-        : undefined,
-    AbortSignal.timeout(READ_TIMEOUT_MS)
-  );
+  const result = await readReader(AbortSignal.timeout(READ_TIMEOUT_MS));
   if (turn !== latest) return;
   if (result.kind === 'ok') reader = result.value;
   else if (result.kind === 'refused' && result.status < 500) reader = UNREAD;
