@@ -17,11 +17,7 @@ import (
 // journal entry is open.
 func (f *fixture) entry(t *testing.T, artist, album string) id.ID {
 	t.Helper()
-	sub := id.New()
-	f.write(t, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source,
-		entered_artist, entered_album, declared_bytes, reserved_bytes, created_at, updated_at)
-		SELECT ?, ?, id, 'album', 'files', 'accepted', 'vinyl', ?, ?, 1, 1, 1, 1 FROM collections
-		WHERE intake_route = 'default'`, sub, f.mara, artist, album)
+	sub := f.upload(t, "accepted", artist, album)
 	f.event(t, sub, 1, testNow, "accepted", nil)
 	f.write(t, `INSERT INTO admission_moves (id, submission_id, collection_id, build_dir, final_dir, state, at)
 		SELECT ?, id, collection_id, ?, ?, 'open', ? FROM submissions WHERE id = ?`,

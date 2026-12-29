@@ -2,7 +2,6 @@ package intake
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 
@@ -52,18 +51,9 @@ func (in *Intake) recordStop(ctx context.Context, m catalog.Move, cause error) e
 		if !open {
 			return nil
 		}
-		var kind, last string
-		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
-			WHERE submission_id = ? AND kind IN (?, ?, ?) ORDER BY seq DESC LIMIT 1`,
-			m.Submission, stateAccepted, eventAdmissionFailed, eventAdmissionRetried).Scan(&kind, &last)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("read the last stop: %w", err)
-		}
-		if kind == eventAdmissionFailed && last == reason {
-			return nil
-		}
-		mail = kind != eventAdmissionRetried
-		return appendAdmission(ctx, tx, m.Submission, at, eventAdmissionFailed, reason)
+		var err error
+		mail, err = appendFailure(ctx, tx, m.Submission, at, reason)
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("record the stop: %w", err)

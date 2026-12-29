@@ -113,9 +113,7 @@ func TestStoppedAlbum(t *testing.T) {
 		if got := openEntries(t, d.admitFixture); got != 1 {
 			t.Errorf("%d entries open, want 1", got)
 		}
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_changed"}) {
-			t.Errorf("stops = %q, want one stopped_changed", got)
-		}
+		d.assertStops(t, sub, "stopped_changed")
 		d.assertNotice(t, changedBody)
 	})
 
@@ -126,9 +124,7 @@ func TestStoppedAlbum(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_changed"}) {
-			t.Errorf("stops = %q, want one stopped_changed", got)
-		}
+		d.assertStops(t, sub, "stopped_changed")
 		d.assertNotice(t, changedBody)
 	})
 
@@ -138,9 +134,7 @@ func TestStoppedAlbum(t *testing.T) {
 		d.holdAlbum(t, sub)
 		d.pass(t)
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_held"}) {
-			t.Errorf("stops = %q, want one stopped_held", got)
-		}
+		d.assertStops(t, sub, "stopped_held")
 		d.assertNotice(t, heldBody)
 	})
 
@@ -152,9 +146,7 @@ func TestStoppedAlbum(t *testing.T) {
 		d.plantLibraryTrack(t, d.june, gateAudioKey(t, d.admitFixture, sub, "01.flac"))
 		d.pass(t)
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_held"}) {
-			t.Errorf("stops = %q, want one stopped_held", got)
-		}
+		d.assertStops(t, sub, "stopped_held")
 		// Separate tracks have no album name.
 		mails := d.mail.mails()
 		if len(mails) != 2 {
@@ -177,9 +169,7 @@ func TestStoppedAlbum(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(home, 0o750) }) //nolint:gosec // As the server makes it.
 		d.pass(t)
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped"}) {
-			t.Errorf("stops = %q, want one stopped", got)
-		}
+		d.assertStops(t, sub, "stopped")
 		d.assertNotice(t, otherBody)
 	})
 
@@ -188,9 +178,7 @@ func TestStoppedAlbum(t *testing.T) {
 		sub, _ := d.moved(t)
 		d.in.cfg.Library = filepath.Join(t.TempDir(), "unmounted")
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped"}) {
-			t.Errorf("stops = %q, want one stopped", got)
-		}
+		d.assertStops(t, sub, "stopped")
 		d.assertNotice(t, otherBody)
 	})
 
@@ -204,9 +192,7 @@ func TestStoppedAlbum(t *testing.T) {
 		}
 		d.pass(t)
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_changed", "stopped_changed"}) {
-			t.Errorf("stops = %q, want one more after the retry", got)
-		}
+		d.assertStops(t, sub, "stopped_changed", "stopped_changed")
 		d.assertNotice(t, changedBody)
 	})
 
@@ -220,9 +206,7 @@ func TestStoppedAlbum(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(home, 0o750) }) //nolint:gosec // As the server makes it.
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_changed", "stopped"}) {
-			t.Errorf("stops = %q, want one for each cause", got)
-		}
+		d.assertStops(t, sub, "stopped_changed", "stopped")
 		if got := len(d.mail.mails()); got != 4 {
 			t.Errorf("%d mails, want one to each admin for each cause", got)
 		}
@@ -245,18 +229,14 @@ func TestStoppedAlbum(t *testing.T) {
 		if err := d.in.recordStop(canceled, m, errors.New("interrupted")); err != nil {
 			t.Errorf("recordStop under a canceled context = %v", err)
 		}
-		if got := d.stops(t, sub); len(got) != 0 {
-			t.Errorf("stops = %q, want none", got)
-		}
+		d.assertStops(t, sub)
 		if got := d.mail.mails(); len(got) != 0 {
 			t.Errorf("mails = %+v, want none", got)
 		}
 		// The same entry stops once a pass meets a failure of its own.
 		d.damage(t, home)
 		d.pass(t)
-		if got := d.stops(t, sub); !slices.Equal(got, []string{"stopped_changed"}) {
-			t.Errorf("stops = %q, want one stopped_changed", got)
-		}
+		d.assertStops(t, sub, "stopped_changed")
 	})
 
 	t.Run("a closed entry", func(t *testing.T) {
@@ -269,9 +249,7 @@ func TestStoppedAlbum(t *testing.T) {
 		if err := d.in.recordStop(deadline(t), m, errors.New("the files are gone")); err != nil {
 			t.Fatal(err)
 		}
-		if got := d.stops(t, sub); len(got) != 0 {
-			t.Errorf("stops = %q, want none", got)
-		}
+		d.assertStops(t, sub)
 		if got := d.mail.mails(); len(got) != 0 {
 			t.Errorf("mails = %+v, want none", got)
 		}
@@ -300,6 +278,14 @@ func TestStoppedAlbum(t *testing.T) {
 	})
 }
 
+// assertStops checks the reasons of sub's stops, oldest first.
+func (d *settling) assertStops(t *testing.T, sub id.ID, want ...string) {
+	t.Helper()
+	if got := d.stops(t, sub); !slices.Equal(got, want) {
+		t.Errorf("stops = %q, want %q", got, want)
+	}
+}
+
 // openMove is the one open journal entry.
 func (d *settling) openMove(t *testing.T) catalog.Move {
 	t.Helper()
@@ -317,7 +303,7 @@ func (d *settling) openMove(t *testing.T) catalog.Move {
 // sub's album is on its way into.
 func (d *settling) holdAlbum(t *testing.T, sub id.ID) {
 	t.Helper()
-	d.write(t, func(ctx context.Context, tx *store.Tx) error {
+	err := d.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		a := catalog.Album{ID: id.New(), Submission: id.New(), User: d.june, Source: "bought",
 			RelDir: "Portishead/Held", Title: "Held", Artist: "Portishead", DiscTotal: 1}
 		if err := tx.QueryRow(ctx, `SELECT collection_id, album_key FROM submissions WHERE id = ?`, sub).
@@ -331,12 +317,8 @@ func (d *settling) holdAlbum(t *testing.T, sub id.ID) {
 		}
 		return catalog.AddAlbum(ctx, tx, a, 1)
 	})
-}
-
-func (d *settling) write(t *testing.T, fn func(context.Context, *store.Tx) error) {
-	t.Helper()
-	if err := d.h.Update(deadline(t), fn); err != nil {
-		t.Fatal(err)
+	if err != nil {
+		t.Fatalf("hold the album: %v", err)
 	}
 }
 

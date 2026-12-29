@@ -171,13 +171,8 @@ func (in *Intake) finishOpen(ctx context.Context) (int, error) {
 	if err != nil || len(moves) == 0 {
 		return 0, err
 	}
-	lib, err := os.OpenRoot(in.cfg.Library)
-	if err != nil {
-		return 0, errors.Join(fmt.Errorf("open the library: %w", err), in.recordStop(ctx, moves[0], err))
-	}
-	defer func() { _ = lib.Close() }()
 	for _, m := range moves {
-		if err := in.finish(ctx, lib, m); err != nil {
+		if err := in.finish(ctx, m); err != nil {
 			return 0, errors.Join(fmt.Errorf("finish the open admission of %s: %w", m.Submission, err), in.recordStop(ctx, m, err))
 		}
 	}
@@ -192,7 +187,12 @@ func (in *Intake) finishOpen(ctx context.Context) (int, error) {
 // the store's record and renames nothing. With neither, the build was
 // lost before the rename, so nothing moved: the entry closes refused and
 // the next pass builds again from the staged originals.
-func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) error {
+func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
+	lib, err := os.OpenRoot(in.cfg.Library)
+	if err != nil {
+		return fmt.Errorf("open the library: %w", err)
+	}
+	defer func() { _ = lib.Close() }()
 	p, err := in.replan(ctx, m)
 	if errors.Is(err, errWrongState) {
 		// The submission left accepted, as a restore's reconcile can
@@ -425,7 +425,7 @@ func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) err
 
 // recordFailure appends one admission_failed event to submission sub,
 // with cause's text as its reason, unless sub is no longer accepted or
-// the latest failure recorded since it was already says the same. The
+// appendFailure finds it recorded. The
 // reason is no reject code, so a member's view of the journey shows the
 // event with no reason.
 func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
@@ -440,22 +440,31 @@ func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) err
 		if current != stateAccepted {
 			return nil
 		}
-		var kind, last string
-		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
-			WHERE submission_id = ? AND kind IN (?, ?) ORDER BY seq DESC LIMIT 1`,
-			sub, stateAccepted, eventAdmissionFailed).Scan(&kind, &last)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("read the last admission failure: %w", err)
-		}
-		if kind == eventAdmissionFailed && last == reason {
-			return nil
-		}
-		return appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
+		_, err := appendFailure(ctx, tx, sub, at, reason)
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("record the admission failure of %s: %w", sub, err)
 	}
 	return nil
+}
+
+// appendFailure appends an admission_failed event with reason to
+// submission sub, unless the latest failure since it was accepted, or
+// since an admin's retry, says the same. unprompted reports a failure it
+// appended that follows no retry.
+func appendFailure(ctx context.Context, tx *store.Tx, sub id.ID, at int64, reason string) (unprompted bool, err error) {
+	var kind, last string
+	err = tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
+		WHERE submission_id = ? AND kind IN (?, ?, ?) ORDER BY seq DESC LIMIT 1`,
+		sub, stateAccepted, eventAdmissionFailed, eventAdmissionRetried).Scan(&kind, &last)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("read the last admission failure: %w", err)
+	}
+	if kind == eventAdmissionFailed && last == reason {
+		return false, nil
+	}
+	return kind != eventAdmissionRetried, appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
 }
 
 // appendAdmission appends an event of kind to submission sub at its next

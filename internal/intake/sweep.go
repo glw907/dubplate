@@ -164,8 +164,7 @@ func (in *Intake) markStalled(ctx context.Context, after time.Duration) ([]id.ID
 			AND e.seq = (SELECT max(seq) FROM submission_events WHERE submission_id = e.submission_id AND kind = s.state)
 			AND NOT EXISTS (SELECT 1 FROM submission_events x
 				WHERE x.submission_id = e.submission_id AND x.kind = ?5 AND x.seq > e.seq)
-			AND NOT EXISTS (SELECT 1 FROM admission_moves m JOIN submission_events e ON e.submission_id = m.submission_id
-				WHERE m.submission_id = s.id AND `+queue.StopWaits+`)
+			AND NOT EXISTS (SELECT 1 FROM `+queue.StoppedAlbums+` WHERE m.submission_id = s.id)
 			ORDER BY e.at, e.submission_id`, stateChecking, stateMatching, stateAccepted, cutoff, eventStalled)
 		if err != nil {
 			return fmt.Errorf("read long checks: %w", err)

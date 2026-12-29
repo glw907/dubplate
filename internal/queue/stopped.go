@@ -9,11 +9,13 @@ const (
 	StopOther   = "stopped"
 )
 
-// StopWaits is the condition, over an admission_moves row m and a
-// submission_events row e, of a stopped album that waits for an admin,
-// with e its latest stop. An album still in flight has an open entry and
-// no stop, and a failure that isn't a stop has its cause for a reason.
-const StopWaits = `m.state = 'open' AND e.id = (SELECT x.id FROM submission_events x
+// StoppedAlbums is a FROM clause's rows for the stopped albums that wait
+// for an admin: an admission_moves row m, still open, and the
+// submission_events row e of its latest stop. An album in flight has an
+// open entry and no stop, and a failure that isn't a stop has its cause's
+// text for a reason.
+const StoppedAlbums = `admission_moves m JOIN submission_events e ON m.state = 'open' AND e.id = (
+	SELECT x.id FROM submission_events x
 	WHERE x.submission_id = m.submission_id AND x.kind = 'admission_failed'
 		AND x.reason IN ('` + StopChanged + `', '` + StopHeld + `', '` + StopOther + `')
 	ORDER BY x.seq DESC LIMIT 1)`

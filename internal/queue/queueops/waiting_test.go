@@ -72,15 +72,22 @@ func (f *fixture) person(t *testing.T, name, username string, admin bool) identi
 	return identity.UserID(uid)
 }
 
-// ask gives Mara an asked upload named artist and album with two kept
-// tracks, a refused one, and a picture.
-func (f *fixture) ask(t *testing.T, artist, album, note string, at int64) id.ID {
+// upload gives Mara an upload in state st named artist and album.
+func (f *fixture) upload(t *testing.T, st, artist, album string) id.ID {
 	t.Helper()
 	sub := id.New()
 	f.write(t, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source,
 		entered_artist, entered_album, declared_bytes, reserved_bytes, created_at, updated_at)
-		SELECT ?, ?, id, 'album', 'files', 'asked', 'vinyl', ?, ?, 1, 1, 1, 1 FROM collections
-		WHERE intake_route = 'default'`, sub, f.mara, artist, album)
+		SELECT ?, ?, id, 'album', 'files', ?, 'vinyl', ?, ?, 1, 1, 1, 1 FROM collections
+		WHERE intake_route = 'default'`, sub, f.mara, st, artist, album)
+	return sub
+}
+
+// ask gives Mara an asked upload named artist and album with two kept
+// tracks, a refused one, and a picture.
+func (f *fixture) ask(t *testing.T, artist, album, note string, at int64) id.ID {
+	t.Helper()
+	sub := f.upload(t, "asked", artist, album)
 	for _, file := range []struct {
 		path, role string
 		verdict    any

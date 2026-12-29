@@ -29,7 +29,7 @@ func CountWaiting(ctx context.Context, h *store.Handle, v catalog.Viewer) (int, 
 	if err := h.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM queue_items i JOIN submissions s ON s.id = i.submission_id WHERE `+AskWaits+`) +
 		(SELECT count(*) FROM queue_items i CROSS JOIN albums a ON a.id = i.album_id WHERE `+ReportWaits+`) +
-		(SELECT count(*) FROM admission_moves m JOIN submission_events e ON e.submission_id = m.submission_id WHERE `+StopWaits+`)`, string(v)).Scan(&n); err != nil {
+		(SELECT count(*) FROM `+StoppedAlbums+`)`, string(v)).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count what waits: %w", err)
 	}
 	return n, nil

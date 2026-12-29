@@ -21,9 +21,8 @@ func (s *Service) stoppedAlbums(ctx context.Context) ([]ops.StoppedAlbum, error)
 		a.StoppedAt, a.Cause = store.TimeFromMicros(at), stopCause(reason)
 		return a, err
 	}, `SELECT s.id, u.display_name, `+shownNames+`, e.at, e.reason
-		FROM admission_moves m JOIN submission_events e ON e.submission_id = m.submission_id
-		JOIN submissions s ON s.id = m.submission_id JOIN users u ON u.id = s.user_id
-		WHERE `+queue.StopWaits)
+		FROM `+queue.StoppedAlbums+`
+		JOIN submissions s ON s.id = m.submission_id JOIN users u ON u.id = s.user_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list the stopped album: %w", err)
 	}
