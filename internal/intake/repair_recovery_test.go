@@ -297,6 +297,35 @@ func TestRepairRecovery(t *testing.T) {
 		}
 	}
 
+	// Dropping the artist's only other album removes the directory a
+	// repair took its album from.
+	for _, tc := range []struct {
+		name, state string
+		lost        bool
+	}{
+		{"the artist's directory gone, new in staging", "done", false},
+		{"the artist's directory gone, new lost", "refused", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, shelf, m := coverFixture(t)
+			sub := f.admittedWith(t, shelf, m, 1, first)
+			c := cutShort(t, f, shelf, sub, false)
+			rename(t, c.from, c.old)
+			if err := os.Remove(filepath.Dir(c.from)); err != nil {
+				t.Fatal(err)
+			}
+			want := c.built
+			if tc.lost {
+				removeAll(t, c.build)
+				want = c.before
+			}
+
+			f.pass(t)
+			assertRepairs(t, f, sub, repairLine("cover", tc.state, c.cover.Hash))
+			c.assertOneCopy(t, f, c.from, want, nil)
+		})
+	}
+
 	// A repair stopped while it builds has moved nothing, and its build
 	// directory is part written.
 	t.Run("stopped while building", func(t *testing.T) {
