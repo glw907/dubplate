@@ -120,7 +120,7 @@ fill-only or low-contrast fill never becomes a focus indicator. `--ink-primary` 
 focus-appearance floor on the three bases (4.54:1 or better). On `label`'s neutral header bar it
 measures 2.34:1, below the floor, so a control on the bar takes the bar's own ink instead,
 `--color-neutral-content`, day and night: 14.31:1 on `label` and 15.15:1 on `label-night`. The ring of a
-place or of the member's name sits 4px inside its box, which touches the bar's edge.
+place or of the member's name takes a -4px offset, inside its box, which touches the bar's edge.
 Checkbox, toggle, and radio modifiers never take a
 fill-only color.
 
@@ -251,7 +251,8 @@ physical world of records, and each keeps DaisyUI's own markup and classes (W5's
 contracts are unchanged):
 
 - Controls carry a 2px border in base-content. Inputs add a faint inset shadow. Focus is a 2px
-  primary outline at a 2px offset, on every focusable element.
+  primary outline at a 2px offset, on every focusable element outside the header's bar, which
+  has a light ring (see "Themes").
 - Badges are squared outlines: IBM Plex Mono, uppercase, letter-spaced, a 2px border in the
   status color, and a transparent fill. Warning badges on `label` use `--ink-warning`.
 - Tabs are daisyUI's `tabs-border`, underlined rather than boxed. The tab strip sits on a 2px

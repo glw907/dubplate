@@ -86,7 +86,7 @@ No shipped object opens by moving and no table row opens anything. Those two row
 | Choice group | none | `filter` hides the answers not chosen |
 | Header bar | `navbar` | Bar color, wrapping below 60rem, a 60rem width above it, the bar's focus ring |
 | Bar places | none | `menu` paints a filled pill; the design is a black rectangle with a red line, and the rest tint on hover |
-| Header menus | `dropdown`, `menu`, `menu-title` | Retuned: hover, press, focus, current item, a plain fade |
+| Header menus | `dropdown`, `menu`, `menu-title` | Retuned: edge, shadow, hover, press, focus, current item, a plain fade |
 | Add music's row menu | `menu` in `Menu.svelte` | Stays until its files are free (backlog) |
 | Albums tabs | `tabs tabs-border` | Retuned: unchosen ink, bar width and place, focus offset |
 | Tables | `table` | `.table-frame`, a shared class for the printed edge |
@@ -223,6 +223,8 @@ repos. Only `browser-engines` uses `podman`, and its CI leg proves the same rows
 18. New words go in `web/src/lib/copy/memberstate.ts`, which no queue task edits: Account, Run the server, Theme, Light,
     Dark, Match device.
 19. The reduced-motion switch sets 0 s in place of 0.01 ms. Nothing listens for `transitionend`.
+20. The bar's other places keep master's 78 percent ink. (Called while building `one-row-header`, 2026-12-28, after the
+    approval.) The task says 70, and its claim 5 forbids text fainter than master's.
 
 ## Backlog sweep
 

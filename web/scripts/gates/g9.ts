@@ -559,6 +559,7 @@ function checkBar(
   const tinted = composite(ink, alphas.place * alphas.tint, bar) ?? '';
   const pairs: [string, string, string, number][] = [
     ['focus ring on the bar', ink, bar, NON_TEXT_FLOOR],
+    ['focus ring on the red line', ink, red, NON_TEXT_FLOOR],
     ['a place on the bar', composite(ink, alphas.place, bar) ?? '', bar, FLOOR],
     ['a place on its hover tint', composite(ink, alphas.place, tinted) ?? '', tinted, FLOOR],
     ['the current place on --color-bar-current', ink, current, FLOOR],
@@ -586,7 +587,7 @@ function checkBar(
  * `INK_NAMES`, so a deletion from any of them is caught instead of
  * silently shrinking this count to match.
  */
-const EXPECTED_MEASURED_PAIRS = 94;
+const EXPECTED_MEASURED_PAIRS = 96;
 
 export interface Report {
   violations: string[];

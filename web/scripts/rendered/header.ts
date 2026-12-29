@@ -173,8 +173,8 @@ async function capture(page: Page, name: string): Promise<void> {
  *   the page it is on, leads to every admin page, and takes the theme
  *   menu's keys. The three places stand beside it, between the mark and
  *   the theme menu in the Tab order, at both widths.
- * - `site-header/name-width`: a 200-byte name is cut on screen at 320px
- *   and 390px, with every header target 44px and no sideways scroll, and
+ * - `site-header/name-width`: a 200-byte name is cut on screen at 320px,
+ *   390px, and 960px, with every header target 44px and no sideways scroll, and
  *   the button's accessible name keeps all of it.
  * - `site-header/admin-page-1280`: on an admin page, a setup page
  *   included, the name carries the bar, and the menu marks the page.
@@ -212,7 +212,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, { width: 320, height: 900 });
     const named = await appears(page.locator('.site-header').getByRole('button', { name: long, exact: true }));
     const problems: string[] = [];
-    for (const width of [320, 390]) {
+    for (const width of [320, 390, 960]) {
       await page.setViewportSize({ width, height: 900 });
       await afterFrames(page);
       const got = await page.evaluate(() => {
@@ -240,7 +240,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     return {
       fixture: ready && bytes === NAME_MAX_BYTES,
       property: named && problems.length === 0,
-      detail: `a ${bytes}-byte name, whole in the accessible name ${named}; ${problems.length === 0 ? 'cut, 44px, and no sideways scroll at 320px and 390px' : problems.join('; ')}`
+      detail: `a ${bytes}-byte name, whole in the accessible name ${named}; ${problems.length === 0 ? 'cut, 44px, and no sideways scroll at 320px, 390px, and 960px' : problems.join('; ')}`
     };
   });
 

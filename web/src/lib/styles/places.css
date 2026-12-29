@@ -97,23 +97,24 @@
     flex-wrap: wrap;
     column-gap: 0.25rem;
     margin-inline: -0.75rem;
+    --place-height: 2.75rem;
 
     @variant bar {
       margin-inline: 0;
+      --place-height: initial;
     }
   }
 
   /*
-   * A place in the header, the member's name included: at least a 44px
-   * target, and the whole height of the bar's first row when it stands
-   * there. It is muted until it is open or the current one. Its box
+   * A place in the header, the member's name included: the whole height
+   * of the bar's first row, or the 44px a second row of places sets. It is muted until it is open or the current one. Its box
    * touches the bar's edge, so its focus ring sits inside it.
    */
   :where(.nav-place) {
     position: relative;
     isolation: isolate;
     display: inline-flex;
-    min-height: 2.75rem;
+    min-height: var(--place-height, 4rem);
     align-items: center;
     padding-inline: 0.75rem;
     font-size: 0.9375rem;
@@ -124,14 +125,6 @@
     transition-property: color, background-color;
     transition-duration: var(--transition-duration-state);
     transition-timing-function: var(--ease-out);
-
-    &:where(.navbar-end *) {
-      min-height: 4rem;
-    }
-
-    @variant bar {
-      min-height: 4rem;
-    }
 
     &:where(:focus-visible) {
       outline-offset: -4px;
@@ -165,6 +158,11 @@
       &::after {
         outline: 2px solid;
         outline-offset: -2px;
+      }
+
+      /* Clear of that outline, or the two read as one thicker line. */
+      &:where(:focus-visible) {
+        outline-offset: -7px;
       }
     }
   }

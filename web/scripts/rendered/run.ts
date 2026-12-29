@@ -4971,11 +4971,10 @@ async function rulingFourRow(browser: Browser, endpoints: Endpoints, session: Co
  * content at `x=32`, uncapped at 768, 1440, and 2560). While the bar is
  * two rows, at 390px and 959px, they share one width and one visible
  * left edge. At 1440px the one-row bar takes 60rem, on `main`'s center.
- * Comparing the
- * two border boxes alone cannot catch a shared box with mismatched
- * inline padding, so this row also compares the mark link's left edge
- * against `h1.page-title`'s left edge, the two elements a reader's eye
- * actually lines up against the column. Reuses the header's own
+ * Comparing the two border boxes alone cannot catch a shared box with
+ * mismatched inline padding, so this row also compares the mark link's
+ * left edge against `h1.page-title`'s left edge, the two elements a
+ * reader's eye actually lines up against the column. Reuses the header's own
  * signed-in session cookie, spending no extra consumption.
  */
 async function layoutContentMeasureRow(browser: Browser, endpoints: Endpoints, session: Cookie): Promise<void> {
@@ -6350,6 +6349,7 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
           homeAtStart: homeLink !== null && new URL((homeLink as HTMLAnchorElement).href).pathname.endsWith('/upload'),
           menuInNav: header !== null && header.querySelector('nav #name-menu') !== null,
           height: header?.querySelector('.navbar-start')?.getBoundingClientRect().height ?? 0,
+          whole: header?.getBoundingClientRect().height ?? 0,
           busy: document.querySelector('main')?.getAttribute('aria-busy') === 'true'
         };
       });
@@ -6363,13 +6363,13 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
     await settledAdminPage(visit.page, TITLES.members);
     const loaded = await measure();
 
-    const layouts: Record<string, { rows: string[][]; height: number }> = {};
+    const shown: string[] = [];
     const wrong: string[] = [];
     for (const [width, want] of HEADER_LAYOUTS) {
       await visit.page.setViewportSize({ width, height: 900 });
       await afterFrames(visit.page);
       const got = await headerLayout(visit.page);
-      layouts[width] = got;
+      shown.push(`${width}px ${got.rows.length}`);
       if (JSON.stringify(got.rows) !== JSON.stringify(want)) wrong.push(`${width}px: rows ${JSON.stringify(got.rows)} (want ${JSON.stringify(want)})`);
       const height = want.length === 1 ? HEADER_HEIGHT_PX : HEADER_HEIGHT_PX + PLACE_HEIGHT_PX;
       if (Math.abs(got.height - height) >= 0.5) wrong.push(`${width}px: the bar is ${got.height}px tall (want ${height}px)`);
@@ -6380,8 +6380,8 @@ async function headerStructureRow(browser: Browser, endpoints: Endpoints, sessio
     await report({
       id,
       fixture: loading.busy && !loaded.busy,
-      property: headerShown && shapeOK(loading) && shapeOK(loaded) && wrong.length === 0,
-      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the name menu in nav, a first row of ${HEADER_HEIGHT_PX}px); rows ${Object.entries(layouts).map(([w, l]) => `${w}px ${l.rows.length}`).join(', ')}${wrong.length > 0 ? `; ${wrong.join('; ')}` : ''}`
+      property: headerShown && shapeOK(loading) && shapeOK(loaded) && loading.whole === loaded.whole && wrong.length === 0,
+      detail: `loading ${JSON.stringify(loading)}; loaded ${JSON.stringify(loaded)} (want a navbar, start and end, the home link at its start, the name menu in nav, a first row of ${HEADER_HEIGHT_PX}px, and one whole height while loading and after); rows ${shown.join(', ')}${wrong.length > 0 ? `; ${wrong.join('; ')}` : ''}`
     });
   } finally {
     await context.close();
@@ -6395,6 +6395,11 @@ async function openAlbums(context: BrowserContext, endpoints: Endpoints, session
   const { visit } = await open(context, new URL('albums', endpoints.base).href, 'load');
   await visit.page.locator('.place-bar [aria-current="page"]').waitFor({ timeout: BOOT_TIMEOUT_MS });
   return visit.page;
+}
+
+/** Paints the root's custom property `name`, so a token compares with a computed color. */
+async function rootColor(page: Page, name: string): Promise<RGBA> {
+  return paintedColor(page, await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name));
 }
 
 /** What a place in the header paints, read once its transitions have ended. */
@@ -6436,9 +6441,9 @@ async function headerPlacesRow(browser: Browser, endpoints: Endpoints, session: 
     try {
       const page = await openAlbums(context, endpoints, session, palette);
       const paint = async (css: string) => paintedColor(page, css);
-      const token = async (name: string) =>
-        paint(await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name));
-      const [bar, full, primary] = [await token('--color-neutral'), await token('--color-neutral-content'), await token('--color-primary')];
+      const bar = await rootColor(page, '--color-neutral');
+      const full = await rootColor(page, '--color-neutral-content');
+      const primary = await rootColor(page, '--color-primary');
       const wrong: string[] = [];
       const shown: string[] = [];
       const current = page.locator('.place-bar .nav-place[aria-current]');
@@ -6511,9 +6516,9 @@ async function headerFocusRow(browser: Browser, endpoints: Endpoints, session: C
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     try {
       const page = await openAlbums(context, endpoints, session, palette);
-      const token = async (name: string) =>
-        paintedColor(page, await page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), name));
-      const [bar, want, pageRing] = [await token('--color-neutral'), await token('--color-neutral-content'), await token('--ink-primary')];
+      const bar = await rootColor(page, '--color-neutral');
+      const want = await rootColor(page, '--color-neutral-content');
+      const pageRing = await rootColor(page, '--ink-primary');
       const ring = (control: Locator) =>
         control.evaluate(async (el) => {
           await Promise.allSettled(el.getAnimations().map((a) => a.finished));
