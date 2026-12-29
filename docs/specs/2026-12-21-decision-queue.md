@@ -1,7 +1,7 @@
 # Spec: the decision queue's server
 
 Initiative: dubplate-server
-Status: approved. Geoff approved it on 2026-12-25 ("All three approved, and 1 is a good example of improving on the
+Status: done 2026-12-29, approved. Geoff approved it on 2026-12-25 ("All three approved, and 1 is a good example of improving on the
 mockup.").
 Merge rule: deviation
 
