@@ -114,17 +114,14 @@ base-300, so no component needs to know which surface it sits on:
 reads "never text, never a focus or selector indicator". Neutral is the header bar and the shadow
 color. Links, red text, and badge ink use the inks above.
 
-Every focus ring, on every focusable element, is a 2px `--ink-primary` outline at a 2px offset.
-This overrides DaisyUI's per-button `--btn-color` outline, so a fill-only or low-contrast fill
-never becomes a focus indicator. `--ink-primary` clears the 3:1 focus-appearance floor on the
-three bases (4.54:1 or better) and on `label-night`'s neutral header (6.93:1). On `label`'s
-neutral header the same ring measures 2.34:1, below the floor, because "clears on every
-surface" measured the three bases only and neutral is a fourth. The signed-in header's
-`:focus-visible` state also takes a page-colored halo under the ring, `box-shadow: 0 0 0 6px
-var(--color-base-100)`, filling the offset gap and extending 2px past the ring's outer edge so
-`base-100` borders the ring on both sides (W9.1's page-colored-halo mechanism). This keeps
-the ring the one `--ink-primary` color everywhere; the halo is a page-colored addition scoped to
-the header, not a second ring color. Checkbox, toggle, and radio modifiers never take a
+Every focus ring, on every focusable element, is a 2px outline. On the page and inside a menu it is
+`--ink-primary` at a 2px offset. This overrides DaisyUI's per-button `--btn-color` outline, so a
+fill-only or low-contrast fill never becomes a focus indicator. `--ink-primary` clears the 3:1
+focus-appearance floor on the three bases (4.54:1 or better). On `label`'s neutral header bar it
+measures 2.34:1, below the floor, so a control on the bar takes the bar's own ink instead,
+`--color-neutral-content`, day and night: 14.31:1 on `label` and 15.15:1 on `label-night`. The ring of a
+place or of the member's name sits 4px inside its box, which touches the bar's edge.
+Checkbox, toggle, and radio modifiers never take a
 fill-only color.
 
 A `label-night` primary fill measures 2.94:1 on base-200 and 2.43:1 on base-300. A primary
@@ -151,12 +148,21 @@ no cookie takes the server's default. It also puts back the `media` pair of them
 never a DaisyUI `.theme-controller`: that input switches palettes through a `:has()` branch the inks don't
 follow, and DL R4.6 already bans the pattern.
 
-The signed-in header has two rows at every width. The first holds the mark and wordmark, the theme menu,
-and the member's name. The second holds Add music, Your albums, and Playlists. The name opens a list of
-links: App passwords, then an admin's pages under "Run the server", then Sign out. The button says
-"Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis on screen and
-keeps its whole text for a screen reader. The place you are on carries the 4px primary bar, and so does the
-name when the page is one of its menu's. In the menu, daisyUI's active fill marks the page.
+The signed-in header has one row from 60rem (960px) up and two below it. The one row holds the mark and
+wordmark, then Add music, Your albums, and Playlists, then the theme menu and the member's name at the far
+end. It is 60rem wide and shares the page's center line, because the 40rem page measure leaves a name about
+58px beside three places. Below 60rem the places take a second row and the bar keeps the page's measure.
+The Tab key follows the one-row order at every width.
+
+The name opens a list of links: App passwords, then an admin's pages under "Run the server", then Sign out.
+The button says "Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis
+on screen and keeps its whole text for a screen reader. In the menu, daisyUI's active fill marks the page.
+
+The place you are on stands on a black rectangle, `--color-bar-current`, with a 5px primary line along its
+foot, in full ink and bold. So does the name when the page is one of its menu's. The black is only 1.23:1 on
+`label`'s bar, so the line, the weight, and `aria-current` say it too. In forced colors the place takes an
+outline. The other places are the bar's ink at 78 percent; under the pointer or the keyboard they underline
+and tint.
 
 ## Type
 
@@ -391,7 +397,9 @@ Every control answers the pointer and the keyboard by its kind.
 
 | Kind of control | Hover | Press | Keyboard focus |
 | --- | --- | --- | --- |
-| A place you can go: links, bar places | Underlines | Nothing more | Ring, and the underline |
+| A link | Underlines | Nothing more | Ring, and the underline |
+| A place on the header bar, the member's name included | Underlines and tints | 14 percent | Ring, tint, and underline |
+| The place you are on | Underlines | Nothing more | Ring, and the underline |
 | A line in a list or menu, a flat button, a tab | Tints: `currentColor` at 8 percent | 14 percent | Ring, and the tint |
 | A menu link | Tints and underlines | 14 percent | Ring, tint, and underline |
 | A raised button | daisyUI's darker fill | Moves 2px into its shadow | Ring |
@@ -401,7 +409,8 @@ Every control answers the pointer and the keyboard by its kind.
 | A table row | daisyUI's `row-hover`, only when the row opens something | Nothing more | Ring on its link |
 | Toggle, select, checkbox, file input, text field | None | None | Ring |
 
-The ring is a 2px `--ink-primary` outline at a 2px offset. Tabs, album figures, and list rows take a
+The ring is a 2px `--ink-primary` outline at a 2px offset, and on the header bar it is `--color-neutral-content`.
+Tabs, album figures, and list rows take a
 pointer cursor. Header nav links, the theme menu's button, the name, and both menus' items meet 44px.
 
 | Rule | Value |

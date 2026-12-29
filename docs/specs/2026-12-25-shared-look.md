@@ -80,19 +80,19 @@ No shipped object opens by moving and no table row opens anything. Those two row
 | Buttons | `btn` | Retuned: ink, shadow, press |
 | Links | `link` | Retuned: underline |
 | Text field, note, select | `input`, `textarea`, `select` | Retuned: edge and ring |
-| Error border | `input-error` and its kin; `validator` where it ships today | None |
+| Error border | `input-error` and its kin; `validator` where it ships today | Retuned: edge, and a refused switch is red when off |
 | Field group | `fieldset`, `label` | Retuned: label ink |
-| Toggle, checkbox, file input | `toggle`, `checkbox`, `file-input` | Focus ring only |
+| Toggle, checkbox, file input | `toggle`, `checkbox`, `file-input` | Retuned: edge and ring |
 | Choice group | none | `filter` hides the answers not chosen |
-| Header bar | `navbar` | Bar color, wrapping |
-| Bar places | none | `menu` paints a filled pill; the design is a black rectangle with a red line |
+| Header bar | `navbar` | Bar color, wrapping below 60rem, a 60rem width above it, the bar's focus ring |
+| Bar places | none | `menu` paints a filled pill; the design is a black rectangle with a red line, and the rest tint on hover |
 | Header menus | `dropdown`, `menu`, `menu-title` | Retuned: hover, press, focus, current item, a plain fade |
 | Add music's row menu | `menu` in `Menu.svelte` | Stays until its files are free (backlog) |
 | Albums tabs | `tabs tabs-border` | Retuned: unchosen ink, bar width and place, focus offset |
 | Tables | `table` | `.table-frame`, a shared class for the printed edge |
-| Lists | `list`, `list-row` | None |
-| Alerts, badges, cards | `alert`, `badge`, `card` | Retuned: ink and edge |
-| Dialog | `modal` | None |
+| Lists | `list`, `list-row` | Retuned: edge, shadow, and corner |
+| Alerts, badges, cards | `alert`, `badge`, `card` | Retuned: ink, edge, and shadow |
+| Dialog | `modal` | Retuned: edge and shadow |
 | Spinner | `loading` | None |
 | Progress bars | `progress` | All five thin ones are Add music's, and wait |
 | Joined field and button | `join` | None |

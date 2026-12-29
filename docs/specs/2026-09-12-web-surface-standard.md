@@ -249,7 +249,8 @@ context, never per page. Src: ADS:122-128.
 caps its content width and centers it, so a wide screen never stretches a
 list row into a dead band between its title and its date. A list may
 compose narrower than the shell cap when its content is short. Header,
-footer, and main share one measure. Src: ADS:155-162, ADS:471,
+footer, and main share one measure, except that the signed-in header's one
+row (W4.8) is 60rem wide on the same center line. Src: ADS:155-162, ADS:471,
 PDS:157-162.
 
 **W3.3 (page header, on the screens that have one).** `G` h1-count, plus
@@ -430,13 +431,13 @@ Below the narrow breakpoint a dialog may become a full-height or bottom
 sheet, and only there. A two-pane dialog collapses to one column on a
 narrow screen. Src: ADS:494-501, ADS:518.
 
-**W4.8 (the header lockup without JavaScript).** `G` contents-wrapper
-assertion. Below the header's breakpoint the nav-and-toggle wrapper takes
-`class="contents"`, leaving the box model so nav and toggle rejoin the
-outer flex row as flat siblings that `order-*` arranges into a deliberate
-two-row lockup; at the breakpoint it becomes a flex box again and
-`md:order-none` restores source order. No hamburger, no duplicate mobile
-markup. The `contents` element is a bare `<div>` with no role, landmark,
+**W4.8 (the header lockup without JavaScript).** `R` `header/structure`. The
+signed-in header is one daisyUI `navbar` whose children are the mark, the
+`<nav>` of places, and the end group. From the `bar` breakpoint (60rem) they
+stand in one row in source order. Below it the navbar wraps, and the
+`<nav>`'s `order-last basis-full` puts the places in a second row. The Tab
+key follows source order at every width. No hamburger, no duplicate mobile
+markup. A `contents` wrapper, where one is ever used, is a bare `<div>` with no role, landmark,
 or accessible name, because implementations still remove such an element
 from the accessibility tree and some remove its descendants; it is never
 applied to a list, a table part, a landmark, or the `<nav>` itself. The
@@ -1204,7 +1205,9 @@ shipped strings and templates are checked against it, never the reverse
 `@utility` serves markup, carrying the outline pair and never the radius,
 since call sites set their own. The raw tokens serve a descendant
 selector a class cannot reach. Where a tinted ground shares the ring's hue, a page-colored
-halo sits under the ring. The rendered rule asserts a painted change at
+halo sits under the ring. On the signed-in header's neutral bar the ring is
+`--color-neutral-content` instead, with no halo; inside its menus the page's
+ring stays. The rendered rule asserts a painted change at
 every tab stop, the mechanical half of SC 2.4.7; whether the indicator is
 visible enough is the coherence read's. Src: WM `tokens.css:156-181`.
 
@@ -1519,7 +1522,7 @@ which W12.1 makes a checked property rather than a claim.
 | one-filled-action | error | At most one accent-filled control per surface, topmost open layer, partitioned by landmarks, read from the computed background |
 | list-role | error | W5.16, descendant-selector path |
 | h1-count | error | One `h1` per page. dubplate's own small rule, replacing cairn's `screen-anatomy` |
-| skip-link, contents-wrapper, reduced-motion-honored, file-input-present, guarded-reachable | error | W3.6, W4.8, W9.3, W6.10, W7.8, one assertion each |
+| skip-link, reduced-motion-honored, file-input-present, guarded-reachable | error | W3.6, W9.3, W6.10, W7.8, one assertion each |
 | border-contrast | error for W7.9's two pairs, advisory otherwise | Borders and hairlines at 3:1 |
 | chip-ground-collision | advisory | A badge's painted fill is not camouflaged against its row, 1.5:1 |
 | field-edge-alignment | advisory | Inputs in one column share a left edge within 1.5px |
