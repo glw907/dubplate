@@ -425,9 +425,8 @@ func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) err
 
 // recordFailure appends one admission_failed event to submission sub,
 // with cause's text as its reason, unless sub is no longer accepted or
-// appendFailure finds it recorded. The
-// reason is no reject code, so a member's view of the journey shows the
-// event with no reason.
+// appendFailure finds it recorded. The reason is no reject code, so a
+// member's view of the journey shows the event with no reason.
 func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
 	reason := validUTF8(cause.Error())
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
