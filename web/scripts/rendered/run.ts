@@ -7072,10 +7072,9 @@ const CAPTURE_STATES: CaptureState[] = [
       const visit = await signIn(context, link);
       visit.expectsAuthErrorStatus = true;
       await visit.page.goto(new URL('server-settings', endpoints.base).href);
-      const heading = visit.page.getByRole('heading', { level: 1, name: TITLES.serverSettings, exact: true });
       let ok = true;
       try {
-        await heading.waitFor({ timeout: BOOT_TIMEOUT_MS });
+        await settledAdminPage(visit.page, TITLES.serverSettings);
       } catch {
         ok = false;
       }
