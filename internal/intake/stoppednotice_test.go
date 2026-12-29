@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -220,6 +221,7 @@ func TestStoppedAlbum(t *testing.T) {
 			fmt.Errorf("finish: %w", context.Canceled),
 			fmt.Errorf("finish: %w", store.ErrWriteBusy),
 			fmt.Errorf("finish: %w", context.DeadlineExceeded),
+			fmt.Errorf("commit: %w", sql.ErrTxDone),
 		} {
 			if err := d.in.recordStop(deadline(t), m, cause); err != nil {
 				t.Errorf("recordStop(%v) = %v", cause, err)
@@ -252,6 +254,23 @@ func TestStoppedAlbum(t *testing.T) {
 		if got := d.mail.mails(); len(got) != 0 {
 			t.Errorf("mails from the startup pass = %+v, want none", got)
 		}
+		d.pass(t)
+		d.assertStops(t, sub, "stopped_changed")
+		d.assertNotice(t, changedBody)
+	})
+
+	t.Run("a build it can't remove", func(t *testing.T) {
+		d := newNoticed(t)
+		sub, home := d.moved(t)
+		d.damage(t, home)
+		stray := filepath.Join(d.in.root.Name(), buildDir(id.New()))
+		if err := os.MkdirAll(filepath.Join(stray, "disc"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(stray, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(stray, 0o750) }) //nolint:gosec // As the server makes it.
 		d.pass(t)
 		d.assertStops(t, sub, "stopped_changed")
 		d.assertNotice(t, changedBody)

@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -33,10 +34,11 @@ func stopReason(cause error) string {
 // nothing more. A retry starts the record over, but mails no one, because
 // the admin who asked for it is at the page. A canceled pass, a busy
 // store, and a write that outlasted its deadline say nothing about the
-// album, and the next pass tries again.
+// album, and the next pass tries again. The commit of a write whose
+// deadline passed first fails with [sql.ErrTxDone].
 func (in *Intake) recordStop(ctx context.Context, m catalog.Move, cause error) error {
-	if ctx.Err() != nil || errors.Is(cause, context.Canceled) ||
-		errors.Is(cause, store.ErrWriteBusy) || errors.Is(cause, context.DeadlineExceeded) {
+	if ctx.Err() != nil || errors.Is(cause, context.Canceled) || errors.Is(cause, store.ErrWriteBusy) ||
+		errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, sql.ErrTxDone) {
 		return nil
 	}
 	reason := stopReason(cause)

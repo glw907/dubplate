@@ -76,15 +76,15 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // recorded once, and the failures come back joined. With every album
 // tried, it takes one repair, which taken does not count.
 func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err error) {
-	if _, err := in.cleanBuilds(ctx); err != nil {
-		return 0, false, err
-	}
+	// A build it can't remove ends the pass too, but only once an open
+	// entry has had its turn, or its stop would reach no admin.
+	_, cleanErr := in.cleanBuilds(ctx)
 	taken, stuck, err := in.finishOpen(ctx)
 	if stuck != nil {
 		err = errors.Join(err, in.recordStop(ctx, *stuck, err))
 	}
-	if err != nil {
-		return 0, false, err
+	if err := errors.Join(cleanErr, err); err != nil {
+		return taken, false, err
 	}
 	in.recoverRepairs(ctx)
 	var lib *os.Root
