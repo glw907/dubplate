@@ -179,32 +179,18 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 
 // fitBuild returns r's build, which lies at dir under root, and fails
 // with errBuildUnfit when its files are not as recorded or when another
-// album took its place since: for a move, in the collection it goes to,
-// and for a new release, that release.
+// album took its place since.
 func (in *Intake) fitBuild(ctx context.Context, root *os.Root, dir string, r catalog.UnfinishedRepair) (*built, error) {
 	b, err := in.recordedRepair(r)
 	if err != nil {
 		return nil, err
 	}
-	if r.Moves {
-		// An album admitted since the build opened may bar the move, which
-		// would then fail at every pass.
-		held, err := catalog.MoveHeld(ctx, in.cfg.Store, r.Album, r.Collection)
-		if err != nil {
-			return nil, err
-		}
-		if held {
-			return nil, fmt.Errorf("%w: the collection has this album already", errBuildUnfit)
-		}
-	}
-	if b.release != nil {
-		held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, r.Collection, r.Release, r.Album)
-		if err != nil {
-			return nil, err
-		}
-		if held {
-			return nil, fmt.Errorf("%w: %w", errBuildUnfit, errReleaseTaken)
-		}
+	// An album admitted since the build opened may bar r, which would then
+	// fail at every pass.
+	if err := in.checkFree(ctx, r.Repair); errors.Is(err, errAlbumTaken) {
+		return nil, fmt.Errorf("%w: %w", errBuildUnfit, err)
+	} else if err != nil {
+		return nil, err
 	}
 	stray, err := checkFiles(root, dir, b.allFiles())
 	if err != nil {
@@ -249,7 +235,7 @@ func (in *Intake) recordedRepair(r catalog.UnfinishedRepair) (*built, error) {
 			return nil, fmt.Errorf("%w: its record holds no %s", errBuildUnfit, coverName)
 		}
 		delete(files, coverName)
-		b.cover, b.album.CoverHash = &cover, cover.hash
+		b.cover = &cover
 	}
 	for _, f := range files {
 		b.extras = append(b.extras, f)

@@ -108,7 +108,7 @@ func NextRepair(ctx context.Context, h *store.Handle, except ...id.ID) (Repair, 
 		args[i] = repair
 	}
 	r, ok, err := findRepair(ctx, h, `r.state = 'waiting' AND r.kind IN ('cover', 'move', 'release')
-		AND r.id NOT IN (`+strings.TrimPrefix(strings.Repeat(", ?", len(except)), ", ")+`)
+		AND r.id NOT IN (`+marks(args)+`)
 		AND NOT EXISTS (SELECT 1 FROM album_repairs WHERE state = 'open')`, args...)
 	if err != nil {
 		return Repair{}, false, fmt.Errorf("read the next repair: %w", err)

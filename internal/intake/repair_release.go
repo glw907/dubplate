@@ -3,28 +3,38 @@ package intake
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
-	"github.com/glw907/dubplate/internal/engine/musicbrainz"
+	"github.com/glw907/dubplate/internal/engine/tagio"
 )
 
-// errReleaseTaken refuses a repair that would give its album a release
-// another album holds by now.
-var errReleaseTaken = errors.New("another album has the release already")
+// errAlbumTaken refuses a repair whose album another one bars by now.
+var errAlbumTaken = errors.New("another album took its place")
 
-// newRelease is the release a repair gives its album.
-type newRelease struct {
-	rel *musicbrainz.AppliedRelease
-	// pairs is the release track of each of the album's tracks, by its
-	// index.
-	pairs    map[int]musicbrainz.AppliedTrack
-	translit func(rune) (string, bool)
+// checkFree returns an error wrapping errAlbumTaken when an album
+// admitted since r was queued bars it: for a move, in the collection it
+// goes to, and for a new release, one that has the release.
+func (in *Intake) checkFree(ctx context.Context, r catalog.Repair) error {
+	var held bool
+	var err error
+	switch {
+	case r.Moves:
+		held, err = catalog.MoveHeld(ctx, in.cfg.Store, r.Album, r.Collection)
+	case r.Candidate != "":
+		held, err = catalog.ReleaseHeld(ctx, in.cfg.Store, r.Collection, r.Release, r.Album)
+	}
+	if err != nil {
+		return err
+	}
+	if held {
+		return errAlbumTaken
+	}
+	return nil
 }
 
 // takeRelease gives b, with its tracks in the order of their paths, the
 // names, positions, and credits of release as candidate stores it. A
-// track's tags wait for its file.
+// track's tags wait for its file, in [built.releaseTags].
 func (b *built) takeRelease(candidate, release string, translit func(rune) (string, bool)) error {
 	mc, err := readStoredMatch(candidate, release)
 	if err != nil {
@@ -35,30 +45,38 @@ func (b *built) takeRelease(candidate, release string, translit func(rune) (stri
 		return err
 	}
 	matchAlbum(&b.album, mc, translit)
-	b.release = &newRelease{rel: mc.Release, pairs: pairs, translit: translit}
+	b.release = mc.Release
 	for i := range b.tracks {
-		b.release.tag(&b.tracks[i], i, b.album)
+		t := &b.tracks[i]
+		t.matched = pairs[i]
+		matchTrack(t, b.album, b.release, t.matched, tagio.TagSet{}, trackLevel(t.track), translit)
 	}
 	return nil
 }
 
-// tag gives t, track i of album a, its facts from the release and its
-// tags, laid over those t carries.
-func (n *newRelease) tag(t *builtTrack, i int, a catalog.Album) {
-	matchTrack(t, a, n.rel, n.pairs[i], t.tags, catalog.Level{Loudness: t.track.Loudness, TruePeak: t.track.TruePeak}, n.translit)
+// releaseTags is the tags t takes from b's new release, laid over file,
+// the ones its file carries.
+func (b *built) releaseTags(t *builtTrack, file tagio.TagSet) tagio.TagSet {
+	return catalog.MatchedTags(file, b.release, t.matched, trackLevel(t.track),
+		catalog.Level{Loudness: b.album.Loudness, TruePeak: b.album.TruePeak})
+}
+
+func trackLevel(t catalog.Track) catalog.Level {
+	return catalog.Level{Loudness: t.Loudness, TruePeak: t.TruePeak}
 }
 
 // awaitsCover reports whether r gives its album a release whose cover is
-// still looked for, less than coverWait after the admin asked. A cover it
-// can't read is looked for again.
+// still looked for, by the rule [Intake.ready] holds an accepted album
+// to, from when the admin asked. A cover it can't read is looked for
+// again.
 func (in *Intake) awaitsCover(ctx context.Context, r catalog.Repair) bool {
-	if r.Candidate == "" || in.cfg.Cover == nil || in.cfg.Now().Sub(time.UnixMicro(r.RequestedAt)) >= coverWait {
+	if r.Candidate == "" {
 		return false
 	}
-	c, err := in.cfg.Cover(ctx, r.Submission, r.Release)
+	ok, err := in.ready(ctx, waiting{sub: r.Submission, release: r.Release, acceptedAt: r.RequestedAt})
 	if err != nil {
 		in.cfg.Log.Warn("intake: reading a new release's cover failed", "repair", r.ID.String(), "cause", err.Error())
 		return true
 	}
-	return !c.Walked
+	return !ok
 }

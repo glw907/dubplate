@@ -363,11 +363,16 @@ func (in *Intake) probeItems(ctx context.Context, sub id.ID, st state, lim limit
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%w: %s holds no %s album", errWrongState, sub, st)
 	}
-	bounds := tagio.Bounds{TagBytes: lim.policy.MaxTagBytes, PictureBytes: lim.policy.MaxPictureBytes}
+	return readItems(in.root.Name(), files, lim)
+}
 
+// readItems projects the tags and length of each of files, named under
+// root, into the matcher's fields. It reads the tags under lim's caps.
+func readItems(root string, files []probeFile, lim limits) ([]matcher.ItemFields, error) {
+	bounds := tagio.Bounds{TagBytes: lim.policy.MaxTagBytes, PictureBytes: lim.policy.MaxPictureBytes}
 	items := make([]matcher.ItemFields, len(files))
 	for i, f := range files {
-		c, err := tagio.ParseBounded(filepath.Join(in.root.Name(), filepath.FromSlash(f.name)), bounds)
+		c, err := tagio.ParseBounded(filepath.Join(root, filepath.FromSlash(f.name)), bounds)
 		if err != nil {
 			return nil, fmt.Errorf("read tags: %w", err)
 		}

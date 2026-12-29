@@ -5,17 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/engine/matcher"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
-	"github.com/glw907/dubplate/internal/engine/tagio"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	roster "github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops"
-	"github.com/glw907/dubplate/internal/queue"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -67,10 +64,6 @@ func (s *Service) ChangeRelease(ctx context.Context, actor identity.Actor, req o
 	return ops.ChangeReleaseResponse{}, nil
 }
 
-func albumBusy() error {
-	return ops.NewError(ops.CodeConflict, "another change to this album is unfinished").WithDetail(ops.DetailAlbumBusy)
-}
-
 // checkChange returns the refusal of req by admin, who reads the catalog
 // as viewer, as tx reads the store. When the album may take a release, it
 // returns the album as it found it.
@@ -82,21 +75,11 @@ func checkChange(ctx context.Context, tx *store.Tx, admin identity.UserID, viewe
 	if err != nil {
 		return catalog.ReleaseBars{}, err
 	}
-	_, err = catalog.AlbumAdderIn(ctx, tx, viewer, req.AlbumID)
-	if errors.Is(err, catalog.ErrNotFound) {
-		return catalog.ReleaseBars{}, ops.NewError(ops.CodeNotFound, "no album you can see has that album_id").WithDetail(ops.DetailAlbumGone)
-	}
-	if err != nil {
+	if err := checkAlbumSeen(ctx, tx, viewer, req.AlbumID); err != nil {
 		return catalog.ReleaseBars{}, err
 	}
-	if req.ReportID != nil {
-		open, err := queue.ReportOpenOn(ctx, tx, *req.ReportID, req.AlbumID)
-		if err != nil {
-			return catalog.ReleaseBars{}, err
-		}
-		if !open {
-			return catalog.ReleaseBars{}, ops.NewError(ops.CodeNotFound, "no open report on this album has that report_id")
-		}
+	if err := checkReportOpen(ctx, tx, req.ReportID, req.AlbumID); err != nil {
+		return catalog.ReleaseBars{}, err
 	}
 	bars, err := catalog.ReadReleaseBars(ctx, tx, req.AlbumID)
 	if err != nil {
@@ -172,14 +155,9 @@ func (s *Service) albumItems(ctx context.Context, album id.ID) ([]matcher.ItemFi
 	if err != nil {
 		return nil, err
 	}
-	bounds := tagio.Bounds{TagBytes: lim.policy.MaxTagBytes, PictureBytes: lim.policy.MaxPictureBytes}
-	items := make([]matcher.ItemFields, len(files))
+	probes := make([]probeFile, len(files))
 	for i, f := range files {
-		c, err := tagio.ParseBounded(filepath.Join(s.in.cfg.Library, filepath.FromSlash(f.Path)), bounds)
-		if err != nil {
-			return nil, fmt.Errorf("read the album's tags: %w", err)
-		}
-		items[i] = itemFields(c.Tags(), f.Length)
+		probes[i] = probeFile{name: f.Path, length: f.Length}
 	}
-	return items, nil
+	return readItems(s.in.cfg.Library, probes, lim)
 }

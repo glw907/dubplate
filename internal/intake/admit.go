@@ -516,7 +516,7 @@ type built struct {
 	cover *builtFile
 	// release is the release the album takes, for a repair that gives it
 	// one, and nil for any other build.
-	release *newRelease
+	release *musicbrainz.AppliedRelease
 }
 
 // builtFile is one file of the build: the submission_files row it came
@@ -538,6 +538,8 @@ type builtTrack struct {
 	// gate's of a staged original, or the row's of a library track.
 	gateHash []byte
 	tags     tagio.TagSet
+	// matched is the track's own in the build's release, when it has one.
+	matched musicbrainz.AppliedTrack
 	// album is the track's own album, for a separate track.
 	album catalog.Album
 }

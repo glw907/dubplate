@@ -23,12 +23,13 @@ type AcceptedAlbum struct {
 	// picture rows carry none, so only an admin changes them (record
 	// 0074).
 	Uploader identity.UserID
-	// ReleaseID is the MusicBrainz release the album matched, or empty
-	// for an album on the unlisted route.
+	// ReleaseID is the MusicBrainz release the album has: the one it
+	// matched, or one an admin gave it since. It is empty for an album
+	// with none.
 	ReleaseID string
-	// Barcode and DiscogsIDs are the matched release's barcode and
-	// Discogs release ids, as the probe stored them in match_candidate,
-	// and empty when it stored none. They are MusicBrainz's text.
+	// Barcode and DiscogsIDs are that release's barcode and Discogs
+	// release ids, as they were stored with it, and empty when none were.
+	// They are MusicBrainz's text.
 	Barcode    string
 	DiscogsIDs []string
 	// Extras are the kept extra files, in rel_path order.
@@ -54,35 +55,47 @@ const uploaderColumn = `CASE WHEN s.job_id IS NULL THEN s.user_id ELSE zeroblob(
 // (record 0066). It takes stateAccepted as its one argument.
 const acceptedOrder = `ORDER BY (SELECT min(e.at) FROM submission_events e WHERE e.submission_id = s.id AND e.kind = ?), s.id`
 
+// releaseColumns reads the release a submission s's album has and the
+// stored match that describes it, each empty for none, from a query that
+// also holds changedRelease: the release its last finished change of
+// release gave it, or else the one the upload matched.
+const releaseColumns = `coalesce(json_extract(d.release_candidate, '$.release_id'), s.mb_release_id, ''),
+	coalesce(d.release_candidate, s.match_candidate, '')`
+
+// changedRelease joins to each submission s the last finished change of
+// its album's release, as d. The bare release_candidate is the one of the
+// row that holds the maximum.
+const changedRelease = ` LEFT JOIN (SELECT a.submission_id, r.release_candidate, max(r.requested_at)
+		FROM album_repairs r JOIN albums a ON a.id = r.album_id
+		WHERE r.kind = 'release' AND r.state = 'done' GROUP BY a.submission_id) d ON d.submission_id = s.id `
+
 // AcceptedAlbums returns each accepted or admitted album submission h
 // holds, in the order the albums reached accepted, with its files' paths
-// under staging, or in the library for one admitted. want sees each album's submission and release id first, and
-// an album it refuses is left out before its files are read.
+// under staging, or in the library for one admitted. want sees each
+// album's submission and release id first, and an album it refuses is left
+// out before its files are read.
 func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
-	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
-		FROM submissions s
+	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`, s.container, `+releaseColumns+`
+		FROM submissions s`+changedRelease+`
 		WHERE s.state IN (?, ?) AND s.verdict_unit = ? `+acceptedOrder,
 		stateAccepted, stateAdmitted, gate.UnitAlbum, stateAccepted)
 }
 
-// ReleaseRepairAlbums returns each album h holds that an admin gave
-// another release, under that release: while the repair waits or runs,
-// and once it is done for as long as the album has the release, since a
-// repair may end before any cover was looked for. They come in the order
-// the admins asked. Their files are the library's, and want works as it
-// does for [AcceptedAlbums].
+// ReleaseRepairAlbums returns each album h holds that waits for another
+// release, under that release, in the order the admins asked. Once the
+// repair is done, [AcceptedAlbums] lists the album under it. Their files
+// are the library's, and want works as it does there.
 func ReleaseRepairAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
-	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`,
-			json_extract(r.release_candidate, '$.release_id'), s.container, r.release_candidate
+	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`, s.container,
+			json_extract(r.release_candidate, '$.release_id'), r.release_candidate
 		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN submissions s ON s.id = a.submission_id
-		WHERE r.kind = 'release' AND (r.state IN ('waiting', 'building', 'open')
-			OR r.state = 'done' AND json_extract(r.release_candidate, '$.release_id') = a.mb_release_id)
+		WHERE r.kind = 'release' AND r.state IN ('waiting', 'building', 'open')
 		ORDER BY r.requested_at, r.rowid`)
 }
 
 // albumsWith returns the albums want takes of those query selects, each
-// row a submission, its uploader, a release id, the upload's container,
-// and the stored match the release's ids are read from.
+// row a submission, its uploader, the upload's container, a release id,
+// and the stored match the release's other ids are read from.
 func albumsWith(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool,
 	query string, args ...any) ([]AcceptedAlbum, error) {
 	type row struct {
@@ -92,7 +105,7 @@ func albumsWith(ctx context.Context, h *store.Handle, staging string, want func(
 	}
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
-		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container, &r.candidate)
+		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.container, &r.album.ReleaseID, &r.candidate)
 	}, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted albums: %w", err)

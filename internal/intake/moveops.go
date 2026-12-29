@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/glw907/dubplate/internal/catalog"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	roster "github.com/glw907/dubplate/internal/member"
 	"github.com/glw907/dubplate/internal/ops"
@@ -45,11 +46,7 @@ func (s *Service) MoveAlbum(ctx context.Context, actor identity.Actor, req ops.M
 // catalog as viewer, as tx reads the store, and nil when the move may
 // wait its turn.
 func checkMove(ctx context.Context, tx *store.Tx, viewer catalog.Viewer, req ops.MoveAlbumRequest) error {
-	_, err := catalog.AlbumAdderIn(ctx, tx, viewer, req.AlbumID)
-	if errors.Is(err, catalog.ErrNotFound) {
-		return ops.NewError(ops.CodeNotFound, "no album you can see has that album_id").WithDetail(ops.DetailAlbumGone)
-	}
-	if err != nil {
+	if err := checkAlbumSeen(ctx, tx, viewer, req.AlbumID); err != nil {
 		return err
 	}
 	bars, err := catalog.ReadMoveBars(ctx, tx, req.AlbumID, req.CollectionID)
@@ -59,14 +56,8 @@ func checkMove(ctx context.Context, tx *store.Tx, viewer catalog.Viewer, req ops
 	if err != nil {
 		return err
 	}
-	if req.ReportID != nil {
-		open, err := queue.ReportOpenOn(ctx, tx, *req.ReportID, req.AlbumID)
-		if err != nil {
-			return err
-		}
-		if !open {
-			return ops.NewError(ops.CodeNotFound, "no open report on this album has that report_id")
-		}
+	if err := checkReportOpen(ctx, tx, req.ReportID, req.AlbumID); err != nil {
+		return err
 	}
 	switch {
 	case bars.Separate:
@@ -74,11 +65,38 @@ func checkMove(ctx context.Context, tx *store.Tx, viewer catalog.Viewer, req ops
 	case bars.Same:
 		return ops.NewError(ops.CodeInvalidRequest, "the album is already in that collection")
 	case bars.Busy:
-		return ops.NewError(ops.CodeConflict, "another change to this album is unfinished").WithDetail(ops.DetailAlbumBusy)
+		return albumBusy()
 	case bars.NeedsRelease:
 		return ops.NewError(ops.CodeInvalidRequest, "the Library takes only an album with a release").WithDetail(ops.DetailNeedsRelease)
 	case bars.Held:
 		return ops.NewError(ops.CodeConflict, "that collection already has this album").WithDetail(ops.DetailReleaseHeld)
 	}
 	return nil
+}
+
+// checkAlbumSeen refuses an admin's repair of an album that viewer can't
+// see.
+func checkAlbumSeen(ctx context.Context, tx *store.Tx, viewer catalog.Viewer, album id.ID) error {
+	_, err := catalog.AlbumAdderIn(ctx, tx, viewer, album)
+	if errors.Is(err, catalog.ErrNotFound) {
+		return ops.NewError(ops.CodeNotFound, "no album you can see has that album_id").WithDetail(ops.DetailAlbumGone)
+	}
+	return err
+}
+
+// checkReportOpen refuses an admin's repair of album from report, unless
+// report is nil or an open report on that album.
+func checkReportOpen(ctx context.Context, tx *store.Tx, report *id.ID, album id.ID) error {
+	if report == nil {
+		return nil
+	}
+	open, err := queue.ReportOpenOn(ctx, tx, *report, album)
+	if err == nil && !open {
+		return ops.NewError(ops.CodeNotFound, "no open report on this album has that report_id")
+	}
+	return err
+}
+
+func albumBusy() error {
+	return ops.NewError(ops.CodeConflict, "another change to this album is unfinished").WithDetail(ops.DetailAlbumBusy)
 }

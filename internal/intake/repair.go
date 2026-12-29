@@ -3,7 +3,6 @@ package intake
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -211,15 +210,8 @@ func (in *Intake) buildRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 	if err != nil {
 		return nil, err
 	}
-	if b.release != nil {
-		// Another album may have taken the release while r waited.
-		held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, r.Collection, r.Release, r.Album)
-		if err != nil {
-			return nil, err
-		}
-		if held {
-			return nil, errReleaseTaken
-		}
+	if err := in.checkFree(ctx, r); err != nil {
+		return nil, err
 	}
 	var cover, hash []byte
 	if !r.Moves {
@@ -353,14 +345,12 @@ func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 		}
 		made = append(made, d)
 	}
-	if !r.Moves {
-		if cover != nil {
-			if err := in.buildCover(dir, b, cover); err != nil {
-				return err
-			}
-			if err := in.countRepaired(ctx, r.ID); err != nil {
-				return err
-			}
+	if cover != nil {
+		if err := in.buildCover(dir, b, cover); err != nil {
+			return err
+		}
+		if err := in.countRepaired(ctx, r.ID); err != nil {
+			return err
 		}
 	}
 	for i := range b.tracks {
@@ -369,7 +359,7 @@ func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 		if r.Moves {
 			err = in.copyFile(lib, dir, &t.builtFile, t.gateHash)
 		} else {
-			err = in.retagTrack(lib, dir, b, i, pictures(cover))
+			err = in.retagTrack(lib, dir, b, t, pictures(cover))
 		}
 		if err != nil {
 			return err
@@ -405,13 +395,12 @@ func (in *Intake) copyFile(lib *os.Root, dir string, f *builtFile, want []byte) 
 	return hashFile(in.root, name, f)
 }
 
-// retagTrack copies b's track i from the library into dir, refusing a
+// retagTrack copies b's track t from the library into dir, refusing a
 // file that changed since its row was written, and replaces its pictures
 // with pics. A write clears each tag it isn't handed, so the track takes
 // the ones the copy carries, under those of the album's new release when
 // it gets one.
-func (in *Intake) retagTrack(lib *os.Root, dir string, b *built, i int, pics []tagio.Picture) error {
-	t := &b.tracks[i]
+func (in *Intake) retagTrack(lib *os.Root, dir string, b *built, t *builtTrack, pics []tagio.Picture) error {
 	name := path.Join(dir, t.name)
 	if err := copyChecked(lib, t.staged, in.root, name, t.gateHash); err != nil {
 		return err
@@ -422,7 +411,7 @@ func (in *Intake) retagTrack(lib *os.Root, dir string, b *built, i int, pics []t
 	}
 	t.tags = c.Tags()
 	if b.release != nil {
-		b.release.tag(t, i, b.album)
+		t.tags = b.releaseTags(t, t.tags)
 	}
 	return in.tagTrack(dir, t, pics)
 }
@@ -507,27 +496,36 @@ func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Rep
 // before it writes one, since a new release may give one file the name
 // another had.
 func (in *Intake) recordRepaired(ctx context.Context, tx *store.Tx, r catalog.Repair, b *built) error {
-	files := b.files()
-	rows := make([]id.ID, len(files))
-	for i, f := range files {
-		err := tx.QueryRow(ctx, `SELECT id FROM submission_files WHERE submission_id = ? AND built_path = ?`,
-			r.Submission, []byte(filepath.Join(in.cfg.Library, filepath.FromSlash(f.staged)))).Scan(&rows[i])
-		// Only a track must have come from an upload: an admin may have
-		// put another file beside them.
-		if errors.Is(err, sql.ErrNoRows) && i >= len(b.tracks) {
-			continue
+	rows := make(map[string]id.ID)
+	uploaded, err := tx.Query(ctx, `SELECT id, built_path FROM submission_files
+		WHERE submission_id = ? AND built_path IS NOT NULL`, r.Submission)
+	if err != nil {
+		return fmt.Errorf("read the upload files of a repaired album: %w", err)
+	}
+	defer func() { _ = uploaded.Close() }()
+	for uploaded.Next() {
+		var file id.ID
+		var built []byte
+		if err := uploaded.Scan(&file, &built); err != nil {
+			return fmt.Errorf("read an upload file of a repaired album: %w", err)
 		}
-		if err != nil {
-			return fmt.Errorf("find the upload file of repaired %s: %w", f.name, err)
-		}
+		rows[string(built)] = file
+	}
+	if err := uploaded.Close(); err != nil {
+		return fmt.Errorf("read the upload files of a repaired album: %w", err)
 	}
 	to := in.finalPath(b)
-	for i, f := range files {
-		if rows[i] == (id.ID{}) {
+	for i, f := range b.files() {
+		row, ok := rows[filepath.Join(in.cfg.Library, filepath.FromSlash(f.staged))]
+		if !ok && i < len(b.tracks) {
+			return fmt.Errorf("no upload file is recorded for repaired %s", f.name)
+		}
+		// An admin may have put another file beside the tracks.
+		if !ok {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE submission_files SET built_path = ?, built_hash = ?, built_size = ? WHERE id = ?`,
-			[]byte(filepath.Join(to, filepath.FromSlash(f.name))), f.hash, f.size, rows[i]); err != nil {
+			[]byte(filepath.Join(to, filepath.FromSlash(f.name))), f.hash, f.size, row); err != nil {
 			return fmt.Errorf("record a repaired file: %w", err)
 		}
 	}

@@ -23,13 +23,12 @@ type AcceptedSubmission struct {
 	// picture rows carry none, so only an admin changes them (record
 	// 0074).
 	Uploader identity.UserID
-	// ReleaseID is the MusicBrainz release the submission matched, or
-	// empty for one on the unlisted route.
+	// ReleaseID is the MusicBrainz release the submission matched, or one
+	// an admin gave its album since. It is empty for one with none.
 	ReleaseID string
-	// Credited are the matched release's artists, then each track's, as
-	// the probe stored them in match_candidate. They are MusicBrainz's
-	// text, and empty for a submission with no release or no stored
-	// credits.
+	// Credited are that release's artists, then each track's, as they
+	// were stored with it. They are MusicBrainz's text, and empty for a
+	// submission with no release or no stored credits.
 	Credited []CreditedArtist
 	// Entered are the distinct artist names the member entered, for a
 	// submission with no release. The name given for the whole upload
@@ -57,8 +56,8 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
 		return r, rows.Scan(&r.sub.Submission, &r.sub.Uploader, &r.sub.ReleaseID, &r.candidate, &r.entered)
-	}, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''),
-		coalesce(s.entered_artist, '') FROM submissions s WHERE s.state IN (?, ?) `+acceptedOrder,
+	}, `SELECT s.id, `+uploaderColumn+`, `+releaseColumns+`,
+		coalesce(s.entered_artist, '') FROM submissions s`+changedRelease+` WHERE s.state IN (?, ?) `+acceptedOrder,
 		stateAccepted, stateAdmitted, stateAccepted)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted submissions: %w", err)

@@ -387,10 +387,15 @@ func (s *releaseShelf) fill(t *testing.T, m *moving, walk func(release string) C
 		defer s.mu.Unlock()
 		return !s.covers[release].Walked
 	}
-	albums, err := ReleaseRepairAlbums(deadline(t), m.h, m.in.cfg.Staging, want)
+	albums, err := AcceptedAlbums(deadline(t), m.h, m.in.cfg.Staging, want)
 	if err != nil {
 		t.Fatal(err)
 	}
+	changed, err := ReleaseRepairAlbums(deadline(t), m.h, m.in.cfg.Staging, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	albums = append(albums, changed...)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range albums {
@@ -406,47 +411,29 @@ func (s *releaseShelf) fill(t *testing.T, m *moving, walk func(release string) C
 // Mutation: old-release-cover, the repair embeds the cover the store
 // keeps for the album's old release.
 func TestReleaseRepairCover(t *testing.T) {
-	waiting := func(t *testing.T) (m *moving, shelf *releaseShelf, album id.ID, old, next Cover) {
+	waiting := func(t *testing.T) (m *moving, shelf *releaseShelf, sub, album id.ID, old, next Cover) {
 		t.Helper()
 		m = newMoving(t)
 		m.serveSuperApe(t, "Zion's Blood", "Croaking Lizard")
-		_, album = m.album(t, 1, dummyRelease)
+		sub, album = m.album(t, 1, dummyRelease)
+		m.exec(t, `UPDATE submissions SET mb_release_id = ? WHERE id = ?`, dummyRelease, sub)
 		old, _ = keptPicture(t, 40)
 		next, _ = keptPicture(t, 200)
 		shelf = &releaseShelf{covers: map[string]Cover{dummyRelease: old}}
 		m.in.cfg.Cover = shelf.read
 		m.mustChange(t, album)
-		return m, shelf, album, old, next
+		return m, shelf, sub, album, old, next
 	}
 	dirOf := func(t *testing.T, m *moving) string {
 		return filepath.Join(m.collectionRoot(t, m.unlisted), filepath.FromSlash(superApeDir))
 	}
-	assertCover := func(t *testing.T, m *moving, album id.ID, want Cover) {
+	assertCover := func(t *testing.T, m *moving, sub id.ID, want Cover) {
 		t.Helper()
-		var hash []byte
-		if err := m.h.QueryRow(deadline(t), `SELECT cover_hash FROM albums WHERE id = ?`, album).Scan(&hash); err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(hash, want.Hash) {
-			t.Errorf("the album's cover hash = %x, want %x", hash, want.Hash)
-		}
-		kept, err := os.ReadFile(want.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range []string{"01 Zion's Blood.flac", "02 Croaking Lizard.flac"} {
-			pics := filePictures(t, filepath.Join(dirOf(t, m), name))
-			if len(pics) != 1 || !bytes.Equal(pics[0].Data, kept) {
-				t.Errorf("%s carries %d pictures, want the kept one alone", name, len(pics))
-			}
-		}
-		if got, err := os.ReadFile(filepath.Join(dirOf(t, m), "cover.jpg")); err != nil || !bytes.Equal(got, kept) {
-			t.Errorf("cover.jpg isn't the kept picture (%v)", err)
-		}
+		m.assertCover(t, sub, want.Hash, "01 Zion's Blood.flac", "02 Croaking Lizard.flac")
 	}
 
 	t.Run("walked within the wait", func(t *testing.T) {
-		m, shelf, album, _, next := waiting(t)
+		m, shelf, sub, album, _, next := waiting(t)
 		m.pass(t)
 		assertRepairState(t, m, album, "release waiting")
 		shelf.fill(t, m, func(release string) Cover {
@@ -460,11 +447,11 @@ func TestReleaseRepairCover(t *testing.T) {
 		}
 		m.pass(t)
 		assertRepairState(t, m, album, "release done")
-		assertCover(t, m, album, next)
+		assertCover(t, m, sub, next)
 	})
 
 	t.Run("walked and none found", func(t *testing.T) {
-		m, shelf, album, _, _ := waiting(t)
+		m, shelf, _, album, _, _ := waiting(t)
 		shelf.fill(t, m, func(string) Cover { return Cover{Walked: true} })
 		m.pass(t)
 		assertRepairState(t, m, album, "release done")
@@ -477,7 +464,7 @@ func TestReleaseRepairCover(t *testing.T) {
 	})
 
 	t.Run("walked later", func(t *testing.T) {
-		m, shelf, album, _, next := waiting(t)
+		m, shelf, sub, album, _, next := waiting(t)
 		m.clock.advance(2*time.Minute + time.Second)
 		m.pass(t)
 		assertRepairState(t, m, album, "release done")
@@ -490,11 +477,11 @@ func TestReleaseRepairCover(t *testing.T) {
 		}
 		m.pass(t)
 		assertRepairState(t, m, album, "release done", "cover done")
-		assertCover(t, m, album, next)
+		assertCover(t, m, sub, next)
 	})
 
 	t.Run("another repair goes ahead", func(t *testing.T) {
-		m, shelf, album, old, _ := waiting(t)
+		m, shelf, _, album, old, _ := waiting(t)
 		shelf.covers[""] = old // the other upload names no release
 		_, other := m.album(t, 20, otherRelease)
 		m.exec(t, `UPDATE album_repairs SET requested_at = requested_at - 1 WHERE album_id = ?`, album)
@@ -503,6 +490,72 @@ func TestReleaseRepairCover(t *testing.T) {
 		assertRepairState(t, m, album, "release waiting")
 		assertRepairState(t, m, other, "move done")
 	})
+}
+
+// TestAcceptedNamesTheAlbumsRelease: the accepted listings name the
+// release each album has now. Fixture state: an upload that named Dummy
+// and one that named no release, each with an older finished change to
+// one release, a newer one to Super Ape, and a refused one after both;
+// and an upload no change touched.
+//
+// Mutation: the listings read the upload's match alone.
+// Mutation: the older finished change wins.
+func TestAcceptedNamesTheAlbumsRelease(t *testing.T) {
+	m := newMoving(t)
+	listed, listedAlbum := m.album(t, 1, dummyRelease)
+	unlisted, unlistedAlbum := m.album(t, 20, "")
+	untouched, _ := m.album(t, 40, otherRelease)
+	m.exec(t, `UPDATE submissions SET mb_release_id = ? WHERE id = ?`, dummyRelease, listed)
+	m.exec(t, `UPDATE submissions SET mb_release_id = ? WHERE id = ?`, otherRelease, untouched)
+	candidate := func(release, artist string) string {
+		return `{"release_id":"` + release + `","credits":{"barcode":"0123","artists":[{"id":"` + release + `","name":"` + artist + `"}]}}`
+	}
+	for _, album := range []id.ID{listedAlbum, unlistedAlbum} {
+		for _, r := range []struct {
+			candidate, state string
+			at               int
+		}{
+			{candidate(superApe, "The Upsetters"), "done", 20},
+			{candidate(otherRelease, "Nobody"), "done", 10},
+			{candidate(otherRelease, "Nobody"), "refused", 30},
+		} {
+			m.exec(t, `INSERT INTO album_repairs (id, album_id, kind, release_candidate, state, requested_at, at)
+				VALUES (?, ?, 'release', ?, ?, ?, ?)`, id.New(), album, r.candidate, r.state, r.at, r.at)
+		}
+	}
+	all := func(id.ID) bool { return true }
+	want := map[id.ID]string{listed: superApe, unlisted: superApe, untouched: otherRelease}
+
+	albums, err := AcceptedAlbums(deadline(t), m.h, m.in.cfg.Staging, func(id.ID, string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(albums) != len(want) {
+		t.Errorf("AcceptedAlbums() lists %d uploads, want each of the %d once", len(albums), len(want))
+	}
+	for _, a := range albums {
+		if a.ReleaseID != want[a.Submission] {
+			t.Errorf("AcceptedAlbums() gives %s release %q, want %q", a.Submission, a.ReleaseID, want[a.Submission])
+		}
+		if a.ReleaseID == superApe && a.Barcode != "0123" {
+			t.Errorf("AcceptedAlbums() gives %s barcode %q, want the new release's 0123", a.Submission, a.Barcode)
+		}
+	}
+	subs, err := AcceptedSubmissions(deadline(t), m.h, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subs) != len(want) {
+		t.Errorf("AcceptedSubmissions() lists %d uploads, want each of the %d once", len(subs), len(want))
+	}
+	for _, s := range subs {
+		if s.ReleaseID != want[s.Submission] {
+			t.Errorf("AcceptedSubmissions() gives %s release %q, want %q", s.Submission, s.ReleaseID, want[s.Submission])
+		}
+		if s.ReleaseID == superApe && (len(s.Credited) != 1 || s.Credited[0].Name != "The Upsetters") {
+			t.Errorf("AcceptedSubmissions() credits %s to %v, want The Upsetters", s.Submission, s.Credited)
+		}
+	}
 }
 
 // TestReleaseRepairCutShort: a release repair the server's stop cut short

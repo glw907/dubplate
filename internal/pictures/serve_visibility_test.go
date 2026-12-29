@@ -46,10 +46,18 @@ func (f *fillFixture) admitted(t *testing.T, coll, member id.ID, n byte, cover [
 	exec(t, f.h, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state, source,
 		declared_bytes, reserved_bytes, created_at, updated_at)
 		VALUES (?, ?, ?, 'album', 'files', 'admitted', 'own_recording', 1, 1, 1, 1)`, sub, member, coll)
+	f.albumRow(t, coll, sub, member, n, cover)
+}
+
+// albumRow plants the album row of submission sub, as admitted does.
+func (f *fillFixture) albumRow(t *testing.T, coll, sub, member id.ID, n byte, cover []byte) id.ID {
+	t.Helper()
+	album := id.New()
 	exec(t, f.h, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title, artist,
 		title_sort_key, artist_sort_key, disc_total, admitted_at, cover_hash)
 		VALUES (?, ?, ?, 'album', ?, 'own_recording', ?, ?, 'Album', 'Artist', 'album', 'artist', 1, 1, ?)`,
-		id.New(), coll, sub, member, bytes.Repeat([]byte{n}, 32), []byte{'a' + n}, cover)
+		album, coll, sub, member, bytes.Repeat([]byte{n}, 32), []byte{'a' + n}, cover)
+	return album
 }
 
 // TestCoverVisibility proves the stored-picture route refuses a cover
