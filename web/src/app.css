@@ -6,9 +6,13 @@
 /*
  * `xs` (480px) is where the signed-in header's row fits at its full
  * spacing; below it the header steps every gap and its wordmark down.
+ * `bar` (960px) is where the header's places join that row, in a bar
+ * 60rem wide. Both are fixed: neither follows a longer label or a
+ * fourth place, which would need the width measured again.
  */
 @theme {
   --breakpoint-xs: 30rem;
+  --breakpoint-bar: 60rem;
 }
 
 /*

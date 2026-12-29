@@ -49,6 +49,8 @@ const TILE_HOVER = { label: '#e1d7c2', 'label-night': '#2a2622' } as const;
 const RAISED = { label: '#eadcbc', 'label-night': '#24201c' } as const;
 const RAISED_HOVER = { label: '#d4c8aa', 'label-night': '#201c18' } as const;
 const RAISED_PRESS = { label: '#dbcdaf', 'label-night': '#211d19' } as const;
+/** The header bar's own ink, which its focus ring takes. */
+const NEUTRAL_CONTENT = { label: '#f4ead3', 'label-night': '#efe4cc' } as const;
 const INK_PRIMARY = { label: '#9d2f26', 'label-night': '#ec7b6a' } as const;
 
 /** A change of state: 200 ms on Tailwind's `ease-out`. */
@@ -71,7 +73,9 @@ interface Kind {
   /** What each state changes from rest. Focus always adds the ring. */
   hover: { fill?: Fills; underline?: true };
   press: { fill?: Fills; underline?: true; translate?: string; shadow?: false };
-  focus: { fill?: Fills; underline?: true; shadow?: true };
+  focus: { fill?: Fills; underline?: true };
+  /** Its focus ring's color, where that is not the page's. */
+  ring?: Fills;
 }
 
 const KINDS: Kind[] = [
@@ -101,8 +105,8 @@ const KINDS: Kind[] = [
     rest: { fill: GROUND },
     hover: { underline: true },
     press: { underline: true },
-    // The page-colored halo that keeps the ring legible on the dark bar.
-    focus: { underline: true, shadow: true }
+    focus: { underline: true },
+    ring: NEUTRAL_CONTENT
   },
   {
     name: 'choice',
@@ -250,8 +254,7 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
       ...rest,
       fill: (kind.focus.fill ?? kind.rest.fill)[palette],
       underline: kind.focus.underline ?? false,
-      shadow: kind.focus.shadow ?? rest.shadow,
-      ring: `2px solid 2px ${INK_PRIMARY[palette]}`
+      ring: `2px solid 2px ${(kind.ring ?? INK_PRIMARY)[palette]}`
     });
     await target.blur();
 

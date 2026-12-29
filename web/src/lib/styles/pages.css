@@ -20,15 +20,15 @@
 
 /*
  * The content measure (W3.2, W3.9): the one capped, centered width a
- * page's `main` and the signed-in header's inner row both take. No
- * rule, alert, or list stretches past it, and the two never drift
- * apart. W3.9 puts `--content-measure` and `--content-gutter` first in
- * the rule, where one call site can override either without touching
- * this scale. Both call sites share the gutter as their inline
- * padding. That puts the mark's left edge on the page title's left
- * edge. Call sites: `main` in every route under `web/src/routes/` and
- * the header's inner row in `SiteHeader.svelte`; each sets its
- * vertical padding.
+ * page's `main` and the signed-in header's bar both take. No rule,
+ * alert, or list stretches past it. W3.9 puts `--content-measure` and
+ * `--content-gutter` first in the rule, where one call site can
+ * override either without touching this scale. Both call sites share the
+ * gutter as their inline padding. That puts the mark's left edge on the
+ * page title's left edge while the header has two rows. Call sites:
+ * `main` in every route under `web/src/routes/` and the header's bar in
+ * `SiteHeader.svelte`, which takes 60rem when it is one row; each sets
+ * its vertical padding.
  */
 @utility content-measure {
   :where(&) {

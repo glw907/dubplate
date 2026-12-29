@@ -1,6 +1,7 @@
 /*
  * The interaction tokens: the two lengths, the two curves, and the
- * three fills the visual identity spec's interaction tables name.
+ * three fills the visual identity spec's interaction tables name, and
+ * the ground under the header's current place.
  * They are Tailwind theme variables, so markup can write
  * `duration-object` or `bg-tint`, and they sit in a file of their own
  * because G2 holds the palette files to exact sets of names.
@@ -19,4 +20,5 @@
   --color-tint: color-mix(in oklab, currentColor 8%, transparent);
   --color-tint-press: color-mix(in oklab, currentColor 14%, transparent);
   --color-tile-hover: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  --color-bar-current: #000;
 }
