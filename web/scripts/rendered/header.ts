@@ -313,8 +313,10 @@ export async function headerRows(kit: Kit): Promise<void> {
     await page.reload({ waitUntil: 'load' });
     await showsHeading(page, UPLOAD_TITLE);
     const panel = await openNameMenu(page);
-    await panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true }).click();
-    const landed = await showsHeading(page, kit.siteName);
+    const signOut = panel.getByRole('button', { name: SIGN_OUT_CONTROL, exact: true });
+    const offered = await signOut.isVisible();
+    if (offered) await signOut.click();
+    const landed = offered && (await showsHeading(page, kit.siteName));
     const held = (await context.cookies()).some((c) => c.name === SESSION_COOKIE);
     return {
       fixture: ready && first > 0 && adminRead && moved && failed > first,
