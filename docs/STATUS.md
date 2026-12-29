@@ -17,10 +17,11 @@ stopgap, retires once dubplate launches.
 - The chain of `docs/specs/2026-12-21-decision-queue.md` is done: all 15 tasks merged by 2026-12-29.
 
 ## Next action
-1. The `queue` server work is merged. The ten web tasks wait in `docs/research/2026-12-25-decision-queue-web-tasks.md`
-   for their spec, and slice 8 of `queue` has no spec. BACKLOG #472 (an upload can probably crash the server) is under
-   "Now", and #479 lands before `launch`.
-2. Milestone `library` comes next as three specs: groundwork, library pages, then playlists. The mockup is in
+1. The queue pages are next: `docs/specs/2026-12-28-queue-pages.md`, 13 tasks, approved 2026-12-29 and not started. Renew
+   the Claude sign-in first (item 3). Launch prompt, in a fresh session from the main checkout:
+   ``Start the chain for docs/specs/2026-12-28-queue-pages.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-28-queue-pages.md, by building-from-specs "Chains".` ``
+   Slice 8 of `queue` (setup and upgrades) and smart playlists have no spec. BACKLOG #479 lands before `launch`.
+2. Milestone `library` follows as three specs: groundwork, library pages, then playlists. The mockup is in
    `docs/research/2026-12-24-library-mockup/`, and no decision on it is open. `README.md` says how a spec uses it,
    `PAGES.md` lists every page and state, and `SPEC-NOTES.md` holds Geoff's rulings and the specs and record they
    change. The album page lists the artist's website first, then stores by what they pay the artist, with buyers

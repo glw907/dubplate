@@ -1170,6 +1170,11 @@ Swept first. Each sweep places these items or drops them.
   `notify` in `internal/volume/notice.go` and in `internal/share/notice.go` repeats the loop `adminmail.go` now holds, so a fix to one can miss the others. PR #204.
   Placement: unplaced.
 
+- [ ] **#498** Stop the upload tests writing about 4 GB of test log `#bug` `#infra` *(2026-12-29)*
+  A cacheable `go test ./internal/intake`, the form `make test` and the gate's scoped leg run, writes about 4 GB of test
+  log to `/tmp`. Overlapping or killed runs fill the workstation's 16 GB tmpfs. `-count=1` avoids it.
+  Placement: unplaced.
+
 - [ ] **#486** Keep the header's focus ring clear of the current page's red line in forced colors `#bug` `#web` `#a11y` *(2026-12-28)*
   In forced colors the current place's focus ring touches the line, and no rendered row checks that ring. A comment
   at `web/scripts/gates/g9.ts:583` also counts 94 pairs where the gate counts 96. Found by `one-row-header` (PR #205).
