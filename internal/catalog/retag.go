@@ -32,3 +32,47 @@ func RetagTrack(ctx context.Context, tx *store.Tx, album, track id.ID, relPath s
 	}
 	return nil
 }
+
+// RenameAlbum gives a's row in tx the names, dates, and release facts of
+// a, and a's credits in place of the ones it has. The row keeps its id,
+// and its tracks give up their paths for ones no album uses, so that
+// [RetagTrack] can hand one track the path another had.
+func RenameAlbum(ctx context.Context, tx *store.Tx, a Album) error {
+	missing, err := jsonList(a.MissingTracks)
+	if err != nil {
+		return err
+	}
+	links, err := jsonList(a.Links)
+	if err != nil {
+		return err
+	}
+	if err := updateOne(ctx, tx, `UPDATE albums SET title = ?, artist = ?, title_sort_key = ?, artist_sort_key = ?,
+		year = ?, month = ?, day = ?, original_year = ?, disc_total = ?, missing_tracks = ?, release_links = ?,
+		mb_release_id = ?, mb_release_group_id = ? WHERE id = ?`,
+		a.Title, a.Artist, a.TitleSortKey, a.ArtistSortKey, a.Year, a.Month, a.Day, a.OriginalYear, a.DiscTotal,
+		missing, links, nullable(a.ReleaseID), nullable(a.ReleaseGroupID), a.ID); err != nil {
+		return fmt.Errorf("rename album %s: %w", a.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE tracks SET rel_path = CAST('.repair/' || hex(id) AS BLOB) WHERE album_id = ?`, a.ID); err != nil {
+		return fmt.Errorf("clear the track paths of album %s: %w", a.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM album_artists WHERE album_id = ?`, a.ID); err != nil {
+		return fmt.Errorf("clear the credits of album %s: %w", a.ID, err)
+	}
+	return addCredits(ctx, tx, albumCredit, a.ID, albumCredits(a))
+}
+
+// RenameTrack gives t's row in tx the names, position, and release facts
+// of t, and t's credits in place of the ones it has. The row keeps its
+// id.
+func RenameTrack(ctx context.Context, tx *store.Tx, album id.ID, t Track) error {
+	if err := updateOne(ctx, tx, `UPDATE tracks SET title = ?, artist = ?, disc = ?, track = ?, title_sort_key = ?,
+		mb_recording_id = ?, mb_track_id = ? WHERE id = ? AND album_id = ?`,
+		t.Title, t.Artist, t.Disc, t.Track, t.TitleSortKey, nullable(t.RecordingID), nullable(t.TrackID), t.ID, album); err != nil {
+		return fmt.Errorf("rename track %s: %w", t.ID, err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM track_artists WHERE track_id = ?`, t.ID); err != nil {
+		return fmt.Errorf("clear the credits of track %s: %w", t.ID, err)
+	}
+	return addCredits(ctx, tx, trackCredit, t.ID, t.Artists)
+}

@@ -59,6 +59,32 @@ const acceptedOrder = `ORDER BY (SELECT min(e.at) FROM submission_events e WHERE
 // under staging, or in the library for one admitted. want sees each album's submission and release id first, and
 // an album it refuses is left out before its files are read.
 func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
+	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
+		FROM submissions s
+		WHERE s.state IN (?, ?) AND s.verdict_unit = ? `+acceptedOrder,
+		stateAccepted, stateAdmitted, gate.UnitAlbum, stateAccepted)
+}
+
+// ReleaseRepairAlbums returns each album h holds that an admin gave
+// another release, under that release: while the repair waits or runs,
+// and once it is done for as long as the album has the release, since a
+// repair may end before any cover was looked for. They come in the order
+// the admins asked. Their files are the library's, and want works as it
+// does for [AcceptedAlbums].
+func ReleaseRepairAlbums(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool) ([]AcceptedAlbum, error) {
+	return albumsWith(ctx, h, staging, want, `SELECT s.id, `+uploaderColumn+`,
+			json_extract(r.release_candidate, '$.release_id'), s.container, r.release_candidate
+		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN submissions s ON s.id = a.submission_id
+		WHERE r.kind = 'release' AND (r.state IN ('waiting', 'building', 'open')
+			OR r.state = 'done' AND json_extract(r.release_candidate, '$.release_id') = a.mb_release_id)
+		ORDER BY r.requested_at, r.rowid`)
+}
+
+// albumsWith returns the albums want takes of those query selects, each
+// row a submission, its uploader, a release id, the upload's container,
+// and the stored match the release's ids are read from.
+func albumsWith(ctx context.Context, h *store.Handle, staging string, want func(sub id.ID, releaseID string) bool,
+	query string, args ...any) ([]AcceptedAlbum, error) {
 	type row struct {
 		album     AcceptedAlbum
 		container gate.Container
@@ -67,10 +93,7 @@ func AcceptedAlbums(ctx context.Context, h *store.Handle, staging string, want f
 	rows, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (row, error) {
 		var r row
 		return r, rows.Scan(&r.album.Submission, &r.album.Uploader, &r.album.ReleaseID, &r.container, &r.candidate)
-	}, `SELECT s.id, `+uploaderColumn+`, coalesce(s.mb_release_id, ''), s.container, coalesce(s.match_candidate, '')
-		FROM submissions s
-		WHERE s.state IN (?, ?) AND s.verdict_unit = ? `+acceptedOrder,
-		stateAccepted, stateAdmitted, gate.UnitAlbum, stateAccepted)
+	}, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read accepted albums: %w", err)
 	}

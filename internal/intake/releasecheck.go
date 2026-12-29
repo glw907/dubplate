@@ -84,53 +84,62 @@ func (in *Intake) beginCheck(ctx context.Context, by identity.UserID, release st
 	return check, func() { cancel(); end() }, nil
 }
 
-// checkRelease looks c's release up on MusicBrainz and returns it when
+// checkRelease is lookRelease's answer as an operation returns it.
+func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release, error) {
+	info, _, err := in.lookRelease(ctx, c)
+	if err != nil {
+		return ops.Release{}, err
+	}
+	return ops.Release{ReleaseID: info.AlbumID, Title: releaseName(info.Album), Label: releaseName(info.Label),
+		Year: info.Year, Country: releaseName(info.Country)}, nil
+}
+
+// lookRelease looks c's release up on MusicBrainz and returns it when
 // the album may be it. ctx is beginCheck's. Every refusal is an
 // [*ops.Error]. It writes nothing, and its caller holds no transaction
 // while it waits on MusicBrainz (record 0073).
 //
 // The id it returns is the one MusicBrainz answers with, which differs
 // from the one named when that release was merged into another.
-func (in *Intake) checkRelease(ctx context.Context, c releaseCheck) (ops.Release, error) {
+func (in *Intake) lookRelease(ctx context.Context, c releaseCheck) (*matcher.AlbumInfo, musicbrainz.Lookup, error) {
 	p := in.cfg.Probe
 	info, lookup, err := p.Client.AlbumForID(ctx, c.release, p.Tunables.Preferred.Countries)
 	if errors.Is(err, musicbrainz.ErrNotFound) {
-		return ops.Release{}, ops.NewError(ops.CodeInvalidRequest, "MusicBrainz has no release with that id").
+		return nil, musicbrainz.Lookup{}, ops.NewError(ops.CodeInvalidRequest, "MusicBrainz has no release with that id").
 			WithDetail(ops.DetailNoSuchRelease)
 	}
 	if err != nil {
-		return ops.Release{}, unanswered(ctx, in.cfg, c.release, err)
+		return nil, musicbrainz.Lookup{}, unanswered(ctx, in.cfg, c.release, err)
 	}
 	if answered, err := releaseFromPaste(info.AlbumID); err != nil || answered != info.AlbumID {
-		return ops.Release{}, unreachable(in.cfg, c.release, fmt.Errorf("it answered the release id %q", info.AlbumID))
+		return nil, musicbrainz.Lookup{}, unreachable(in.cfg, c.release, fmt.Errorf("it answered the release id %q", info.AlbumID))
 	}
 	held, err := catalog.ReleaseHeld(ctx, in.cfg.Store, c.collection, info.AlbumID, c.except, string(stateAccepted))
 	if err != nil {
-		return ops.Release{}, err
+		return nil, musicbrainz.Lookup{}, err
 	}
 	if held {
-		return ops.Release{}, ops.NewError(ops.CodeConflict, "the library already has that release").
+		return nil, musicbrainz.Lookup{}, ops.NewError(ops.CodeConflict, "the library already has that release").
 			WithDetail(ops.DetailReleaseHeld)
 	}
 	// The counts are compared before the scoring, whose cost grows with
 	// both and which no context ends.
 	if len(info.Tracks) != len(c.items) {
-		return ops.Release{}, wrongTrackCount(len(info.Tracks), len(c.items))
+		return nil, musicbrainz.Lookup{}, wrongTrackCount(len(info.Tracks), len(c.items))
 	}
 	// Admission tags an album from its stored release, so one with none
 	// to store could never be accepted.
 	fits := lookup.Applied != nil
 	if fits && c.uploader {
 		if fits, err = applies(p.Tunables, c.items, info, in.cfg.Now()); err != nil {
-			return ops.Release{}, err
+			return nil, musicbrainz.Lookup{}, err
 		}
 	}
 	if !fits {
-		return ops.Release{}, ops.NewError(ops.CodeInvalidRequest, "that release does not look like these files").
+		return nil, musicbrainz.Lookup{}, ops.NewError(ops.CodeInvalidRequest, "that release does not look like these files").
 			WithDetail(ops.DetailReleaseWeak)
 	}
-	return ops.Release{ReleaseID: info.AlbumID, Title: releaseName(info.Album), Label: releaseName(info.Label),
-		Year: info.Year, Country: releaseName(info.Country)}, nil
+	return info, lookup, nil
 }
 
 // applies reports whether a probe that scored items against info alone
