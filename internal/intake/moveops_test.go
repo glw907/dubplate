@@ -486,6 +486,21 @@ func TestMoveCutShort(t *testing.T) {
 			rename(t, c.from, c.old)
 			removeAll(t, c.build)
 		}, false, false},
+		// Dropping a stopped album of the artist's removes the directory the
+		// move took this one from.
+		{"with the artist's old directory gone", func(t *testing.T, _ *moving, c cut) {
+			rename(t, c.from, c.old)
+			if err := os.Remove(filepath.Dir(c.from)); err != nil {
+				t.Fatal(err)
+			}
+		}, true, false},
+		{"with the artist's old directory gone and its build lost", func(t *testing.T, _ *moving, c cut) {
+			rename(t, c.from, c.old)
+			removeAll(t, c.build)
+			if err := os.Remove(filepath.Dir(c.from)); err != nil {
+				t.Fatal(err)
+			}
+		}, false, false},
 		{"with a track of its build damaged", func(t *testing.T, m *moving, c cut) {
 			rename(t, c.from, c.old)
 			rename(t, c.build, c.final)
