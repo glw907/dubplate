@@ -454,6 +454,7 @@ func newIntake(ctx context.Context, h *store.Handle, cfg *config.Config, acc *se
 		Settings:      intakeSettings,
 		Admins:        liveAdminAddresses(roster),
 		Send:          send,
+		SiteName:      cfg.SiteName,
 		Probe:         probe,
 		Cover:         cover,
 		RunOpen:       jobs.FolderAdmitOpen(h),

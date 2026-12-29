@@ -51,9 +51,12 @@ type Config struct {
 	Admins func(ctx context.Context) ([]string, error)
 	// Send mails one address.
 	Send func(ctx context.Context, to, subject, body string) error
-	// WaitingURL is the address of the page that lists the open asks,
-	// which an ask's mail links to.
+	// WaitingURL is the address of the page that lists what waits for an
+	// admin, which an ask's mail and a stopped album's link to.
 	WaitingURL string
+	// SiteName is what the group calls itself, which a stopped album's
+	// mail names.
+	SiteName string
 	// Probe matches each album that passed the gate. With no Client, each
 	// probe answers match_unavailable.
 	Probe Probe

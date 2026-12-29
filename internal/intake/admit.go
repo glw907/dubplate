@@ -164,7 +164,8 @@ func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
 
 // finishOpen finishes each open journal entry, of which there is at most
 // one, and returns how many it finished. The startup pass and every
-// admitter pass call it before anything else is admitted.
+// admitter pass call it before anything else is admitted. An entry it
+// can't finish stays open, and its stop is recorded for the admins.
 func (in *Intake) finishOpen(ctx context.Context) (int, error) {
 	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
 	if err != nil || len(moves) == 0 {
@@ -172,12 +173,12 @@ func (in *Intake) finishOpen(ctx context.Context) (int, error) {
 	}
 	lib, err := os.OpenRoot(in.cfg.Library)
 	if err != nil {
-		return 0, fmt.Errorf("open the library: %w", err)
+		return 0, errors.Join(fmt.Errorf("open the library: %w", err), in.recordStop(ctx, moves[0], err))
 	}
 	defer func() { _ = lib.Close() }()
 	for _, m := range moves {
 		if err := in.finish(ctx, lib, m); err != nil {
-			return 0, fmt.Errorf("finish the open admission of %s: %w", m.Submission, err)
+			return 0, errors.Join(fmt.Errorf("finish the open admission of %s: %w", m.Submission, err), in.recordStop(ctx, m, err))
 		}
 	}
 	return len(moves), nil
@@ -257,7 +258,7 @@ func present(root *os.Root, name string) (bool, error) {
 // exactly the files p recorded, each a regular file at its recorded size
 // and hash, and a cover.jpg only where its tracks carry that cover, so
 // recovery never writes rows for a file that is absent, changed, or not
-// the one the plan wrote. The cover is read from a track only once the
+// the one the plan wrote. A difference fails with errBuildUnfit. The cover is read from a track only once the
 // walk has checked the track.
 func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	cover, err := checkFiles(root, dir, p.files())
@@ -269,11 +270,11 @@ func checkRecorded(root *os.Root, dir, onDisk string, p *planned) error {
 	}
 	switch {
 	case p.cover == nil && cover != nil:
-		return fmt.Errorf("check the recorded build: %s is no file the plan recorded", coverName)
+		return fmt.Errorf("check the recorded build: %w: %s is no file the plan recorded", errBuildUnfit, coverName)
 	case p.cover != nil && cover == nil:
-		return fmt.Errorf("check the recorded build: %s is missing", coverName)
+		return fmt.Errorf("check the recorded build: %w: %s is missing", errBuildUnfit, coverName)
 	case p.cover != nil && (cover.size != p.cover.size || !bytes.Equal(cover.hash, p.cover.hash)):
-		return fmt.Errorf("check the recorded build: %s hashes to %x, its tracks' cover to %x", coverName, cover.hash, p.cover.hash)
+		return fmt.Errorf("check the recorded build: %w: %s hashes to %x, its tracks' cover to %x", errBuildUnfit, coverName, cover.hash, p.cover.hash)
 	}
 	return nil
 }
@@ -1208,7 +1209,7 @@ func addOneTrackAlbums(ctx context.Context, tx *store.Tx, at int64, p *planned) 
 			return err
 		}
 		if held {
-			return fmt.Errorf("track %s is held since its plan", t.name)
+			return fmt.Errorf("%w since its plan: %s", errTrackHeld, t.name)
 		}
 		a := t.album
 		a.RelDir = p.album.RelDir
