@@ -43,7 +43,7 @@ func cutShort(t *testing.T, f *admitFixture, shelf *coverShelf, sub id.ID, renam
 	if err := f.in.queueCovers(deadline(t)); err != nil {
 		t.Fatal(err)
 	}
-	r, ok, err := catalog.NextCoverRepair(deadline(t), f.h)
+	r, ok, err := catalog.NextRepair(deadline(t), f.h)
 	if err != nil || !ok {
 		t.Fatalf("next repair = %v, %v, want the album's", ok, err)
 	}

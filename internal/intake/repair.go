@@ -36,13 +36,12 @@ func repairOldDir(repair id.ID) string   { return path.Join(repairDir(repair), "
 // admitter when more wait. A failure is logged and holds up no
 // admission, so it returns none. rename moves the directories.
 func (in *Intake) repairPass(ctx context.Context, rename renameFunc) {
-	if in.cfg.Cover == nil {
-		return
+	if in.cfg.Cover != nil {
+		if err := in.queueCovers(ctx); err != nil {
+			in.cfg.Log.Warn("intake: queueing cover repairs failed", "cause", err.Error())
+		}
 	}
-	if err := in.queueCovers(ctx); err != nil {
-		in.cfg.Log.Warn("intake: queueing cover repairs failed", "cause", err.Error())
-	}
-	r, ok, err := catalog.NextCoverRepair(ctx, in.cfg.Store)
+	r, ok, err := catalog.NextRepair(ctx, in.cfg.Store)
 	if err != nil {
 		in.cfg.Log.Warn("intake: reading the repair queue failed", "cause", err.Error())
 	}
@@ -59,7 +58,7 @@ func (in *Intake) repairPass(ctx context.Context, rename renameFunc) {
 		in.cfg.Log.Error("intake: a repair is unfinished", "repair", r.ID.String(), "album", r.Album.String(), "cause", err.Error())
 		return
 	}
-	if _, more, err := catalog.NextCoverRepair(ctx, in.cfg.Store); err == nil && more {
+	if _, more, err := catalog.NextRepair(ctx, in.cfg.Store); err == nil && more {
 		nudge(in.subs.admitWake)
 	}
 }
@@ -182,49 +181,67 @@ func (in *Intake) removeBuild(repair id.ID) {
 }
 
 // buildRepair builds r's album under staging from the files the library
-// holds, with the cover it keeps now in each track and as cover.jpg, and
-// opens r's journal entry over it. The build holds no store lock
-// (record 0097).
+// holds, and opens r's journal entry over it. A move keeps every file as
+// it is. Any other repair puts the cover the library keeps now in each
+// track and as cover.jpg. The build holds no store lock (record 0097).
 func (in *Intake) buildRepair(ctx context.Context, lib *os.Root, r catalog.Repair) (*built, error) {
 	b, dirs, err := readRepair(lib, r)
 	if err != nil {
 		return nil, err
 	}
-	// The cover is read now, since it may have changed while r waited.
-	cover, err := in.readCover(ctx, b)
-	if err != nil {
-		return nil, err
+	var cover, hash []byte
+	if !r.Moves {
+		// The cover is read now, since it may have changed while r waited.
+		if cover, err = in.readCover(ctx, b); err != nil {
+			return nil, err
+		}
+		if cover == nil {
+			return nil, errors.New("the library keeps no cover for the album any more")
+		}
+		b.setCover(cover)
+		hash = b.cover.hash
 	}
-	if cover == nil {
-		return nil, errors.New("the library keeps no cover for the album any more")
-	}
-	b.setCover(cover)
 	if err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return catalog.StartCoverRepair(ctx, tx, r.ID, b.cover.hash, len(b.files())+1, at)
+		return catalog.StartRepair(ctx, tx, r.ID, hash, len(b.allFiles()), at)
 	}); err != nil {
 		return nil, err
 	}
 	if err := in.writeRepair(ctx, lib, r, b, dirs, cover); err != nil {
 		return nil, err
 	}
-	files := make([]catalog.RepairFile, 0, len(b.files())+1)
-	for _, f := range append(b.files(), b.cover) {
+	var files []catalog.RepairFile
+	for _, f := range b.allFiles() {
 		files = append(files, catalog.RepairFile{Path: []byte(f.name), Size: f.size, Hash: f.hash})
 	}
 	return b, in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
-		return catalog.OpenRepair(ctx, tx, r.ID, r.Dir, repairBuildDir(r.ID), r.Dir, files, at)
+		if r.Moves {
+			dir := catalog.AlbumDir(r.Artist, r.Title)
+			if b.album.RelDir, err = catalog.PlaceAlbum(ctx, tx, r.Collection, dir, r.Album); err != nil {
+				return err
+			}
+		}
+		return catalog.OpenRepair(ctx, tx, r.ID, r.Dir, repairBuildDir(r.ID), b.album.RelDir, files, at)
 	})
+}
+
+// allFiles is b's files and, when it writes one, its cover.
+func (b *built) allFiles() []*builtFile {
+	files := b.files()
+	if b.cover != nil {
+		files = append(files, b.cover)
+	}
+	return files
 }
 
 // readRepair lists the files of r's album in the library, and its
 // directories, each before those it holds. It fails when a track's file
 // is missing, or when the album holds anything but directories and
-// regular files. The cover.jpg the library wrote is left out, since the
-// build writes another.
+// regular files. The cover.jpg the library wrote is left out unless r is
+// a move, since any other build writes another.
 func readRepair(lib *os.Root, r catalog.Repair) (b *built, dirs []string, err error) {
-	b = &built{sub: r.Submission, root: r.Root}
-	b.album.ID, b.album.ReleaseID, b.album.RelDir = r.Album, r.Release, r.Dir
-	home := b.home()
+	b = &built{sub: r.Submission, root: r.FinalRoot}
+	b.album.ID, b.album.ReleaseID, b.album.RelDir, b.album.CoverHash = r.Album, r.Release, r.Dir, r.CoverHash
+	home := path.Join(r.Root, r.Dir)
 	missing := map[string]bool{}
 	for _, t := range r.Tracks {
 		missing[t.Name] = true
@@ -253,7 +270,7 @@ func readRepair(lib *os.Root, r catalog.Repair) (b *built, dirs []string, err er
 			delete(missing, name)
 			return nil
 		}
-		if name == coverName && r.CoverHash != nil {
+		if name == coverName && r.CoverHash != nil && !r.Moves {
 			return nil
 		}
 		b.extras = append(b.extras, builtFile{staged: path.Join(home, name), name: name})
@@ -284,14 +301,23 @@ func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 		}
 		made = append(made, d)
 	}
-	if err := in.buildCover(dir, b, cover); err != nil {
-		return err
-	}
-	if err := in.countRepaired(ctx, r.ID); err != nil {
-		return err
+	if !r.Moves {
+		if err := in.buildCover(dir, b, cover); err != nil {
+			return err
+		}
+		if err := in.countRepaired(ctx, r.ID); err != nil {
+			return err
+		}
 	}
 	for i := range b.tracks {
-		if err := in.retagTrack(lib, dir, &b.tracks[i], pictures(cover)); err != nil {
+		t := &b.tracks[i]
+		var err error
+		if r.Moves {
+			err = in.copyFile(lib, dir, &t.builtFile, t.gateHash)
+		} else {
+			err = in.retagTrack(lib, dir, t, pictures(cover))
+		}
+		if err != nil {
 			return err
 		}
 		if err := in.countRepaired(ctx, r.ID); err != nil {
@@ -299,11 +325,7 @@ func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 		}
 	}
 	for i := range b.extras {
-		x := &b.extras[i]
-		if err := copyChecked(lib, x.staged, in.root, path.Join(dir, x.name), nil); err != nil {
-			return err
-		}
-		if err := hashFile(in.root, path.Join(dir, x.name), x); err != nil {
+		if err := in.copyFile(lib, dir, &b.extras[i], nil); err != nil {
 			return err
 		}
 		if err := in.countRepaired(ctx, r.ID); err != nil {
@@ -316,6 +338,17 @@ func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repai
 		}
 	}
 	return nil
+}
+
+// copyFile copies f from the library into dir as it is, and records its
+// hash and size. With want set, it refuses a file that hashes to
+// anything else.
+func (in *Intake) copyFile(lib *os.Root, dir string, f *builtFile, want []byte) error {
+	name := path.Join(dir, f.name)
+	if err := copyChecked(lib, f.staged, in.root, name, want); err != nil {
+		return err
+	}
+	return hashFile(in.root, name, f)
 }
 
 // retagTrack copies t from the library into dir, refusing a file that
@@ -344,12 +377,15 @@ func (in *Intake) countRepaired(ctx context.Context, repair id.ID) error {
 
 // swap writes b's rows, closes r's entry done, and last, inside the same
 // write, renames the album's directory out to staging and the build into
-// its place. When the build can't move in, it puts the old directory
+// the library. When the build can't move in, it puts the old directory
 // back. It reports the repair stuck when the directories no longer match
 // the rows that rolled back: the old one could not go back, or the
 // write failed with the build already in.
 func (in *Intake) swap(ctx context.Context, lib *os.Root, r catalog.Repair, b *built, rename renameFunc) (stuck bool, err error) {
-	home, old := b.home(), repairOldDir(r.ID)
+	home, old := path.Join(r.Root, r.Dir), repairOldDir(r.ID)
+	if err := makeParent(lib, b); err != nil {
+		return false, err
+	}
 	err = in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		if err := in.writeRepaired(ctx, tx, r, b); err != nil {
 			return err
@@ -362,7 +398,7 @@ func (in *Intake) swap(ctx context.Context, lib *os.Root, r catalog.Repair, b *b
 			return fmt.Errorf("move the album out: %w", err)
 		}
 		if err == nil {
-			moved, err = moveDir(rename, in.root, repairBuildDir(r.ID), lib, home)
+			moved, err = moveDir(rename, in.root, repairBuildDir(r.ID), lib, b.home())
 			if moved {
 				stuck = true
 				return err
@@ -385,7 +421,7 @@ func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Rep
 	if err := catalog.RetagAlbum(ctx, tx, r.Album, r.Dir, b.album.CoverHash); err != nil {
 		return err
 	}
-	if err := catalog.MoveAlbum(ctx, tx, r.Album, b.album.RelDir); err != nil {
+	if err := catalog.MoveAlbum(ctx, tx, r.Album, r.Collection, b.album.RelDir); err != nil {
 		return err
 	}
 	for _, t := range b.tracks {

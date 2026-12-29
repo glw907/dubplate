@@ -149,15 +149,15 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 	if err != nil {
 		return err
 	}
-	placed, err := present(lib, path.Join(r.Root, r.Final))
+	place := path.Join(r.FinalRoot, r.Final)
+	placed, err := present(lib, place)
 	if err != nil {
 		return err
 	}
-	held, err := catalog.DirHeld(ctx, in.cfg.Store, r.Album, r.Final)
+	held, err := catalog.DirHeld(ctx, in.cfg.Store, r.Collection, r.Album, r.Final)
 	if err != nil {
 		return err
 	}
-	place := path.Join(r.Root, r.Final)
 	root, dir := in.root, repairBuildDir(r.ID)
 	switch {
 	case held || staged && placed:
@@ -167,10 +167,7 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 	case placed:
 		root, dir = lib, place
 	}
-	b, err := recordedRepair(r)
-	if err == nil {
-		_, err = checkFiles(root, dir, append(b.files(), b.cover))
-	}
+	b, err := in.fitBuild(ctx, root, dir, r)
 	if errors.Is(err, errBuildUnfit) {
 		return in.undoRepair(ctx, lib, r, placed, err)
 	}
@@ -180,11 +177,43 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 	return in.finishRepair(ctx, lib, r, b, staged)
 }
 
+// fitBuild returns r's build, which lies at dir under root, and fails
+// with errBuildUnfit when its files are not as recorded or, for a move,
+// when the collection it goes to has the album already.
+func (in *Intake) fitBuild(ctx context.Context, root *os.Root, dir string, r catalog.UnfinishedRepair) (*built, error) {
+	b, err := recordedRepair(r)
+	if err != nil {
+		return nil, err
+	}
+	if r.Moves {
+		// An album admitted since the build opened may bar the move, which
+		// would then fail at every pass.
+		held, err := catalog.MoveHeld(ctx, in.cfg.Store, r.Album, r.Collection)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			return nil, fmt.Errorf("%w: the collection has this album already", errBuildUnfit)
+		}
+	}
+	stray, err := checkFiles(root, dir, b.allFiles())
+	if err != nil {
+		return nil, err
+	}
+	if stray != nil {
+		return nil, fmt.Errorf("%w: its record holds no %s", errBuildUnfit, coverName)
+	}
+	return b, nil
+}
+
 // recordedRepair is r's build as its journal entry records it. A record
-// without each of the album's tracks and a cover is unfit.
+// without each of the album's tracks is unfit, and so is one without a
+// cover, unless r is a move: that writes none and keeps any cover.jpg
+// among the other files.
 func recordedRepair(r catalog.UnfinishedRepair) (*built, error) {
-	b := &built{sub: r.Submission, root: r.Root}
+	b := &built{sub: r.Submission, root: r.FinalRoot}
 	b.album.ID, b.album.ReleaseID, b.album.RelDir = r.Album, r.Release, r.Final
+	b.album.CoverHash = r.CoverHash
 	files := make(map[string]builtFile, len(r.Files))
 	for _, f := range r.Files {
 		files[string(f.Path)] = builtFile{name: string(f.Path), hash: f.Hash, size: f.Size}
@@ -197,12 +226,14 @@ func recordedRepair(r catalog.UnfinishedRepair) (*built, error) {
 		delete(files, t.Name)
 		b.tracks = append(b.tracks, builtTrack{builtFile: f, track: catalog.Track{ID: t.ID}})
 	}
-	cover, ok := files[coverName]
-	if !ok {
-		return nil, fmt.Errorf("%w: its record holds no %s", errBuildUnfit, coverName)
+	if !r.Moves {
+		cover, ok := files[coverName]
+		if !ok {
+			return nil, fmt.Errorf("%w: its record holds no %s", errBuildUnfit, coverName)
+		}
+		delete(files, coverName)
+		b.cover, b.album.CoverHash = &cover, cover.hash
 	}
-	delete(files, coverName)
-	b.cover, b.album.CoverHash = &cover, cover.hash
 	for _, f := range files {
 		b.extras = append(b.extras, f)
 	}
@@ -253,7 +284,7 @@ func (in *Intake) finishRepair(ctx context.Context, lib *os.Root, r catalog.Unfi
 // place is r's, and goes first.
 func (in *Intake) undoRepair(ctx context.Context, lib *os.Root, r catalog.UnfinishedRepair, removeNew bool, cause error) error {
 	if removeNew {
-		place := path.Join(r.Root, r.Final)
+		place := path.Join(r.FinalRoot, r.Final)
 		if err := lib.RemoveAll(place); err != nil {
 			return fmt.Errorf("remove the unfit build: %w", err)
 		}
