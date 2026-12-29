@@ -1,7 +1,7 @@
 # Spec: one shared look for the web app, a one-row header, and a theme menu
 
 Initiative: dubplate-server
-Status: approved. Geoff approved it on 2026-12-25 by answering "1" to "Do you approve the shared look spec, and with
+Status: done 2026-12-28, approved. Geoff approved it on 2026-12-25 by answering "1" to "Do you approve the shared look spec, and with
 option 1 or 2?"
 Merge rule: deviation
 
