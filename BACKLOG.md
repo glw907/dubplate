@@ -14,6 +14,11 @@
 
 Live defects, worked before the next milestone.
 
+- [ ] **#485** Stop the search test's two albums drawing one key `#bug` `#infra` *(2026-12-28)*
+  `TestSearchIndexFollowsAdmission` in `internal/catalog/search_test.go:56` keys each album on one byte of a random id, so about one run in
+  256 fails with "the collection already holds this album". `search_rename_test.go` failed CI twice that way.
+  Placement: now.
+
 - [ ] **#478** Stop `albums-admin/more` matching its count twice `#bug` `#infra` *(2026-12-28)*
   The rendered row fails now and then because "Showing 100 of 120" sits both on the page and in the live region. PR
   #193 saw it fail the same way on master at `005ace6a`. Left alone, it turns unrelated pull requests red.
@@ -98,6 +103,35 @@ Builds from: `docs/specs/2026-09-07-streamer-2-0-design.md` slices 7 and 8, `:92
 living); `docs/specs/2026-09-02-greenfield-server-build.md` rungs 11 and 13, `:933-938` and `:976-982` (frozen).
 Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved slice 8's Navidrome import after
 0.8, and 2026-12-08 moved its TLS listener after 0.8 (archived #210). Needs: `catalog`. Only streamer slice 7's report page reads the decision queue, and the rest of slice 7 is built by spec docs/specs/2026-12-19-member-state.md before this milestone closes. Waits on: nothing.
+
+- [ ] **#480** Stop a copy-only backup from miscounting or half-copying a repair `#bug` `#pipeline` *(2026-12-28)*
+  `backup.go:141` copies the library before the store, and `guard.go:52` counts repairs toward `--max-delete` on a
+  copy-only remote. Left alone, a repair during a backup can leave a mismatched copy or stop the run. PR #187.
+  Placement: milestone queue.
+
+- [ ] **#481** Limit how often a member can ask and report `#bug` `#upload` *(2026-12-28)*
+  Ask, cancel, ask has no rate limit, and one member's reports across albums have no cap. The mail shares a server
+  and a 10 s limit with sign-in links, so a member can delay sign-in mail. Note line breaks can also imitate mail
+  text. PRs #197 and #199.
+  Placement: milestone queue.
+
+- [ ] **#482** Fix the upload page's handling of an asked album `#bug` `#upload` *(2026-12-28)*
+  `CANCELLABLE` (`upload.ts`) and the list at `pictures.ts:640` lack `asked`, `merge()` in
+  `web/src/lib/upload/store.svelte.ts` never updates a row's route, and a row refresh loses focus
+  (`UploadRow.svelte`). PR #197.
+  Placement: milestone queue.
+
+- [ ] **#483** Tidy the decision queue's mail and release code `#improvement` `#pipeline` *(2026-12-28)*
+  The mail client ignores the caller's deadline, and an encoded-word album name can reach the subject
+  (`internal/notify`). `releasecheck.go` reads every tag to count tracks. `shownNames` duplicates `shownColumns`
+  (`names.go`). A release named while the worker finishes waits for the next pass (`internal/intake/worker.go`). The
+  report note check duplicates `checkAnswer` (`decideops.go`). PRs #197 to #199.
+  Placement: milestone queue.
+
+- [ ] **#484** Cap the release text and check the stored release id `#bug` `#pipeline` *(2026-12-28)*
+  `find_albums` takes release text of any length and returns `release_id` as stored. Whatever repairs a release
+  must check the id it stores. PR #200.
+  Placement: milestone queue.
 
 - [ ] **#45** The recorded seed lacks lyrics and radio requests, so the study's expected contract flags
   for them wait for a later recording. `state-record` (spec docs/specs/2026-12-19-member-state.md) records `nowPlaying`, so it leaves this item. Carried from slice 2a, 2026-10-07 #harness #milestone:queue
@@ -262,6 +296,13 @@ Builds from: `docs/specs/2026-10-05-rungs-12-16-replan-design.md` rungs 15 to 17
 operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/contract.txt` (living, household-it's).
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
+
+- [ ] **#479** Keep a repair folder when its album is missing from the library `#bug` `#pipeline` *(2026-12-28)*
+  Restore an older database and its library files, crash while a repair repeats, then restore the newer database.
+  It records the repair as finished, so `cleanRepairs` (`internal/intake/`) removes the folder, then the server's
+  only copy. PR #192 found it, and Geoff approved merging with it open, to fix before 0.8. Also say in
+  `docs/server-runbook.md` "After a restore" what to do with a kept repair folder.
+  Placement: milestone launch.
 
 - [ ] **#444** Stop a request answered after sign-out from restoring the session `#bug` `#infra` *(2026-12-23)*
   A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181.

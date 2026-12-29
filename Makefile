@@ -156,6 +156,25 @@ web: web-build
 # a run the binary still allows.
 RENDERED_TIMEOUT := 21m
 
+# run_rendered runs each rendered test named in $(1), for web-rendered and
+# test-engines.
+#
+# `go test` exits 0 with "no tests to run" when -run selects nothing, so
+# each -json stream goes to a file and test-events.ts fails unless it
+# carries that test's own pass event; go test's exit status is kept
+# either way.
+define run_rendered
+	set -e; \
+	events="$$(mktemp)"; \
+	trap 'rm -f "$$events"' EXIT; \
+	status=0; \
+	for name in $(1); do \
+		go test -json -tags rendered -count=1 -timeout $(RENDERED_TIMEOUT) -run "^$${name}\$$" ./cmd/dubplate-server >"$$events" || status=$$?; \
+		(cd web && node scripts/rendered/test-events.ts "$$events" "$$name") || status=1; \
+	done; \
+	exit "$$status"
+endef
+
 # web-rendered is the rendered leg: cmd/dubplate-server's
 # rendered_test.go, under its build tag, serves the real shell on
 # loopback and drives Playwright's own Chromium against it through
@@ -163,24 +182,27 @@ RENDERED_TIMEOUT := 21m
 # TestRenderedCaptures, run in turn so each has its own server, rate
 # limits, and time limit; the second runs even when the first fails. The
 # target vets and lints the tagged file, since the default vet and lint
-# targets never compile it. `go test`
-# exits 0 with "no tests to run" when -run selects nothing, so each
-# -json stream goes to a file and test-events.ts fails unless it
-# carries that test's own pass event; the target keeps go test's exit
-# status either way. It reads the bundle `web` built, so it runs
+# targets never compile it. It reads the bundle `web` built, so it runs
 # after `web`.
 web-rendered:
 	go vet -tags rendered ./cmd/dubplate-server
 	golangci-lint run --build-tags rendered ./cmd/dubplate-server/...
-	set -e; \
-	events="$$(mktemp)"; \
-	trap 'rm -f "$$events"' EXIT; \
-	status=0; \
-	for name in TestRendered TestRenderedCaptures; do \
-		go test -json -tags rendered -count=1 -timeout $(RENDERED_TIMEOUT) -run "^$${name}\$$" ./cmd/dubplate-server >"$$events" || status=$$?; \
-		(cd web && node scripts/rendered/test-events.ts "$$events" "$$name") || status=1; \
-	done; \
-	exit "$$status"
+	$(call run_rendered,TestRendered TestRenderedCaptures)
+
+# test-engines runs the control and theme menu rows in Firefox and WebKit,
+# through TestRenderedEngines. It sits outside check because Playwright
+# ships neither engine for Fedora: CI's engines leg installs both and gates
+# the merge. It reads the bundle `make web-build` wrote. On Fedora,
+# Playwright's own server in its container runs them:
+#
+#	podman run -d --rm --name dubplate-engines --network=host --ipc=host --security-opt label=disable mcr.microsoft.com/playwright:v1.66.1-noble npx -y playwright@1.66.1 run-server --port 39417 --host 127.0.0.1
+#	DUBPLATE_RENDERED_WS=ws://127.0.0.1:39417/ make test-engines
+#
+# That server takes no password and drives a browser for anyone who
+# reaches it, so it never binds past 127.0.0.1. Its version is the one
+# web/package.json pins, and `podman stop dubplate-engines` ends it.
+test-engines:
+	$(call run_rendered,TestRenderedEngines)
 
 check: web vet lint test web-rendered tidy-check
 
@@ -218,4 +240,4 @@ subsonic-xsd:
 clean:
 	rm -f $(BINARY) $(BINARY)-linux-amd64
 
-.PHONY: build build-linux test test-race fuzz vet lint install tidy-check check web web-build web-rendered derive unidecode-wheel subsonic-xsd clean
+.PHONY: build build-linux test test-race fuzz vet lint install tidy-check check web web-build web-rendered test-engines derive unidecode-wheel subsonic-xsd clean

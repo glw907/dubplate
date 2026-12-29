@@ -242,7 +242,8 @@ async function interactionRow(kit: Kit, open: OpenSpecimens, kind: Kind, palette
     }
 
     const target = mouse.page.locator(kind.focusable ?? `#ix-${kind.name}`);
-    await mouse.page.keyboard.press('Shift');
+    // Firefox rings a scripted focus only after Tab, where any key does for the others.
+    await mouse.page.keyboard.press('Tab');
     await target.focus();
     await reach(target, ':focus-visible');
     await check(control, 'focus', {

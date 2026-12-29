@@ -552,18 +552,23 @@ func closedPort(t *testing.T) int {
 // [newServeShell] on the fixture environment and serves it on a
 // loopback port, every request recorded in the returned log. It
 // returns the environment too, so a caller reads the configuration
-// the shell was actually built from.
-func startRenderedServer(t *testing.T) (*httptest.Server, *requestLog, []string) {
+// the shell was actually built from. The scheme is http or https, and
+// https serves httptest's certificate, which only srv.Client trusts.
+func startRenderedServer(t *testing.T, scheme string) (*httptest.Server, *requestLog, []string) {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(nil)
-	environ := renderedEnviron(t, "http://"+srv.Listener.Addr().String())
+	environ := renderedEnviron(t, scheme+"://"+srv.Listener.Addr().String())
 	shell, err := buildServeShellWithLogger(t, environ, discardTestLogger())
 	if err != nil {
 		t.Fatalf("newServeShell: %v", err)
 	}
 	log := &requestLog{}
 	srv.Config.Handler = log.wrap(shell.Handler())
-	srv.Start()
+	if scheme == "https" {
+		srv.StartTLS()
+	} else {
+		srv.Start()
+	}
 	t.Cleanup(srv.Close)
 	return srv, log, environ
 }
@@ -790,13 +795,13 @@ func checkSpendReconciliation(t *testing.T, log *requestLog, manifest []rendered
 // checkServedVersion fails t unless the server's _app/version.json is
 // byte-identical to the one on disk under webDir's build, so a binary
 // embedding a stale bundle cannot pass the leg.
-func checkServedVersion(t *testing.T, base, webDir string) {
+func checkServedVersion(t *testing.T, client *http.Client, base, webDir string) {
 	t.Helper()
 	built, err := os.ReadFile(filepath.Join(webDir, "build", "_app", "version.json"))
 	if err != nil {
 		t.Fatalf("read the built version.json: %v", err)
 	}
-	resp, err := http.Get(base + "_app/version.json")
+	resp, err := client.Get(base + "_app/version.json")
 	if err != nil {
 		t.Fatalf("the server does not answer: %v", err)
 	}
@@ -989,18 +994,19 @@ type renderedRun struct {
 }
 
 // startRenderedRun stands up the fixture server for the run that selector,
-// a DUBPLATE_RENDERED_PART or DUBPLATE_RENDERED_ONLY entry, names.
-func startRenderedRun(t *testing.T, selector string) *renderedRun {
+// a DUBPLATE_RENDERED_PART or DUBPLATE_RENDERED_ONLY entry, names, served
+// over scheme.
+func startRenderedRun(t *testing.T, scheme, selector string) *renderedRun {
 	t.Helper()
 	webDir, err := filepath.Abs(filepath.Join("..", "..", "web"))
 	if err != nil {
 		t.Fatalf("resolve web/: %v", err)
 	}
-	srv, log, environ := startRenderedServer(t)
+	srv, log, environ := startRenderedServer(t, scheme)
 	logSrv := httptest.NewServer(log)
 	t.Cleanup(logSrv.Close)
 	base := srv.URL + renderedPrefix + "/"
-	checkServedVersion(t, base, webDir)
+	checkServedVersion(t, srv.Client(), base, webDir)
 
 	mintSrv := httptest.NewServer(&mintServer{environ: environ})
 	t.Cleanup(mintSrv.Close)
@@ -1053,7 +1059,7 @@ func checkCaptureContexts(t *testing.T, stderr []byte, states []renderedCaptureS
 // failed row.
 func runRenderedAlone(t *testing.T, only string, rows []renderedRow, captures ...renderedCaptureState) {
 	t.Helper()
-	run := startRenderedRun(t, "DUBPLATE_RENDERED_ONLY="+only)
+	run := startRenderedRun(t, "http", "DUBPLATE_RENDERED_ONLY="+only)
 	stdout, stderr := run.script(t)
 	checkCaptureContexts(t, stderr, captures)
 	judgeRows(t, stdout, slices.Concat(rows, captureRowsFor(captures)))
@@ -1067,7 +1073,7 @@ func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *rende
 	if renderedScriptTimeout >= renderedMagicLinkExpiry {
 		t.Fatalf("renderedScriptTimeout %v is not below renderedMagicLinkExpiry %v; a late row would meet an expired link", renderedScriptTimeout, renderedMagicLinkExpiry)
 	}
-	half := startRenderedRun(t, "DUBPLATE_RENDERED_PART="+part)
+	half := startRenderedRun(t, "http", "DUBPLATE_RENDERED_PART="+part)
 	checkRateBudget(t, half.environ, manifest)
 	return half
 }
@@ -1136,19 +1142,25 @@ func TestRendered(t *testing.T) {
 		}
 	})
 
-	// A browser missing from Playwright's cache must fail the leg with
-	// the install hint, never skip it: an empty browsers path takes the
-	// same registry lookup a cleared cache or a Playwright bump takes.
 	t.Run("refusal/missing-browser", func(t *testing.T) {
-		missing := slices.Concat(half.env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
-		_, stderr, err := runRenderedScript(t.Context(), half.webDir, missing)
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
-			t.Fatalf("with no browser installed the script exited %v, want a nonzero exit", err)
-		}
-		if !strings.Contains(string(stderr), renderedInstallHint) {
-			t.Fatalf("with no browser installed the script's stderr does not name %q:\n%s", renderedInstallHint, stderr)
-		}
+		checkMissingBrowserRefused(t, half.webDir, half.env, renderedInstallHint)
 	})
+}
+
+// checkMissingBrowserRefused fails unless the script, run with env and no
+// browser in Playwright's cache, exits nonzero and names hint. A missing
+// browser must fail the leg, never skip it. An empty browsers path takes
+// the same registry lookup a cleared cache or a Playwright bump takes.
+func checkMissingBrowserRefused(t *testing.T, webDir string, env []string, hint string) {
+	t.Helper()
+	missing := slices.Concat(env, []string{"PLAYWRIGHT_BROWSERS_PATH=" + t.TempDir()})
+	_, stderr, err := runRenderedScript(t.Context(), webDir, missing)
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() == 0 {
+		t.Fatalf("with no browser installed the script exited %v, want a nonzero exit", err)
+	}
+	if !strings.Contains(string(stderr), hint) {
+		t.Fatalf("with no browser installed the script's stderr does not name %q:\n%s", hint, stderr)
+	}
 }
 
 // TestRenderedCaptures is the rendered leg's other half: the capture

@@ -140,6 +140,11 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 		return nil
 	}
 
+	// Dropping the artist's only other album removes the artist's directory
+	// (see takeBack), and both ways to settle r open it.
+	if err := lib.MkdirAll(path.Join(r.Root, path.Dir(r.Dir)), 0o750); err != nil {
+		return fmt.Errorf("make the album's parent: %w", err)
+	}
 	staged, err := present(in.root, repairBuildDir(r.ID))
 	if err != nil {
 		return err

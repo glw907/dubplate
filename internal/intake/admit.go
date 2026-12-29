@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
@@ -196,7 +197,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 		// The submission left accepted, as a restore's reconcile can
 		// move it, so the entry can admit nothing.
 		in.cfg.Log.Warn("intake: an open admission's submission is no longer accepted", "submission", m.Submission.String())
-		return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
+		return in.discard(ctx, m)
 	}
 	if err != nil {
 		return err
@@ -216,7 +217,7 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 			// moved: the next pass builds again from the checked originals.
 			in.cfg.Log.Warn("intake: an open admission's build differs from its record; building again",
 				"submission", m.Submission.String(), "cause", err.Error())
-			return errors.Join(in.closeRefused(ctx, m.ID), in.root.RemoveAll(m.BuildDir))
+			return in.discard(ctx, m)
 		}
 		if err := makeParent(lib, p.built); err != nil {
 			return err
@@ -239,10 +240,11 @@ func (in *Intake) finish(ctx context.Context, lib *os.Root, m catalog.Move) erro
 	return in.admitPlanned(ctx, lib, p)
 }
 
-// present reports whether name exists under root.
+// present reports whether name exists under root. A file where name has a
+// directory leaves no room for it, so name doesn't exist.
 func present(root *os.Root, name string) (bool, error) {
 	_, err := root.Stat(name)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return false, nil
 	}
 	if err != nil {
@@ -322,11 +324,31 @@ func checkFiles(root *os.Root, dir string, files []*builtFile) (cover *builtFile
 	return cover, nil
 }
 
+// settleEntry runs fn, a write that can end an open journal entry, and
+// starts no other until fn has returned. The store's write lock can't
+// promise that: when ctx ends, the write rolls back and frees the lock
+// while fn may still be about to rename the album.
+func (in *Intake) settleEntry(ctx context.Context, fn func(ctx context.Context, tx *store.Tx, at int64) error) error {
+	in.settling.Lock()
+	defer in.settling.Unlock()
+	return in.subs.update(ctx, fn)
+}
+
 // closeRefused closes open entry move as refused, in its own write.
 func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
-	return in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
+	return in.settleEntry(ctx, func(ctx context.Context, tx *store.Tx, _ int64) error {
 		return catalog.CloseMove(ctx, tx, move, false)
 	})
+}
+
+// discard closes open entry m as refused, then removes its build. An
+// entry that did not close keeps its build, because an open entry with no
+// build reads as an album already in the library.
+func (in *Intake) discard(ctx context.Context, m catalog.Move) error {
+	if err := in.closeRefused(ctx, m.ID); err != nil {
+		return err
+	}
+	return in.root.RemoveAll(m.BuildDir)
 }
 
 // admitOne runs admission's three steps over accepted submission sub:
@@ -335,7 +357,7 @@ func (in *Intake) closeRefused(ctx context.Context, move id.ID) error {
 // directory into the library last. A staged file that changed since the
 // gate read it ends the submission rejected. Any other failure before
 // the rename leaves the submission accepted and removes the build
-// directory.
+// directory, unless its journal entry is still open.
 func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	b, err := in.build(ctx, sub)
 	if errors.Is(err, errSourceChanged) {
@@ -346,7 +368,8 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 	}
 	p, err := in.plan(ctx, lib, b)
 	if err != nil {
-		return errors.Join(err, in.root.RemoveAll(buildDir(sub)))
+		_, cleanErr := in.cleanBuilds(ctx)
+		return errors.Join(err, cleanErr)
 	}
 	if p.refused {
 		return in.settle(ctx, p)
@@ -357,7 +380,7 @@ func (in *Intake) admitOne(ctx context.Context, lib *os.Root, sub id.ID) error {
 // admitPlanned runs the admit step over p in its own Update, then settles
 // what admission leaves in staging.
 func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) error {
-	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+	err := in.settleEntry(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
 		return in.admit(ctx, tx, at, lib, p)
 	})
 	if err != nil {
@@ -399,14 +422,23 @@ func (in *Intake) refuseChanged(ctx context.Context, sub id.ID, cause error) err
 	return in.cleanSubmission(ctx, sub)
 }
 
-// recordFailure appends one admission_failed event to accepted
-// submission sub, with cause's text as its reason, unless the latest
-// failure recorded since sub reached accepted already says the same. The
+// recordFailure appends one admission_failed event to submission sub,
+// with cause's text as its reason, unless sub is no longer accepted or
+// the latest failure recorded since it was already says the same. The
 // reason is no reject code, so a member's view of the journey shows the
 // event with no reason.
 func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) error {
 	reason := validUTF8(cause.Error())
 	err := in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {
+		var current state
+		if err := tx.QueryRow(ctx, `SELECT state FROM submissions WHERE id = ?`, sub).Scan(&current); err != nil {
+			return fmt.Errorf("read the failed submission's state: %w", err)
+		}
+		// An admin's drop can end the submission while the pass admits it,
+		// which fails the pass and is no failure of the album's.
+		if current != stateAccepted {
+			return nil
+		}
 		var kind, last string
 		err := tx.QueryRow(ctx, `SELECT kind, coalesce(reason, '') FROM submission_events
 			WHERE submission_id = ? AND kind IN (?, ?) ORDER BY seq DESC LIMIT 1`,
@@ -417,18 +449,24 @@ func (in *Intake) recordFailure(ctx context.Context, sub id.ID, cause error) err
 		if kind == eventAdmissionFailed && last == reason {
 			return nil
 		}
-		// appendEvent's vocabulary holds the states and stalled alone, so
-		// the failure is written here, at the next seq as it writes.
-		_, err = tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind, reason)
-			SELECT ?, ?, coalesce(max(seq), 0) + 1, ?, ?, ? FROM submission_events WHERE submission_id = ?`,
-			id.New(), sub, at, eventAdmissionFailed, reason, sub)
-		if err != nil {
-			return fmt.Errorf("append the admission failure: %w", err)
-		}
-		return nil
+		return appendAdmission(ctx, tx, sub, at, eventAdmissionFailed, reason)
 	})
 	if err != nil {
 		return fmt.Errorf("record the admission failure of %s: %w", sub, err)
+	}
+	return nil
+}
+
+// appendAdmission appends an event of kind to submission sub at its next
+// seq, with reason stored when it is not empty. appendEvent's vocabulary
+// holds the states and stalled alone, and an admission's events are
+// neither.
+func appendAdmission(ctx context.Context, tx *store.Tx, sub id.ID, at int64, kind, reason string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO submission_events (id, submission_id, seq, at, kind, reason)
+		SELECT ?, ?, coalesce(max(seq), 0) + 1, ?, ?, nullif(?, '') FROM submission_events WHERE submission_id = ?`,
+		id.New(), sub, at, kind, reason, sub)
+	if err != nil {
+		return fmt.Errorf("append %s: %w", kind, err)
 	}
 	return nil
 }
@@ -442,7 +480,7 @@ func (in *Intake) abandon(ctx context.Context, p *planned) error {
 	if ok, err := present(in.root, buildDir(p.sub)); err != nil || !ok {
 		return err
 	}
-	return errors.Join(in.closeRefused(ctx, p.move.ID), in.root.RemoveAll(buildDir(p.sub)))
+	return in.discard(ctx, p.move)
 }
 
 // built is an album's build: the facts its rows will carry, and each
@@ -1024,13 +1062,22 @@ func dropHeld(ctx context.Context, tx *store.Tx, at int64, p *planned) ([]string
 	return nil, move(ctx, tx, p.sub, at, stateRejected, string(reject.AlreadyInLibrary), stateAccepted)
 }
 
+// checkEntry refuses a journal entry whose directories are no paths
+// admission writes, before anything is renamed or removed by them.
+func checkEntry(m catalog.Move) error {
+	if m.BuildDir != buildDir(m.Submission) || !fsys.ValidPath(m.FinalDir) {
+		return fmt.Errorf("journal entry %s names build %q and final %q, no paths admission writes", m.ID, m.BuildDir, m.FinalDir)
+	}
+	return nil
+}
+
 // replan reads back the plan of open entry m from the store: the build's
 // facts as readBuild works them out, and each file's name, hash, and size
 // as plan recorded them. The album takes a new id, since no row holds
 // the one the interrupted plan chose.
 func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) {
-	if m.BuildDir != buildDir(m.Submission) || !fsys.ValidPath(m.FinalDir) {
-		return nil, fmt.Errorf("journal entry %s names build %q and final %q, no paths admission writes", m.ID, m.BuildDir, m.FinalDir)
+	if err := checkEntry(m); err != nil {
+		return nil, err
 	}
 	b, err := in.readBuild(ctx, m.Submission)
 	if err != nil {
@@ -1189,10 +1236,19 @@ func (in *Intake) closeAdmitted(ctx context.Context, tx *store.Tx, at int64, lib
 	if err := catalog.CloseMove(ctx, tx, p.move.ID, true); err != nil {
 		return err
 	}
-	if p.moved {
-		return nil
+	if !p.moved {
+		return in.renameIn(lib, p)
 	}
-	return in.renameIn(lib, p)
+	// A drop whose commit was lost puts the files back in staging, which
+	// can happen after recovery checked them here.
+	there, err := present(lib, p.home())
+	if err != nil {
+		return err
+	}
+	if !there {
+		return fmt.Errorf("the album left %s since recovery checked it", p.home())
+	}
+	return nil
 }
 
 // renameIn moves p's build directory to its final directory under lib,

@@ -18,8 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  # The gate and the race detector run as two jobs, so that neither
-  # nears the timeout. Both take the same setup.
+  # The gate, the race detector, and the Firefox and WebKit rows run as
+  # three jobs, so that none nears the timeout. The engines leg skips the
+  # tools that only the other two use.
   suite:
     name: suite-${{ matrix.leg }}
     runs-on: ubuntu-latest
@@ -27,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [gate, race]
+        leg: [gate, race, engines]
     env:
       # The gate's tool pins. Each matches the version the local gate runs;
       # a bump edits the version and its SHA-256 together.
@@ -61,6 +62,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Install the pinned tools
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/tools/bin"
@@ -103,12 +105,14 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Install ffmpeg
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Build libxml2
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/libxml2-src"
@@ -126,6 +130,7 @@ jobs:
           echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
 
       - name: Confirm the pinned tools
+        if: matrix.leg != 'engines'
         run: |
           set -euo pipefail
           xmllint --version 2>&1 | grep -x '.*21504.*'
@@ -140,13 +145,21 @@ jobs:
         run: npm ci --prefix web
 
       - name: Install Chromium
+        if: matrix.leg != 'engines'
         timeout-minutes: 10
         run: npx --prefix web playwright install --with-deps chromium
 
+      - name: Install Firefox and WebKit
+        if: matrix.leg == 'engines'
+        timeout-minutes: 15
+        run: npx --prefix web playwright install --with-deps firefox webkit
+
       - name: Fetch the unidecode wheel
+        if: matrix.leg != 'engines'
         run: make unidecode-wheel
 
       - name: Fetch the Subsonic XSD
+        if: matrix.leg != 'engines'
         run: make subsonic-xsd
 
       - name: Run the gate
@@ -155,11 +168,16 @@ jobs:
 
       # The race detector sits outside the gate: the whole module takes
       # over ten minutes under -race. Some tests read the embedded bundle,
-      # which the gate builds for itself and this leg builds here.
+      # which the gate builds for itself and the other two legs build here.
       - name: Build the web bundle
-        if: matrix.leg == 'race'
+        if: matrix.leg != 'gate'
         run: make web-build
 
       - name: Run the race detector
         if: matrix.leg == 'race'
         run: make test-race
+
+      # The gate drives Chromium alone, so these rows run nowhere else.
+      - name: Run the Firefox and WebKit rows
+        if: matrix.leg == 'engines'
+        run: make test-engines
