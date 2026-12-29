@@ -551,3 +551,50 @@ func TestFillWalksPhotos(t *testing.T) {
 		t.Errorf("sources called = %q, want Commons once, for the linked artist", calls)
 	}
 }
+
+// TestFillListsAReleaseRepair: an album an admin gave another release has
+// that release's cover row filled from its files in the library, while
+// the repair waits and once it is done, and not once it was refused.
+// Fixture state: three admitted albums whose old release has a row, each
+// with one repair, and no cover at the first source.
+func TestFillListsAReleaseRepair(t *testing.T) {
+	const old = "b1a9c0e9-d987-4042-ae91-78d6a3267d69"
+	for _, tc := range []struct {
+		state, next string
+		listed      bool
+	}{
+		{"waiting", "aaaaaaaa-0000-4000-8000-000000000001", true},
+		{"done", "aaaaaaaa-0000-4000-8000-000000000002", true},
+		{"refused", "aaaaaaaa-0000-4000-8000-000000000003", false},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			f := newFillFixture(t)
+			sub := id.New()
+			f.album(t, sub, f.a, "admitted", old, 10,
+				file{rel: "cover.jpg", role: "extra", data: solid(t, 800, 800, red)})
+			if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+				t.Fatalf("fillOnce() before the change: %v", err)
+			}
+			kept := filepath.Join(t.TempDir(), "cover.jpg")
+			if err := os.WriteFile(kept, solid(t, 800, 800, blue), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			exec(t, f.h, `UPDATE submission_files SET built_path = ? WHERE submission_id = ?`, []byte(kept), sub)
+			album := f.albumRow(t, f.collection, sub, f.a, 1, nil)
+			exec(t, f.h, `INSERT INTO album_repairs (id, album_id, kind, release_candidate, state, requested_at, at)
+				VALUES (?, ?, 'release', json_object('release_id', ?), ?, 1, 1)`, id.New(), album, tc.next, tc.state)
+
+			if err := f.s.fillOnce(t.Context(), f.staging, slog.New(slog.DiscardHandler)); err != nil {
+				t.Fatalf("fillOnce(): %v", err)
+			}
+			rows := f.covers(t)
+			i := slices.IndexFunc(rows, func(r coverRow) bool { return r.release == tc.next })
+			if (i >= 0) != tc.listed {
+				t.Fatalf("a row for the new release: %v, want %v", i >= 0, tc.listed)
+			}
+			if tc.listed && rows[i].state != "found" {
+				t.Errorf("the new release's row is %s, want the library's cover.jpg found", rows[i].state)
+			}
+		})
+	}
+}

@@ -122,9 +122,13 @@ func sha(data []byte) []byte {
 
 // assertCover checks admitted submission sub's album against want, the
 // SHA-256 of its kept picture: the row's cover_hash, cover.jpg, and the
-// one front cover of each of its two tracks.
-func (f *admitFixture) assertCover(t *testing.T, sub id.ID, want []byte) {
+// one front cover of each of its tracks, which are the fixture upload's
+// own two unless names gives others.
+func (f *admitFixture) assertCover(t *testing.T, sub id.ID, want []byte, names ...string) {
 	t.Helper()
+	if len(names) == 0 {
+		names = []string{"01 Mysterons.flac", "02 Sour Times.flac"}
+	}
 	if got := coverHash(t, f.h, sub); !bytes.Equal(got, want) {
 		t.Errorf("albums.cover_hash = %x, want the kept picture's %x", got, want)
 	}
@@ -135,7 +139,7 @@ func (f *admitFixture) assertCover(t *testing.T, sub id.ID, want []byte) {
 	} else if !bytes.Equal(sha(jpg), want) {
 		t.Errorf("cover.jpg hashes to %x, want %x", sha(jpg), want)
 	}
-	for _, name := range []string{"01 Mysterons.flac", "02 Sour Times.flac"} {
+	for _, name := range names {
 		pics := filePictures(t, filepath.Join(dir, name))
 		if len(pics) != 1 {
 			t.Errorf("%s carries %d pictures, want the one front cover", name, len(pics))

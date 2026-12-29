@@ -92,16 +92,18 @@ func TrackName(disc, track, discTotal int, title string) string {
 	return prefix + component(title, maxComponent-len(prefix)-len(ext)) + ext
 }
 
-// PlaceAlbum returns dir, or, when an album of collection coll already
-// lies there, dir with a suffix from album's id, as in "Album [1a2b3c4d]".
+// PlaceAlbum returns dir, or, when another album of collection coll
+// already lies there, dir with a suffix from album's id, as in
+// "Album [1a2b3c4d]". An album already in coll doesn't stand in its own
+// way, so one that keeps its name keeps its directory.
 // It reads in tx, and the unique index on (collection_id, rel_dir)
 // refuses a directory another admission took since.
 func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
 	var taken int
 	// Any unit counts: a separate-tracks directory is taken as surely as
 	// an album's, though only an album's has a unique index.
-	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? LIMIT 1`,
-		coll, []byte(dir)).Scan(&taken)
+	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND id != ? LIMIT 1`,
+		coll, []byte(dir), album).Scan(&taken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return dir, nil
 	}

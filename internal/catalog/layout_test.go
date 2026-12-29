@@ -76,6 +76,9 @@ func TestLayout(t *testing.T) {
 		if got := placed(second); got != "Artist/Album [1a2b3c4d]" {
 			t.Errorf("second album at %q, want Artist/Album [1a2b3c4d]", got)
 		}
+		if got := placed(first); got != "Artist/Album" {
+			t.Errorf("first album placed again at %q, want its own Artist/Album", got)
+		}
 	})
 }
 

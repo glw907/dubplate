@@ -59,8 +59,20 @@ func QueueCoverRepair(ctx context.Context, tx *store.Tx, album id.ID, cover []by
 // A Repair is one repair's journal entry (record 0097) with the album it
 // rebuilds, as the library holds it.
 type Repair struct {
-	ID, Album, Submission  id.ID
-	Artist, Title, Release string
+	ID, Album, Submission id.ID
+	Artist, Title         string
+	// Release is the MusicBrainz release the album has once the repair is
+	// done, empty for none.
+	Release string
+	// Candidate is the release a release repair applies, as the JSON the
+	// repair was queued with, and empty for any other repair.
+	Candidate string
+	// RequestedAt is when the repair was queued, in Unix microseconds.
+	RequestedAt int64
+	// DiscTotal and Level are the album's own, which a new release leaves
+	// as they are where it names none.
+	DiscTotal int
+	Level     Level
 	// Root is the directory of the album's collection under the library,
 	// and Dir the album's under Root.
 	Root, Dir string
@@ -82,14 +94,22 @@ type RepairTrack struct {
 	ID   id.ID
 	Name string
 	Hash []byte
+	// Disc, Number, and Level are the row's position and loudness.
+	Disc, Number int
+	Level        Level
 }
 
-// NextRepair returns the oldest waiting repair, a cover's or a move, and
-// false when none waits or while another repair is open, since the
+// NextRepair returns the oldest waiting repair that is none of except,
+// and false when none waits or while another repair is open, since the
 // journal holds one open entry.
-func NextRepair(ctx context.Context, h *store.Handle) (Repair, bool, error) {
-	r, ok, err := findRepair(ctx, h, `r.state = 'waiting' AND r.kind IN ('cover', 'move')
-		AND NOT EXISTS (SELECT 1 FROM album_repairs WHERE state = 'open')`)
+func NextRepair(ctx context.Context, h *store.Handle, except ...id.ID) (Repair, bool, error) {
+	args := make([]any, len(except))
+	for i, repair := range except {
+		args[i] = repair
+	}
+	r, ok, err := findRepair(ctx, h, `r.state = 'waiting' AND r.kind IN ('cover', 'move', 'release')
+		AND r.id NOT IN (`+marks(args)+`)
+		AND NOT EXISTS (SELECT 1 FROM album_repairs WHERE state = 'open')`, args...)
 	if err != nil {
 		return Repair{}, false, fmt.Errorf("read the next repair: %w", err)
 	}
@@ -101,10 +121,10 @@ func repairTracks(ctx context.Context, h *store.Handle, album id.ID, dir string)
 	tracks, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (RepairTrack, error) {
 		var t RepairTrack
 		var rel []byte
-		err := rows.Scan(&t.ID, &rel, &t.Hash)
+		err := rows.Scan(&t.ID, &rel, &t.Hash, &t.Disc, &t.Number, &t.Level.Loudness, &t.Level.TruePeak)
 		t.Name = strings.TrimPrefix(string(rel), dir+"/")
 		return t, err
-	}, `SELECT id, rel_path, file_hash FROM tracks WHERE album_id = ? ORDER BY rel_path`, album)
+	}, `SELECT id, rel_path, file_hash, disc, track, loudness, true_peak FROM tracks WHERE album_id = ? ORDER BY rel_path`, album)
 	if err != nil {
 		return nil, fmt.Errorf("list its tracks: %w", err)
 	}
@@ -121,6 +141,9 @@ type UnfinishedRepair struct {
 	Final string
 	// Files is every file the build holds.
 	Files []RepairFile
+	// BuiltCover is the SHA-256 of the cover.jpg the library wrote among
+	// them, nil when it wrote none.
+	BuiltCover []byte
 }
 
 // FindOpenRepair returns the open repair, and false when none is open.
@@ -135,16 +158,19 @@ func FindOpenRepair(ctx context.Context, h *store.Handle) (UnfinishedRepair, boo
 // findRepair returns the oldest repair that where selects, and false for
 // none. Only an open one has a journal, so any other has its album's
 // directory as Dir and neither a Final nor Files.
-func findRepair(ctx context.Context, h *store.Handle, where string) (UnfinishedRepair, bool, error) {
+func findRepair(ctx context.Context, h *store.Handle, where string, args ...any) (UnfinishedRepair, bool, error) {
 	var r UnfinishedRepair
 	var root, dir, finalRoot, final, files []byte
-	err := h.QueryRow(ctx, `SELECT r.id, a.id, a.submission_id, a.artist, a.title, coalesce(a.mb_release_id, ''), c.root_path, a.cover_hash,
-			coalesce(r.from_dir, a.rel_dir), r.kind = 'move', t.id, t.root_path, r.final_dir, r.built
+	err := h.QueryRow(ctx, `SELECT r.id, a.id, a.submission_id, a.artist, a.title,
+			CASE r.kind WHEN 'release' THEN json_extract(r.release_candidate, '$.release_id') ELSE coalesce(a.mb_release_id, '') END,
+			coalesce(r.release_candidate, ''), r.requested_at, a.disc_total, a.loudness, a.true_peak, c.root_path, a.cover_hash,
+			coalesce(r.from_dir, a.rel_dir), r.kind = 'move', t.id, t.root_path, r.final_dir, r.built, r.cover_hash
 		FROM album_repairs r JOIN albums a ON a.id = r.album_id JOIN collections c ON c.id = a.collection_id
 			JOIN collections t ON t.id = coalesce(r.to_collection_id, a.collection_id)
-		WHERE `+where+` ORDER BY r.requested_at, r.rowid LIMIT 1`).
-		Scan(&r.ID, &r.Album, &r.Submission, &r.Artist, &r.Title, &r.Release, &root, &r.CoverHash,
-			&dir, &r.Moves, &r.Collection, &finalRoot, &final, &files)
+		WHERE `+where+` ORDER BY r.requested_at, r.rowid LIMIT 1`, args...).
+		Scan(&r.ID, &r.Album, &r.Submission, &r.Artist, &r.Title, &r.Release,
+			&r.Candidate, &r.RequestedAt, &r.DiscTotal, &r.Level.Loudness, &r.Level.TruePeak, &root, &r.CoverHash,
+			&dir, &r.Moves, &r.Collection, &finalRoot, &final, &files, &r.BuiltCover)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UnfinishedRepair{}, false, nil
 	}

@@ -114,13 +114,19 @@ func (s *Store) fillCovers(ctx context.Context, staging string, w walker) error 
 	if err != nil {
 		return err
 	}
-	albums, err := intake.AcceptedAlbums(ctx, s.h, staging, func(sub id.ID, release string) bool {
+	owed := func(sub id.ID, release string) bool {
 		r, ok := rows.of(release, sub)
 		return !ok || r.again
-	})
+	}
+	albums, err := intake.AcceptedAlbums(ctx, s.h, staging, owed)
 	if err != nil {
 		return err
 	}
+	changed, err := intake.ReleaseRepairAlbums(ctx, s.h, staging, owed)
+	if err != nil {
+		return err
+	}
+	albums = append(albums, changed...)
 	for _, a := range coverQueue(albums, rows) {
 		row, _ := rows.of(a.ReleaseID, a.Submission)
 		steps, err := w.steps(ctx, kindCover)

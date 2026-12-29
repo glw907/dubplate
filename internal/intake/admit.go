@@ -74,7 +74,8 @@ func (in *Intake) admitEvery(ctx context.Context) {
 // short is settled next, and one that can't be stops nothing. An album
 // whose admission fails stays accepted for the next pass, with its cause
 // recorded once, and the failures come back joined. With every album
-// tried, it takes one repair, which taken does not count.
+// tried, it takes one repair, which taken does not count. A repair that
+// waits for its cover's walk is passed over as an album is.
 func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err error) {
 	// A build it can't remove ends the pass too, but only once an open
 	// entry has had its turn, or its stop would reach no admin.
@@ -105,7 +106,7 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 		}
 		i := slices.IndexFunc(queue, func(w waiting) bool { return !tried[w.sub] })
 		if i < 0 {
-			in.repairPass(ctx, fsys.RenameNoReplace)
+			passed = in.repairPass(ctx, fsys.RenameNoReplace) || passed
 			break
 		}
 		w := queue[i]
@@ -513,6 +514,9 @@ type built struct {
 	// cover is the album's cover.jpg, nil when the library kept none. No
 	// submission_files row records it, so a plan never does.
 	cover *builtFile
+	// release is the release the album takes, for a repair that gives it
+	// one, and nil for any other build.
+	release *musicbrainz.AppliedRelease
 }
 
 // builtFile is one file of the build: the submission_files row it came
@@ -534,6 +538,8 @@ type builtTrack struct {
 	// gate's of a staged original, or the row's of a library track.
 	gateHash []byte
 	tags     tagio.TagSet
+	// matched is the track's own in the build's release, when it has one.
+	matched musicbrainz.AppliedTrack
 	// album is the track's own album, for a separate track.
 	album catalog.Album
 }

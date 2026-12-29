@@ -372,6 +372,26 @@ func TestRepairKeepsMemberState(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	before := plantMemberState(t, f, m, album, track)
+	idsBefore := idsOf(t, f)
+
+	shelf.set(sub, second)
+	f.pass(t)
+	assertRepairs(t, f, sub, repairLine("cover", "done", second.Hash))
+	f.assertCover(t, sub, second.Hash)
+	assertMemberState(t, f, before)
+	if got := idsOf(t, f); !slices.Equal(got, idsBefore) {
+		t.Errorf("album and track ids = %q, want %q", got, idsBefore)
+	}
+}
+
+// memberState lists the tables that name a member's albums and tracks.
+var memberState = []string{"stars", "ratings", "plays", "playlists", "playlist_entries", "play_queues", "play_queue_entries", "album_notes"}
+
+// plantMemberState gives m one row in each of the memberState tables, on
+// album or on track, and returns each table's rows.
+func plantMemberState(t *testing.T, f *admitFixture, m identity.UserID, album, track id.ID) map[string][]string {
+	t.Helper()
 	credential, playlist := id.New(), id.New()
 	for _, w := range []struct {
 		sql  string
@@ -397,26 +417,22 @@ func TestRepairKeepsMemberState(t *testing.T) {
 			t.Fatalf("%s: %v", w.sql, err)
 		}
 	}
-	kept := []string{"stars", "ratings", "plays", "playlists", "playlist_entries", "play_queues", "play_queue_entries", "album_notes"}
 	before := map[string][]string{}
-	for _, table := range kept {
+	for _, table := range memberState {
 		if before[table] = rowsOf(t, f.h, table); len(before[table]) != 1 {
 			t.Fatalf("fixture has %d rows in %s, want 1", len(before[table]), table)
 		}
 	}
-	idsBefore := idsOf(t, f)
+	return before
+}
 
-	shelf.set(sub, second)
-	f.pass(t)
-	assertRepairs(t, f, sub, repairLine("cover", "done", second.Hash))
-	f.assertCover(t, sub, second.Hash)
-	for _, table := range kept {
+// assertMemberState asserts each memberState table still holds before.
+func assertMemberState(t *testing.T, f *admitFixture, before map[string][]string) {
+	t.Helper()
+	for _, table := range memberState {
 		if got := rowsOf(t, f.h, table); !slices.Equal(got, before[table]) {
 			t.Errorf("%s holds %q after the repair, want %q", table, got, before[table])
 		}
-	}
-	if got := idsOf(t, f); !slices.Equal(got, idsBefore) {
-		t.Errorf("album and track ids = %q, want %q", got, idsBefore)
 	}
 }
 
