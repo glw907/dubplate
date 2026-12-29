@@ -471,29 +471,42 @@ func TestMoveCutShort(t *testing.T) {
 		cut  func(t *testing.T, m *moving, c cut)
 		// moved is set when the album ends in the Library.
 		moved bool
+		// taken is set when the rival's files lie at the move's place.
+		taken bool
 	}{
-		{"before a rename", func(*testing.T, *moving, cut) {}, true},
+		{"before a rename", func(*testing.T, *moving, cut) {}, true, false},
 		{"between the renames", func(t *testing.T, _ *moving, c cut) {
 			rename(t, c.from, c.old)
-		}, true},
+		}, true, false},
 		{"after both renames", func(t *testing.T, _ *moving, c cut) {
 			rename(t, c.from, c.old)
 			rename(t, c.build, c.final)
-		}, true},
+		}, true, false},
 		{"with its build lost", func(t *testing.T, _ *moving, c cut) {
 			rename(t, c.from, c.old)
 			removeAll(t, c.build)
-		}, false},
+		}, false, false},
 		{"with a track of its build damaged", func(t *testing.T, m *moving, c cut) {
 			rename(t, c.from, c.old)
 			rename(t, c.build, c.final)
 			m.damage(t, c.final)
-		}, false},
+		}, false, false},
 		{"with the release in the Library since", func(t *testing.T, m *moving, c cut) {
 			rename(t, c.from, c.old)
 			rename(t, c.build, c.final)
 			m.gainRelease(t, c.rival)
-		}, false},
+		}, false, false},
+		{"with its build lost and another album in its place", func(t *testing.T, m *moving, c cut) {
+			rename(t, c.from, c.old)
+			removeAll(t, c.build)
+			m.exec(t, `UPDATE albums SET rel_dir = ? WHERE id = ?`, []byte("Portishead/Dummy"), c.rival)
+			if err := os.MkdirAll(c.final, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(c.final, "01 Mysterons.flac"), []byte("the rival's audio"), 0o640); err != nil {
+				t.Fatal(err)
+			}
+		}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newMoving(t)
@@ -519,6 +532,13 @@ func TestMoveCutShort(t *testing.T) {
 			tc.cut(t, m, c)
 
 			m.pass(t)
+			if tc.taken {
+				got, err := os.ReadFile(filepath.Join(c.final, "01 Mysterons.flac"))
+				if err != nil || string(got) != "the rival's audio" {
+					t.Fatalf("the other album's file = %q, %v, want it untouched", got, err)
+				}
+				removeAll(t, filepath.Dir(c.final))
+			}
 			if tc.moved {
 				assertRepairs(t, m.admitFixture, sub, repairLine("move", "done", nil))
 				m.assertAt(t, sub, m.main, sums)
