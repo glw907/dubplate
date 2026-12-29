@@ -17,8 +17,8 @@ stopgap, retires once dubplate launches.
 - The chain of `docs/specs/2026-12-21-decision-queue.md` is done: all 15 tasks merged by 2026-12-29.
 
 ## Next action
-1. The queue pages are next: `docs/specs/2026-12-28-queue-pages.md`, 13 tasks, approved 2026-12-29 and not started. Renew
-   the Claude sign-in first (item 3). Launch prompt, in a fresh session from the main checkout:
+1. The queue pages are next: `docs/specs/2026-12-28-queue-pages.md`, 13 tasks, approved 2026-12-29 and not started.
+   Launch prompt, in a fresh session from the main checkout:
    ``Start the chain for docs/specs/2026-12-28-queue-pages.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-28-queue-pages.md, by building-from-specs "Chains".` ``
    Slice 8 of `queue` (setup and upgrades) and smart playlists have no spec. BACKLOG #479 lands before `launch`.
 2. Milestone `library` follows as three specs: groundwork, library pages, then playlists. The mockup is in
@@ -26,8 +26,8 @@ stopgap, retires once dubplate launches.
    `PAGES.md` lists every page and state, and `SPEC-NOTES.md` holds Geoff's rulings and the specs and record they
    change. The album page lists the artist's website first, then stores by what they pay the artist, with buyers
    beside each. Pickup prompt: `Start the library groundwork brainstorm from docs/research/2026-12-24-library-mockup/README.md.`
-3. The workstation's Claude sign-in ends at 05:41 UTC on 2026-12-31; `claude auth login` renews it, and a chain that
-   runs past it stops.
+3. The workstation's Claude sign-in lasts until 2027-01-25; `claude auth login` renews it, and a chain that runs past it
+   stops.
 4. Launch-hardening's findings are unfiled and its landed items unclosed. BACKLOG #390 lands before `launch`.
 5. Supporters, buy links, the artist's website, and each member's mark belong to `library` (#332). A fuller copy of an
    incomplete album waits for `queue`'s replace decision.
