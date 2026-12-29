@@ -570,7 +570,7 @@ func TestHeldMarkClears(t *testing.T) {
 		f.planned(t, f.waiting.id)
 		end(t, f, f.holder.id, stateExpired)
 		check(t, f, f.waiting.id, held)
-		if _, err := f.in.finishOpen(deadline(t)); err != nil {
+		if _, _, err := f.in.finishOpen(deadline(t)); err != nil {
 			t.Fatalf("finish the open plan: %v", err)
 		}
 		checkOneTrackAlbums(t, f.admitFixture, f.waiting.id, titles[1:], []string{"02.flac"}, []string{"01 Sour Times.flac"})

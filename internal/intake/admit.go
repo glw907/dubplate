@@ -79,7 +79,10 @@ func (in *Intake) admitPass(ctx context.Context) (taken int, passed bool, err er
 	if _, err := in.cleanBuilds(ctx); err != nil {
 		return 0, false, err
 	}
-	taken, err = in.finishOpen(ctx)
+	taken, stuck, err := in.finishOpen(ctx)
+	if stuck != nil {
+		err = errors.Join(err, in.recordStop(ctx, *stuck, err))
+	}
 	if err != nil {
 		return 0, false, err
 	}
@@ -165,18 +168,21 @@ func (in *Intake) admitQueue(ctx context.Context) ([]waiting, error) {
 // finishOpen finishes each open journal entry, of which there is at most
 // one, and returns how many it finished. The startup pass and every
 // admitter pass call it before anything else is admitted. An entry it
-// can't finish stays open, and its stop is recorded for the admins.
-func (in *Intake) finishOpen(ctx context.Context) (int, error) {
+// can't finish stays open and comes back as stuck, beside the cause. The
+// admitter records the stop and mails the admins. The startup pass leaves
+// that to the admitter's first pass, because no listener opens until the
+// startup pass returns and a mail server can take seconds to answer.
+func (in *Intake) finishOpen(ctx context.Context) (finished int, stuck *catalog.Move, err error) {
 	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
 	if err != nil || len(moves) == 0 {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, m := range moves {
 		if err := in.finish(ctx, m); err != nil {
-			return 0, errors.Join(fmt.Errorf("finish the open admission of %s: %w", m.Submission, err), in.recordStop(ctx, m, err))
+			return 0, &m, fmt.Errorf("finish the open admission of %s: %w", m.Submission, err)
 		}
 	}
-	return len(moves), nil
+	return len(moves), nil, nil
 }
 
 // finish completes open entry m by what the directories show. With the

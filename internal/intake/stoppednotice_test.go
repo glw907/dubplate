@@ -219,6 +219,7 @@ func TestStoppedAlbum(t *testing.T) {
 		for _, cause := range []error{
 			fmt.Errorf("finish: %w", context.Canceled),
 			fmt.Errorf("finish: %w", store.ErrWriteBusy),
+			fmt.Errorf("finish: %w", context.DeadlineExceeded),
 		} {
 			if err := d.in.recordStop(deadline(t), m, cause); err != nil {
 				t.Errorf("recordStop(%v) = %v", cause, err)
@@ -237,6 +238,23 @@ func TestStoppedAlbum(t *testing.T) {
 		d.damage(t, home)
 		d.pass(t)
 		d.assertStops(t, sub, "stopped_changed")
+	})
+
+	t.Run("a start", func(t *testing.T) {
+		d := newNoticed(t)
+		sub, home := d.moved(t)
+		d.damage(t, home)
+		if err := d.in.startup(deadline(t)); err != nil {
+			t.Fatal(err)
+		}
+		// The listeners wait on the startup pass, so it mails no one.
+		d.assertStops(t, sub)
+		if got := d.mail.mails(); len(got) != 0 {
+			t.Errorf("mails from the startup pass = %+v, want none", got)
+		}
+		d.pass(t)
+		d.assertStops(t, sub, "stopped_changed")
+		d.assertNotice(t, changedBody)
 	})
 
 	t.Run("a closed entry", func(t *testing.T) {

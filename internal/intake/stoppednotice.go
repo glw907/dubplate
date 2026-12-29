@@ -31,10 +31,12 @@ func stopReason(cause error) string {
 // the live admins, since nothing else is admitted until one of them
 // settles it. The passes that follow meet the same cause and record
 // nothing more. A retry starts the record over, but mails no one, because
-// the admin who asked for it is at the page. A canceled pass and a busy
-// store say nothing about the album, and the next pass tries again.
+// the admin who asked for it is at the page. A canceled pass, a busy
+// store, and a write that outlasted its deadline say nothing about the
+// album, and the next pass tries again.
 func (in *Intake) recordStop(ctx context.Context, m catalog.Move, cause error) error {
-	if ctx.Err() != nil || errors.Is(cause, context.Canceled) || errors.Is(cause, store.ErrWriteBusy) {
+	if ctx.Err() != nil || errors.Is(cause, context.Canceled) ||
+		errors.Is(cause, store.ErrWriteBusy) || errors.Is(cause, context.DeadlineExceeded) {
 		return nil
 	}
 	reason := stopReason(cause)
