@@ -1,5 +1,5 @@
 /*
- * Where things live: menus, the signed-in header, its row of places, the
+ * Where things live: menus, the signed-in header and its places, the
  * skip link, and page tabs.
  */
 
@@ -49,22 +49,17 @@
   }
 
   /*
-   * The signed-in header's own halo (the visual identity spec,
-   * "Themes"): on `label` the ring measures 2.34:1 against the neutral
-   * bar, the same low-contrast-ring case an alert fill is, so the
-   * header's focusables take the same page-colored halo. This sits
-   * after every `box-shadow` rule a header focusable carries,
-   * including the flat-button rule in `buttons.css`, which sets
-   * `.btn-ghost`'s `box-shadow: none`. A popover's items stand on its
-   * own page-colored panel and need none.
+   * The focus ring on the bar is the bar's own ink, where the page's red
+   * one measures 2.34:1 on `label`. A menu's items stand on its
+   * page-colored panel and keep the page's ring.
    */
   :where(.site-header :is(a, button):focus-visible:not([popover] *)) {
-    box-shadow: 0 0 0 6px var(--color-base-100);
+    outline-color: var(--color-neutral-content);
   }
 
   /*
    * The layout's skip link shows at the top of the viewport, over a
-   * page's header bar where one renders, so it carries the same
+   * page's header bar where one renders, so it carries a
    * page-colored halo: its ring reads against base-100 whatever sits
    * under it.
    */
@@ -94,25 +89,29 @@
   }
 
   /*
-   * The header's second row. Its places are set out by a place's padding,
-   * so the first label stands on the content's edge.
+   * The header's places. A place's padding sets them apart, and on a row
+   * of their own the first label stands on the content's edge.
    */
   :where(.place-bar) {
     display: flex;
     flex-wrap: wrap;
     column-gap: 0.25rem;
     margin-inline: -0.75rem;
+
+    @variant bar {
+      margin-inline: 0;
+    }
   }
 
   /*
-   * A place in the header, the member's name included: a 44px target on
-   * the bar, muted until it is open or the current one. The current place
-   * stands on the 4px primary bar VI gives an active tab, set in to its
-   * label's width. `aria-current` marks it, on a link as the page and on
-   * the name as the menu that holds the page.
+   * A place in the header, the member's name included: at least a 44px
+   * target, and the whole height of the bar's first row when it stands
+   * there. It is muted until it is open or the current one. Its box
+   * touches the bar's edge, so its focus ring sits inside it.
    */
   :where(.nav-place) {
     position: relative;
+    isolation: isolate;
     display: inline-flex;
     min-height: 2.75rem;
     align-items: center;
@@ -122,18 +121,52 @@
     white-space: nowrap;
     cursor: pointer;
     color: color-mix(in oklab, var(--color-neutral-content) 78%, transparent);
+    transition-property: color, background-color;
+    transition-duration: var(--transition-duration-state);
+    transition-timing-function: var(--ease-out);
+
+    &:where(.navbar-end *) {
+      min-height: 4rem;
+    }
+
+    @variant bar {
+      min-height: 4rem;
+    }
+
+    &:where(:focus-visible) {
+      outline-offset: -4px;
+    }
   }
 
   :where(.nav-place:is([aria-current], :has(+ :popover-open))) {
     color: var(--color-neutral-content);
   }
 
-  :where(.nav-place[aria-current])::after {
-    content: '';
-    position: absolute;
-    inset: auto 0.75rem 0;
-    /* A border, since forced colors would paint a background away. */
-    border-block-end: 4px solid var(--color-primary);
+  /*
+   * The current place, which `aria-current` names: on a link the page,
+   * and on the name the menu that holds the page. The black ground is
+   * 1.23:1 on `label`'s bar, too faint to mark it alone, so the red line
+   * and the weight say it too.
+   */
+  :where(.nav-place[aria-current]) {
+    font-weight: 700;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background-color: var(--color-bar-current);
+      border-block-end: 5px solid var(--color-primary);
+    }
+
+    /* Forced colors paint the black away and the red in the text's color. */
+    @media (forced-colors: active) {
+      &::after {
+        outline: 2px solid;
+        outline-offset: -2px;
+      }
+    }
   }
 
   /*

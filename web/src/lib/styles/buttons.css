@@ -149,16 +149,17 @@
   }
 
   /*
-   * A flat button, a page's tab, and a popover menu's item tint with
-   * their own ink, where daisyUI would fill the button as if it were
-   * raised. An `aria-disabled` button still takes the keyboard's focus,
-   * and it shows the ring alone. The menu's `aria-current` item keeps
-   * daisyUI's fill.
+   * A flat button, a page's tab, a popover menu's item, and a place in
+   * the header tint with their own ink, where daisyUI would fill the
+   * button as if it were raised. An `aria-disabled` button still takes
+   * the keyboard's focus, and it shows the ring alone. The menu's
+   * `aria-current` item keeps daisyUI's fill.
    */
   :where(
       :is(.btn-ghost, .btn-link):not(.btn-disabled, :disabled, [aria-disabled='true']),
       .tabs-border > .tab,
-      .menu[popover] li > :is(a, button):not([aria-current])
+      .menu[popover] li > :is(a, button):not([aria-current]),
+      .nav-place:not([aria-current])
     ) {
     &:where(:focus-visible) {
       background-color: var(--color-tint);

@@ -33,6 +33,7 @@ import {
 const SCENE_DIR = 'rendered-captures/site-header';
 
 const DESKTOP = { width: 1280, height: 900 };
+const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 900 };
 
 /** Each header label whose words a page or a control holds elsewhere, with that string. */
@@ -42,7 +43,7 @@ const REPEATED = [
   [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL]
 ];
 
-/** The second row's three places in order: label, and path under the base. */
+/** The header's three places in order: label, and path under the base. */
 const PLACES = [
   ['Add music', 'upload'],
   ['Your albums', 'albums'],
@@ -102,7 +103,7 @@ function links(scope: Locator, base: string): Promise<string[][]> {
 /** The labels `scope` marks as the current page, in order. */
 const currentIn = (scope: Locator) => scope.locator('[aria-current="page"]:visible').allTextContents();
 
-/** The current mark painted under a place in the header's second row: its height and color, and the primary it must be. */
+/** The red line painted along the foot of a place in the header: its height and color, and the primary it must be. */
 async function placeBar(place: Locator): Promise<{ height: string; color: string; primary: string }> {
   const primary = await resolvedColor(place, 'var(--color-primary)');
   const bar = await place.evaluate((el) => {
@@ -121,7 +122,7 @@ async function itemMark(item: Locator): Promise<{ fill: string; ink: string; wan
 }
 
 const markOK = (m: Awaited<ReturnType<typeof itemMark>>) => m.fill === m.wantFill && m.ink === m.wantInk;
-const barOK = (b: Awaited<ReturnType<typeof placeBar>>) => b.height === '4px' && b.color === b.primary;
+const barOK = (b: Awaited<ReturnType<typeof placeBar>>) => b.height === '5px' && b.color === b.primary;
 
 /** Each control `scope` matches: its height, and its text's line count and distance from the box's top and bottom. */
 function lineBoxes(scope: Locator): Promise<{ name: string; height: number; lines: number; above: number; below: number }[]> {
@@ -170,14 +171,15 @@ async function capture(page: Page, name: string): Promise<void> {
  * - `site-header/name-menu`: the name opens a list of links, an admin's
  *   and a member's each in order. It says so with no `role="menu"`, marks
  *   the page it is on, leads to every admin page, and takes the theme
- *   menu's keys. The second row lists the three places at both widths.
+ *   menu's keys. The three places stand beside it, between the mark and
+ *   the theme menu in the Tab order, at both widths.
  * - `site-header/name-width`: a 200-byte name is cut on screen at 320px
  *   and 390px, with every header target 44px and no sideways scroll, and
  *   the button's accessible name keeps all of it.
  * - `site-header/admin-page-1280`: on an admin page, a setup page
  *   included, the name carries the bar, and the menu marks the page.
  * - `site-header/item-geometry`: every menu item and every place in the
- *   second row is 44px and one line at 320px, and a menu taller than its
+ *   header is 44px and one line at 320px, and a menu taller than its
  *   window scrolls to its last item.
  * - `site-header/failed-read`: with `get_me` failing the button says
  *   Account and the menu holds App passwords and Sign out, which still
@@ -255,7 +257,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     const setup = await kit.visit(context, 'set-up?service=discogs');
     const setupRead = await attached(adminLinks(setup.page));
     const setupMark = setupRead ? await nameButton(setup.page).getAttribute('aria-current') : null;
-    // A page in the second row is none of the menu's.
+    // A page in the places is none of the menu's.
     const albums = await kit.visit(context, 'albums');
     const albumsRead = await attached(adminLinks(albums.page));
     const albumsMark = await nameButton(albums.page).getAttribute('aria-current');
@@ -518,7 +520,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
 
     want('labels a page or control repeats', REPEATED.filter(([label, shown]) => label !== shown), []);
     want('places', await links(page.getByRole('navigation', { name: MEMBER_STATE.nav_label, exact: true }), kit.base), PLACES);
-    want('bar order', await page.locator('.site-header .navbar :is(a, button):visible').evaluateAll((all) => all.map((el) => el.id || 'mark')), ['mark', 'theme-menu', 'name-menu']);
+    want('bar order', await page.locator('.site-header .navbar :is(a, button):visible').evaluateAll((all) => all.map((el) => el.id || (el.textContent ?? '').trim())), ['dubplate', ...PLACES.map(([label]) => label), 'theme-menu', 'name-menu']);
     want('the button', await reader(page), { name: kit.adminName, items: ADMIN_ITEMS });
     want('the button aria-current', await button.getAttribute('aria-current'), 'true');
     want('a menu role', await page.locator('.site-header nav [role^="menu"], #name-menu[aria-haspopup]').count(), 0);
@@ -598,7 +600,9 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
 
     await button.click();
     await settles(true);
-    await capture(page, 'header-name-menu-1280');
+    await page.setViewportSize(WIDE);
+    await afterFrames(page);
+    await capture(page, 'header-name-menu-1440');
     await page.setViewportSize(PHONE);
     await afterFrames(page);
     want('fits 390px', await fits(page, panel), true);
@@ -606,7 +610,19 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     await capture(page, 'header-name-menu-390');
     await page.keyboard.press('Escape');
     await settles(false);
-    await capture(page, 'header-390');
+
+    // A place the bar marks, with the name menu closed and then open.
+    const { page: albums } = await kit.visit(context, 'albums');
+    await attached(adminLinks(albums));
+    for (const size of [PHONE, WIDE]) {
+      await albums.setViewportSize(size);
+      await afterFrames(albums);
+      await capture(albums, `header-albums-${size.width}`);
+      await openNameMenu(albums);
+      await capture(albums, `header-albums-name-menu-${size.width}`);
+      await albums.keyboard.press('Escape');
+    }
+    await albums.close();
 
     const reached: string[] = [];
     for (const [label, path, title] of ADMIN_PLACES) {
@@ -733,7 +749,9 @@ export async function themeMenuRow(kit: Kit): Promise<void> {
 
     await button.click();
     await settles(true);
-    await capture(page, 'header-theme-menu-1280');
+    await page.setViewportSize(WIDE);
+    await afterFrames(page);
+    await capture(page, 'header-theme-menu-1440');
     await page.setViewportSize({ width: 320, height: 900 });
     const heights = await panel.locator('li > button').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height >= 44));
     want('items 44px', heights, [true, true, true]);

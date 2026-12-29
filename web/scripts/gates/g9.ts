@@ -30,6 +30,11 @@
  * - `--color-base-content` against `interaction.css`'s
  *   `--color-tile-hover`, the fill a hovered or focused tile takes, at
  *   4.5:1.
+ * - The header bar's pairs, on `--color-neutral`: the focus ring at 3:1,
+ *   and a muted place at 4.5:1 at rest and on its hover tint. On
+ *   `interaction.css`'s `--color-bar-current`, the current place's text
+ *   at 4.5:1. The red line under it, at 3:1 against that black and
+ *   against the bar.
  *
  * `label`'s `--color-secondary` and `label-night`'s `--color-neutral`
  * are fill-only (`FILL_ONLY_EXCLUSIONS` below, VI "Themes"): excluded from
@@ -498,15 +503,75 @@ function readLabelColor(violations: string[]): string | null {
 }
 
 const INTERACTION_FILE = `${THEMES_DIR}/interaction.css`;
-const TILE_HOVER_RE = /--color-tile-hover:\s*([^;]+);/;
 
-function readTileHover(violations: string[]): string | null {
-  const m = TILE_HOVER_RE.exec(readFileSync(INTERACTION_FILE, 'utf8'));
+/** The value of `interaction.css`'s token `name`, or `null` with a violation when it has none. */
+function readInteractionColor(name: string, violations: string[]): string | null {
+  const m = new RegExp(`${name}:\\s*([^;]+);`).exec(readFileSync(INTERACTION_FILE, 'utf8'));
   if (!m) {
-    violations.push(`g9: ${INTERACTION_FILE}: --color-tile-hover is missing, contrast cannot be measured`);
+    violations.push(`g9: ${INTERACTION_FILE}: ${name} is missing, contrast cannot be measured`);
     return null;
   }
   return m[1].trim();
+}
+
+const PLACES_FILE = 'src/lib/styles/places.css';
+const PLACE_INK_RE = /:where\(\.nav-place\)\s*\{[^}]*?\n\s*color:\s*color-mix\(in oklab, var\(--color-neutral-content\) (\d+)%, transparent\);/;
+const BAR_RING_RE = /:where\(\.site-header [^{]*:focus-visible[^{]*\{\s*outline-color:\s*var\(--color-neutral-content\);/;
+const TINT_RE = /^color-mix\(in oklab, currentColor (\d+)%, transparent\)$/i;
+
+/** The alphas the header mixes its own ink at, from 0 to 1. */
+interface BarAlphas {
+  /** A muted place's text. */
+  place: number;
+  /** The hover tint, which takes the text's color at this alpha. */
+  tint: number;
+}
+
+/** Reads the bar's shipped alphas, or `null` with a violation when a rule has another shape. */
+function readBarAlphas(violations: string[]): BarAlphas | null {
+  const places = readFileSync(PLACES_FILE, 'utf8');
+  const place = PLACE_INK_RE.exec(places);
+  const tint = TINT_RE.exec(readInteractionColor('--color-tint', violations) ?? '');
+  if (!place) violations.push(`g9: ${PLACES_FILE}: .nav-place's color is not --color-neutral-content mixed with transparent`);
+  if (!BAR_RING_RE.test(places)) violations.push(`g9: ${PLACES_FILE}: no rule draws the header's focus ring in --color-neutral-content`);
+  if (!tint) violations.push(`g9: ${INTERACTION_FILE}: --color-tint is not currentColor mixed with transparent`);
+  return place && tint ? { place: Number(place[1]) / 100, tint: Number(tint[1]) / 100 } : null;
+}
+
+/** `fg` painted over `bg` at `alpha`, as a browser composites it, or `null` when either is not a hex color. */
+function composite(fg: string, alpha: number, bg: string): string | null {
+  const [f, b] = [parseHex(fg), parseHex(bg)];
+  if (f === null || b === null) return null;
+  return `#${f.map((v, i) => hexByte(v * alpha + b[i] * (1 - alpha))).join('')}`;
+}
+
+/** The header bar's pairs in one composed theme. Returns the pairs measured. */
+function checkBar(
+  composed: string,
+  palette: Map<string, string>,
+  current: string,
+  alphas: BarAlphas,
+  violations: string[],
+  reportLines: string[]
+): number {
+  const [bar, ink, red] = ['--color-neutral', '--color-neutral-content', '--color-primary'].map((name) => palette.get(name) ?? '');
+  // The tint takes the text's color, which is itself muted, so the two alphas multiply.
+  const tinted = composite(ink, alphas.place * alphas.tint, bar) ?? '';
+  const pairs: [string, string, string, number][] = [
+    ['focus ring on the bar', ink, bar, NON_TEXT_FLOOR],
+    ['a place on the bar', composite(ink, alphas.place, bar) ?? '', bar, FLOOR],
+    ['a place on its hover tint', composite(ink, alphas.place, tinted) ?? '', tinted, FLOOR],
+    ['the current place on --color-bar-current', ink, current, FLOOR],
+    ['the red line on --color-bar-current', red, current, NON_TEXT_FLOOR],
+    ['the red line on the bar', red, bar, NON_TEXT_FLOOR]
+  ];
+  for (const [pair, text, base, floor] of pairs) {
+    const ratio = measureRatio(composed, pair, text, base, violations);
+    if (ratio === null) continue;
+    if (ratio < floor) violations.push(`g9: ${composed}: ${pair} measures ${formatRatio(ratio)} against ${floor}:1`);
+    reportLines.push(`g9: ${composed}: ${pair} = ${formatRatio(ratio)}`);
+  }
+  return pairs.length;
 }
 
 /**
@@ -514,14 +579,14 @@ function readTileHover(violations: string[]): string | null {
  * `-content` pairs + 3 `--color-base-content` rows + 7 direct-text
  * colors (the eighth, per theme, is fill-only and carries a marker
  * instead) + 5 inks x 3 bases + 3 keyline rows + 1 selection row + 1
- * tile row + 3 `.label` rows (one per base) = 41, times 2 composed
- * themes = 82.
+ * tile row + 3 `.label` rows (one per base) + 6 header bar rows = 47,
+ * times 2 composed themes = 94.
  * Pinned to the literal rather than derived from `CONTENT_PAIRS`,
  * `BASES`, `DL_R2_6_DIRECT_TEXT_COLORS`, `VI_FILL_ONLY`, or
  * `INK_NAMES`, so a deletion from any of them is caught instead of
  * silently shrinking this count to match.
  */
-const EXPECTED_MEASURED_PAIRS = 82;
+const EXPECTED_MEASURED_PAIRS = 94;
 
 export interface Report {
   violations: string[];
@@ -561,7 +626,9 @@ export function run(): Report {
   const inkRules = readInkRules(violations);
   const surfaceRules = readSurfaceRules(violations);
   const labelColorRaw = readLabelColor(violations);
-  const tileHoverRaw = readTileHover(violations);
+  const tileHoverRaw = readInteractionColor('--color-tile-hover', violations);
+  const barCurrent = readInteractionColor('--color-bar-current', violations);
+  const barAlphas = readBarAlphas(violations);
   let measuredPairs = 0;
 
   for (const composed of COMPOSED_NAMES) {
@@ -712,6 +779,10 @@ export function run(): Report {
         );
         measuredPairs++;
       }
+    }
+
+    if (barCurrent !== null && barAlphas !== null) {
+      measuredPairs += checkBar(composed, palette, barCurrent, barAlphas, violations, lines);
     }
 
     if (labelColorRaw !== null) {

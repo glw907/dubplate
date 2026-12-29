@@ -11,7 +11,7 @@
    * panels sit near base-100) can sit under 3:1 against the ring, so a
    * focusable inside one takes a page-colored halo under it: 6px of
    * base-100 fills the offset gap and reaches 2px past the ring's outer
-   * edge (W9.1's halo, the mechanism VI gives the header).
+   * edge (W9.1's halo).
    * Every rule here shares zero specificity, so the later declaration
    * wins: this file follows `buttons.css` and `fields.css`, which set
    * each `box-shadow` a focusable carries (the button's printed shadow,
