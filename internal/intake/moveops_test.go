@@ -212,7 +212,7 @@ func TestMoveAlbum(t *testing.T) {
 					VALUES (?, ?, 'cover', ?, 'waiting', 1, 1)`, id.New(), album, bytes.Repeat([]byte{1}, 32))
 				return ops.MoveAlbumRequest{AlbumID: album, CollectionID: m.main}
 			}},
-		{name: "no release for the Library", code: "conflict", detail: "needs_release",
+		{name: "no release for the Library", code: "invalid_request", detail: "needs_release",
 			request: func(_ *testing.T, m *moving, album id.ID) ops.MoveAlbumRequest {
 				return ops.MoveAlbumRequest{AlbumID: album, CollectionID: m.main}
 			}},

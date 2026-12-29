@@ -76,7 +76,7 @@ func checkMove(ctx context.Context, tx *store.Tx, viewer catalog.Viewer, req ops
 	case bars.Busy:
 		return ops.NewError(ops.CodeConflict, "another change to this album is unfinished").WithDetail(ops.DetailAlbumBusy)
 	case bars.NeedsRelease:
-		return ops.NewError(ops.CodeConflict, "the Library takes only an album with a release").WithDetail(ops.DetailNeedsRelease)
+		return ops.NewError(ops.CodeInvalidRequest, "the Library takes only an album with a release").WithDetail(ops.DetailNeedsRelease)
 	case bars.Held:
 		return ops.NewError(ops.CodeConflict, "that collection already has this album").WithDetail(ops.DetailReleaseHeld)
 	}
