@@ -17,11 +17,9 @@ stopgap, retires once dubplate launches.
 - The chain of `docs/specs/2026-12-21-decision-queue.md` is done: all 15 tasks merged by 2026-12-29.
 
 ## Next action
-1. Spec `docs/specs/2026-12-21-decision-queue.md` is approved (2026-12-25) and its chain runs in its own tab: 15
-   server tasks, the first merged in #183. Its merge terms cover every task. The ten web tasks wait in
-   `docs/research/2026-12-25-decision-queue-web-tasks.md` for their spec, and slice 8 of `queue` has no spec. Launch
-   prompt:
-   `Start the chain for docs/specs/2026-12-21-decision-queue.md by building-from-specs "Chains" with a usage ceiling of 85 percent: run the launch checks and the usage read, then arm /loop 15m Run one chain tick for docs/specs/2026-12-21-decision-queue.md, by building-from-specs "Chains".`
+1. The `queue` server work is merged. The ten web tasks wait in `docs/research/2026-12-25-decision-queue-web-tasks.md`
+   for their spec, and slice 8 of `queue` has no spec. BACKLOG #472 (an upload can probably crash the server) is under
+   "Now", and #479 lands before `launch`.
 2. Milestone `library` comes next as three specs: groundwork, library pages, then playlists. The mockup is in
    `docs/research/2026-12-24-library-mockup/`, and no decision on it is open. `README.md` says how a spec uses it,
    `PAGES.md` lists every page and state, and `SPEC-NOTES.md` holds Geoff's rulings and the specs and record they
