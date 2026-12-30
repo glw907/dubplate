@@ -95,7 +95,7 @@ import { headerRows, nameMenuRow, themeMenuRow } from './header.ts';
 import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
-import { afterFrames, guardedRow, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { afterFrames, guardedRow, held, json, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 import { waitingRows } from './waiting.ts';
@@ -4133,15 +4133,14 @@ async function interstitialLateAnswerRow(browser: Browser, endpoints: Endpoints)
   const second = { token: 'fixture-late-answer-second', item: '0190a0000000700080000000000000b2' };
   const context = await browser.newContext();
   try {
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { until, release } = held();
     const posted: string[] = [];
     await context.route('**/consume-link', async (route) => {
       const token = new URLSearchParams(route.request().postData() ?? '').get('token') ?? '';
       posted.push(token);
-      if (token === first.token) await held;
+      if (token === first.token) await until;
       const item = token === first.token ? first.item : second.item;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ outcome: 'signed_in', open: item }) });
+      await route.fulfill(json({ outcome: 'signed_in', open: item }));
     });
     const base = new URL('login/link', endpoints.base).href;
     const { visit } = await open(context, `${base}#t=${first.token}`, 'load');

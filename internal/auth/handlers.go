@@ -220,7 +220,7 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 		writeAnswer(w, http.StatusBadRequest, answer{Outcome: outcomeInvalid})
 		return
 	}
-	open := postedOpen(r)
+	open := ParseOpen(r.PostForm[openField])
 	found, err := h.cfg.Roster.Lookup(r.Context(), address)
 	known := err == nil
 	if err != nil && !errors.Is(err, member.ErrMemberNotFound) {
@@ -290,12 +290,11 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 	writeAnswer(w, http.StatusOK, answer{Outcome: outcomeSent})
 }
 
-// postedOpen returns the submission id r's form names, or the zero id
-// when it names none, more than one, or something that is no id. The
-// value is neither logged nor answered, so a refused one looks to the
-// requester like none.
-func postedOpen(r *http.Request) id.ID {
-	values := r.PostForm[openField]
+// ParseOpen returns the submission id that values, every value a request
+// gave for "open", names. It returns the zero id when they name none:
+// no value, more than one, or something that is no id. It reports no
+// reason, so a caller cannot tell the requester or a log one apart.
+func ParseOpen(values []string) id.ID {
 	if len(values) != 1 {
 		return id.ID{}
 	}

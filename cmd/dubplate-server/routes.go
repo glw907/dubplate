@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/glw907/dubplate/internal/auth"
-	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
@@ -103,19 +102,12 @@ func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes
 // so no text a request supplies reaches the Location. A query that names
 // no single good id redirects to login alone.
 func waitingGate(cfg auth.VerifyConfig, login string, next http.Handler) http.Handler {
-	bare := auth.RequireMember(cfg, login, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		opens := r.URL.Query()["open"]
-		if len(opens) != 1 {
-			bare.ServeHTTP(w, r)
-			return
+		signIn := login
+		if open := auth.ParseOpen(r.URL.Query()["open"]); !open.IsZero() {
+			signIn += "?open=" + open.String()
 		}
-		open, err := id.Parse(opens[0])
-		if err != nil || open.IsZero() {
-			bare.ServeHTTP(w, r)
-			return
-		}
-		auth.RequireMember(cfg, login+"?open="+open.String(), next).ServeHTTP(w, r)
+		auth.RequireMember(cfg, signIn, next).ServeHTTP(w, r)
 	})
 }
 

@@ -728,35 +728,36 @@ func TestRequestLink_Open(t *testing.T) {
 	}{{"kind", false}, {"generic", true}} {
 		for _, address := range []string{"member@example.com", "stranger@example.com"} {
 			known := address == "member@example.com"
+			send := func(t *testing.T, open []string) (response, LinkToken, string) {
+				t.Helper()
+				fx := newHandlerFixture(t, fixtureOptions{generic: answer.generic, bodyCap: requestBodyCapCeiling})
+				form := url.Values{addressField: {address}}
+				if open != nil {
+					form["open"] = open
+				}
+				w := serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, form.Encode()))
+				if w.Code != http.StatusOK {
+					t.Fatalf("status = %d %s, want 200", w.Code, w.Body)
+				}
+				var tok LinkToken
+				if known {
+					var err error
+					tok, err = VerifyLink([]byte(currentFixture), nil, tokenFromMail(t, fx.mail.waitCall(t)), handlerNow)
+					if err != nil {
+						t.Fatalf("VerifyLink of the mailed token: %v", err)
+					}
+				}
+				return responseOf(w), tok, fx.logs.text()
+			}
+			bare, bareTok, _ := send(t, nil)
+			if !bareTok.Open.IsZero() {
+				t.Errorf("the token of a request with no open field carries %v", bareTok.Open)
+			}
 			for _, tt := range opens {
 				t.Run(answer.name+"/"+address+"/"+tt.name, func(t *testing.T) {
-					send := func(open []string) (response, LinkToken, string) {
-						fx := newHandlerFixture(t, fixtureOptions{generic: answer.generic, bodyCap: requestBodyCapCeiling})
-						form := url.Values{addressField: {address}}
-						if open != nil {
-							form["open"] = open
-						}
-						w := serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, form.Encode()))
-						if w.Code != http.StatusOK {
-							t.Fatalf("status = %d %s, want 200", w.Code, w.Body)
-						}
-						var tok LinkToken
-						if known {
-							var err error
-							tok, err = VerifyLink([]byte(currentFixture), nil, tokenFromMail(t, fx.mail.waitCall(t)), handlerNow)
-							if err != nil {
-								t.Fatalf("VerifyLink of the mailed token: %v", err)
-							}
-						}
-						return responseOf(w), tok, fx.logs.text()
-					}
-					bare, bareTok, _ := send(nil)
-					got, tok, logs := send(tt.values)
+					got, tok, logs := send(t, tt.values)
 					if !reflect.DeepEqual(got, bare) {
 						t.Errorf("answer = %+v, want the answer with no open field, %+v", got, bare)
-					}
-					if !bareTok.Open.IsZero() {
-						t.Errorf("the token of a request with no open field carries %v", bareTok.Open)
 					}
 					if known && tok.Open != tt.want {
 						t.Errorf("mailed Open = %v, want %v", tok.Open, tt.want)
