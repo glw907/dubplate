@@ -100,7 +100,7 @@ func TrackName(disc, track, discTotal int, title string) string {
 func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
 	parent, last, _ := strings.Cut(dir, "/")
 	suffix := " [" + hex.EncodeToString(album[:4]) + "]"
-	return freeDir(ctx, tx, coll, album, dir, parent, truncate(last, maxComponent-len(suffix))+suffix)
+	return freeDir(ctx, tx, coll, album, parent, last, truncate(last, maxComponent-len(suffix))+suffix)
 }
 
 // PlaceTracks returns the directory the one-track albums of
@@ -110,15 +110,16 @@ func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album
 // one. It reads in tx.
 func PlaceTracks(ctx context.Context, tx *store.Tx, coll, sub id.ID) (string, error) {
 	// No album has the zero id, so every album counts.
-	return freeDir(ctx, tx, coll, id.ID{}, "Tracks/"+hex.EncodeToString(sub[:4]), "Tracks", sub.String())
+	return freeDir(ctx, tx, coll, id.ID{}, "Tracks", hex.EncodeToString(sub[:4]), sub.String())
 }
 
-// freeDir returns the first directory of collection coll that no album
-// but album has taken: first, then fallback under parent, then fallback
+// freeDir returns the first directory under parent, in collection coll,
+// that no album but album has taken: first, then fallback, then fallback
 // numbered from 2 up.
-func freeDir(ctx context.Context, tx *store.Tx, coll, album id.ID, first, parent, fallback string) (string, error) {
-	dir := first
+func freeDir(ctx context.Context, tx *store.Tx, coll, album id.ID, parent, first, fallback string) (string, error) {
+	name := first
 	for n := 1; ; n++ {
+		dir := parent + "/" + name
 		taken, err := dirTaken(ctx, tx, coll, album, dir)
 		if err != nil {
 			return "", err
@@ -126,11 +127,10 @@ func freeDir(ctx context.Context, tx *store.Tx, coll, album id.ID, first, parent
 		if !taken {
 			return dir, nil
 		}
-		name := fallback
+		name = fallback
 		if n > 1 {
 			name = NumberedName(fallback, "", n)
 		}
-		dir = parent + "/" + name
 	}
 }
 

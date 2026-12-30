@@ -351,6 +351,7 @@ func TestPlaceNumbersATakenFallback(t *testing.T) {
 			return placeAlbum(t, h, coll, dir, album)
 		}
 	}
+	songs := func(t *testing.T, h *store.Handle, coll id.ID) string { return placeTracks(t, h, coll, sub) }
 	for _, tt := range []struct {
 		name  string
 		place func(*testing.T, *store.Handle, id.ID) string
@@ -370,9 +371,9 @@ func TestPlaceNumbersATakenFallback(t *testing.T) {
 			[]string{"Artist/Album", "Artist/Album [1a2b3c4d]"}, "Artist/Album [1a2b3c4d] (2)", "Artist/Album [1a2b3c4d] (3)"},
 		{"a 255-byte album", inAlbum("Artist/" + long),
 			[]string{"Artist/" + long, "Artist/" + long[:244] + " [1a2b3c4d]"}, "", "Artist/" + long[:244] + " [1a2b3 (2)"},
-		{"separate songs", func(t *testing.T, h *store.Handle, coll id.ID) string { return placeTracks(t, h, coll, sub) },
+		{"separate songs", songs,
 			[]string{"Tracks/c0ffee00", "Tracks/c0ffee00123400000000000000000000"}, "", "Tracks/c0ffee00123400000000000000000000 (2)"},
-		{"separate songs, 2 taken by a repair", func(t *testing.T, h *store.Handle, coll id.ID) string { return placeTracks(t, h, coll, sub) },
+		{"separate songs, 2 taken by a repair", songs,
 			[]string{"Tracks/c0ffee00", "Tracks/c0ffee00123400000000000000000000"}, "Tracks/c0ffee00123400000000000000000000 (2)",
 			"Tracks/c0ffee00123400000000000000000000 (3)"},
 	} {
