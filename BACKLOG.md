@@ -315,7 +315,8 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   Placement: milestone launch.
 
 - [ ] **#444** Stop a request answered after sign-out from restoring the session `#bug` `#infra` *(2026-12-23)*
-  A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181.
+  A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181. A late answer to a first
+  sign-in link can likewise replace the second link's session cookie (PR #217).
   Placement: milestone launch.
 
 - [ ] **#445** Give share links their own cover-sizing pool `#bug` `#infra` *(2026-12-23)*
@@ -1125,6 +1126,15 @@ Items that wait for work on a named path.
 ## Unplaced
 
 Swept first. Each sweep places these items or drops them.
+
+- [ ] **#503** The runbook puts the sign-in token in the query string `#bug` `#infra` *(2026-12-30)*
+  `docs/server-runbook.md:768` says `?t=`. Record 0082 moved the token to the fragment. Found by PR #217.
+  Placement: unplaced.
+
+- [ ] **#502** The rendered row `header/structure` can fail before the web font loads `#bug` `#web` *(2026-12-30)*
+  The row measures the header early, when the places wrap to a second line at 320px, and CI goes red (152px
+  against 108px). A phone that narrow sees the same jump on a first visit. Found by PRs #210 and #217.
+  Placement: unplaced.
 
 - [ ] **#501** The waiting page can call another admin "You" `#bug` `#web` *(2026-12-30)*
   `web/src/routes/waiting/rows.ts:85` picks the "You" line by comparing display names, which two members can
