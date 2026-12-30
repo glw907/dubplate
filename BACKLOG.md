@@ -659,7 +659,7 @@ Items that wait for work on a named path.
 
 - [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
   Nested extras directories are not synced before the plan, so a power loss can drop a nested extra, and recovery then stops for an admin. Found by `admit-recovery` (PR #106).
-  Placement: on touch `internal/catalog/`.
+  Placement: on touch `internal/intake/admit.go`.
 
 - [ ] **#360** Re-check extras against the gate at admission `#bug` `#pipeline` *(2026-12-16)*
   No extra has a gate hash, so a staged extra that changed after the gate read it is admitted. It predates `admit-recovery`, which found it (PR #106). Record 0072 and the extras that no quota charges are the same question, and `admit-unlisted`'s review found that one (PR #101).
