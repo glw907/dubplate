@@ -211,6 +211,215 @@ func TestPlaceAlbumPassesOverTracks(t *testing.T) {
 	}
 }
 
+// placeAlbum is the directory PlaceAlbum gives album in coll when its
+// names lay it at dir.
+func placeAlbum(t *testing.T, h *store.Handle, coll id.ID, dir string, album id.ID) string {
+	t.Helper()
+	var got string
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		got, err = PlaceAlbum(ctx, tx, coll, dir, album)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("place album: %v", err)
+	}
+	return got
+}
+
+// placeTracks is the directory PlaceTracks gives upload sub in coll.
+func placeTracks(t *testing.T, h *store.Handle, coll, sub id.ID) string {
+	t.Helper()
+	var got string
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		got, err = PlaceTracks(ctx, tx, coll, sub)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("place tracks: %v", err)
+	}
+	return got
+}
+
+// plantRepair inserts a repair of album in state that ends at final, in
+// collection to when that is not nil. It writes final in every state, so
+// a state that takes nothing is passed over for its state alone.
+func plantRepair(t *testing.T, h *store.Handle, album id.ID, to *id.ID, state, final string) {
+	t.Helper()
+	kind := "release"
+	if to != nil {
+		kind = "move"
+	}
+	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO album_repairs (id, album_id, kind, to_collection_id, release_candidate, state,
+			from_dir, build_dir, final_dir, built, requested_at, at)
+			VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, '[]', 1, 1)`,
+			id.New(), album, kind, to, state, []byte("Old/Place"), []byte("repair/build"), []byte(final))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("plant repair: %v", err)
+	}
+}
+
+// TestPlaceBesideAnOpenRepair: the directory an open repair ends at is
+// taken, in the collection it ends in, for every album but the one it
+// repairs. Fixture state: one album at Old/Place in the collection
+// "home", with one repair whose final directory is the first choice of
+// the album or upload placed.
+//
+// Mutations: old-collection counts the repair in its album's collection
+// (the rows that move fail); own-album counts it against its own album
+// (the rows that place the repaired album fail).
+func TestPlaceBesideAnOpenRepair(t *testing.T) {
+	repaired := id.ID{0x0a, 0x0b, 0x0c, 0x0d}
+	other := id.ID{0x1a, 0x2b, 0x3c, 0x4d}
+	sub := id.ID{0xc0, 0xff, 0xee, 0x00, 0x12, 0x34}
+	for _, tt := range []struct {
+		name  string
+		state string
+		moves bool // the repair takes the album from home to away
+		away  bool // the album or upload is placed in away
+		// The places of another album, of the repaired one, and of a
+		// separate-tracks upload.
+		album, own, tracks string
+	}{
+		{"open", "open", false, false,
+			"Artist/Album [1a2b3c4d]", "Artist/Album", "Tracks/c0ffee00123400000000000000000000"},
+		{"open, in another collection", "open", false, true,
+			"Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+		{"open, moving here", "open", true, true,
+			"Artist/Album [1a2b3c4d]", "Artist/Album", "Tracks/c0ffee00123400000000000000000000"},
+		{"open, moving away", "open", true, false,
+			"Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+		{"waiting", "waiting", false, false, "Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+		{"building", "building", false, false, "Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+		{"done", "done", false, false, "Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+		{"refused", "refused", false, false, "Artist/Album", "Artist/Album", "Tracks/c0ffee00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// plant returns a store whose one repair ends at final, and
+			// the collection to place in.
+			plant := func(t *testing.T, final string) (*store.Handle, id.ID) {
+				h := openStore(t)
+				owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+				home, away := plantCollection(t, h, owner, "home"), plantCollection(t, h, owner, "away")
+				plantAlbumAt(t, h, owner, home, repaired, "Old/Place")
+				var to *id.ID
+				if tt.moves {
+					to = &away
+				}
+				plantRepair(t, h, repaired, to, tt.state, final)
+				if tt.away {
+					return h, away
+				}
+				return h, home
+			}
+			t.Run("album", func(t *testing.T) {
+				h, coll := plant(t, "Artist/Album")
+				if got := placeAlbum(t, h, coll, "Artist/Album", other); got != tt.album {
+					t.Errorf("another album at %q, want %q", got, tt.album)
+				}
+				if got := placeAlbum(t, h, coll, "Artist/Album", repaired); got != tt.own {
+					t.Errorf("the repaired album at %q, want %q", got, tt.own)
+				}
+			})
+			t.Run("tracks", func(t *testing.T) {
+				h, coll := plant(t, "Tracks/c0ffee00")
+				if got := placeTracks(t, h, coll, sub); got != tt.tracks {
+					t.Errorf("upload at %q, want %q", got, tt.tracks)
+				}
+			})
+		})
+	}
+}
+
+// TestPlaceBesideAnotherCollection: a directory an album has in one
+// collection is free in every other. Fixture state: in the collection
+// "home", one album at Artist/Album and one at Tracks/c0ffee00, and
+// nothing in "away".
+//
+// Mutation: any-collection drops the album lookup's collection (both
+// names take their fallback).
+func TestPlaceBesideAnotherCollection(t *testing.T) {
+	h := openStore(t)
+	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+	home, away := plantCollection(t, h, owner, "home"), plantCollection(t, h, owner, "away")
+	plantAlbumAt(t, h, owner, home, id.ID{0x01}, "Artist/Album")
+	plantAlbumAt(t, h, owner, home, id.ID{0x02}, "Tracks/c0ffee00")
+	if got := placeAlbum(t, h, away, "Artist/Album", id.ID{0x1a, 0x2b, 0x3c, 0x4d}); got != "Artist/Album" {
+		t.Errorf("album at %q, want Artist/Album", got)
+	}
+	if got := placeTracks(t, h, away, id.ID{0xc0, 0xff, 0xee, 0x00, 0x12, 0x34}); got != "Tracks/c0ffee00" {
+		t.Errorf("upload at %q, want Tracks/c0ffee00", got)
+	}
+}
+
+// TestPlaceNumbersATakenFallback: when the first choice and the fallback
+// are both taken, a number follows the fallback, from 2 up, and the name
+// stays within a component. Fixture state: albums planted at each name
+// in turn, and an open repair that ends at one of them.
+//
+// Mutation: first-choice-only returns the fallback unchecked (every
+// numbered name fails).
+func TestPlaceNumbersATakenFallback(t *testing.T) {
+	album := id.ID{0x1a, 0x2b, 0x3c, 0x4d}
+	sub := id.ID{0xc0, 0xff, 0xee, 0x00, 0x12, 0x34}
+	long := strings.Repeat("b", 255)
+	inAlbum := func(dir string) func(*testing.T, *store.Handle, id.ID) string {
+		return func(t *testing.T, h *store.Handle, coll id.ID) string {
+			return placeAlbum(t, h, coll, dir, album)
+		}
+	}
+	songs := func(t *testing.T, h *store.Handle, coll id.ID) string { return placeTracks(t, h, coll, sub) }
+	for _, tt := range []struct {
+		name  string
+		place func(*testing.T, *store.Handle, id.ID) string
+		taken []string
+		// repair is where an open repair of the first album ends, empty
+		// for none.
+		repair string
+		want   string
+	}{
+		{"an album", inAlbum("Artist/Album"),
+			[]string{"Artist/Album", "Artist/Album [1a2b3c4d]"}, "", "Artist/Album [1a2b3c4d] (2)"},
+		{"an album, 2 taken", inAlbum("Artist/Album"),
+			[]string{"Artist/Album", "Artist/Album [1a2b3c4d]", "Artist/Album [1a2b3c4d] (2)"}, "", "Artist/Album [1a2b3c4d] (3)"},
+		{"an album, the fallback taken by a repair", inAlbum("Artist/Album"),
+			[]string{"Artist/Album"}, "Artist/Album [1a2b3c4d]", "Artist/Album [1a2b3c4d] (2)"},
+		{"an album, 2 taken by a repair", inAlbum("Artist/Album"),
+			[]string{"Artist/Album", "Artist/Album [1a2b3c4d]"}, "Artist/Album [1a2b3c4d] (2)", "Artist/Album [1a2b3c4d] (3)"},
+		{"a 255-byte album", inAlbum("Artist/" + long),
+			[]string{"Artist/" + long, "Artist/" + long[:244] + " [1a2b3c4d]"}, "", "Artist/" + long[:244] + " [1a2b3 (2)"},
+		{"separate songs", songs,
+			[]string{"Tracks/c0ffee00", "Tracks/c0ffee00123400000000000000000000"}, "", "Tracks/c0ffee00123400000000000000000000 (2)"},
+		{"separate songs, 2 taken by a repair", songs,
+			[]string{"Tracks/c0ffee00", "Tracks/c0ffee00123400000000000000000000"}, "Tracks/c0ffee00123400000000000000000000 (2)",
+			"Tracks/c0ffee00123400000000000000000000 (3)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := openStore(t)
+			owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+			coll := plantCollection(t, h, owner, "shared")
+			for i, dir := range tt.taken {
+				plantAlbumAt(t, h, owner, coll, id.ID{0x70 + byte(i)}, dir)
+			}
+			if tt.repair != "" {
+				plantRepair(t, h, id.ID{0x70}, nil, "open", tt.repair)
+			}
+			got := tt.place(t, h, coll)
+			if got != tt.want {
+				t.Errorf("placed at %q, want %q", got, tt.want)
+			}
+			_, last, _ := strings.Cut(got, "/")
+			if len(last) > 255 {
+				t.Errorf("component %q is %d bytes, over 255", last, len(last))
+			}
+		})
+	}
+}
+
 // TestNumberedName proves a numbered name keeps its extension and holds
 // at most 255 bytes, cut between characters. Fixture state: a short
 // stem, a directory's name, and stems of one-byte and two-byte
