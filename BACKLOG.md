@@ -1126,6 +1126,11 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#501** The waiting page can call another admin "You" `#bug` `#web` *(2026-12-30)*
+  `web/src/routes/waiting/rows.ts:85` picks the "You" line by comparing display names, which two members can
+  share, so an admin can read a namesake's answer as their own. Found by PR #215.
+  Placement: unplaced.
+
 - [ ] **#500** A folder with no database row can make an upload stick `#bug` `#upload` *(2026-12-30)*
   `freeDir` in `internal/catalog` asks the database for a free folder and never the disk. After a restore from an older
   database, a folder on disk with no row can stop an upload from being placed; nothing is overwritten. PR #211 found it.
