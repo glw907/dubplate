@@ -230,11 +230,15 @@ func TestSweepPassesOverAFailedTrack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	music := t.TempDir()
 	tracks := []track{
-		{key: done, path: "/music/done.flac"},
-		{key: bytes.Repeat([]byte{0x01}, 16), path: "/music/a.flac"},
-		{key: bytes.Repeat([]byte{0x02}, 16), path: "/music/b.flac"},
-		{key: bytes.Repeat([]byte{0x02}, 16), path: "/music/b-again.flac"},
+		{key: done, path: filepath.Join(music, "done.flac")},
+		{key: bytes.Repeat([]byte{0x01}, 16), path: filepath.Join(music, "a.flac")},
+		{key: bytes.Repeat([]byte{0x02}, 16), path: filepath.Join(music, "b.flac")},
+		{key: bytes.Repeat([]byte{0x02}, 16), path: filepath.Join(music, "b-again.flac")},
+	}
+	for _, tr := range tracks {
+		touch(t, tr.path)
 	}
 
 	for sweep := 1; sweep <= 2; sweep++ {

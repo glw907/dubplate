@@ -39,11 +39,13 @@ func copyCapReadings(t *testing.T, free ...uint64) func(string) (space, error) {
 }
 
 // copyCapEncoder returns the Encoder [NewEncoder] makes over leaf, with
-// roomy space, a discarded log, and program in ffmpeg's place.
+// roomy space, a discarded log, program in ffmpeg's place, and every
+// track still at the path the sweep was given.
 func copyCapEncoder(leaf, program string) *Encoder {
 	e := NewEncoder(EncoderConfig{Leaf: &Leaf{dir: leaf}, Logger: slog.New(slog.DiscardHandler)})
 	e.program = program
 	e.readSpace = copyCapRoomy
+	e.readPath = func(_ context.Context, t track) (string, error) { return t.path, nil }
 	return e
 }
 
