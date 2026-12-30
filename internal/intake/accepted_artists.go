@@ -90,6 +90,27 @@ func AcceptedSubmissions(ctx context.Context, h *store.Handle, want func(sub id.
 	return subs, nil
 }
 
+// ChangedReleases returns each accepted or admitted submission whose
+// album has a finished change of release, in the order the submissions
+// reached accepted. Its release and credited artists are the last
+// finished change's, and a change that waits, is under way, or was
+// refused gives none.
+func ChangedReleases(ctx context.Context, h *store.Handle) ([]AcceptedSubmission, error) {
+	subs, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (AcceptedSubmission, error) {
+		var sub AcceptedSubmission
+		var candidate string
+		err := rows.Scan(&sub.Submission, &sub.Uploader, &sub.ReleaseID, &candidate)
+		sub.Credited = creditedIn(candidate)
+		return sub, err
+	}, `SELECT s.id, `+uploaderColumn+`, `+releaseColumns+` FROM submissions s`+changedRelease+`
+		WHERE s.state IN (?, ?) AND d.release_candidate IS NOT NULL `+acceptedOrder,
+		stateAccepted, stateAdmitted, stateAccepted)
+	if err != nil {
+		return nil, fmt.Errorf("read changed releases: %w", err)
+	}
+	return subs, nil
+}
+
 // candidateCredits is the one part of a stored match_candidate the
 // credit readers decode, so a read leaves the stored release undecoded.
 type candidateCredits struct {

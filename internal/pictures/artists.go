@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -21,8 +22,9 @@ const statePending = "pending"
 
 // fillArtists gives each accepted submission's artists their rows, in
 // the order the submissions reached accepted, so each row names the
-// first upload to carry its artist (record 0066). It then looks up the
-// links of each artist that has none yet, oldest row first.
+// first upload to carry its artist (record 0066). It then moves the
+// artists of each submission whose album was given another release, and
+// looks up the links of each artist that has none yet, oldest row first.
 //
 // A submission whose rows fail to write holds every submission after
 // it, since a later one written in its place could take its first
@@ -47,6 +49,11 @@ func (s *Store) fillArtists(ctx context.Context, mb *musicbrainz.Client, log *sl
 			}
 			held = fmt.Errorf("write the artists of %s: %w", sub.Submission, err)
 			break
+		}
+	}
+	if held == nil {
+		if held = s.followReleases(ctx); ctx.Err() != nil {
+			return ctx.Err()
 		}
 	}
 	return errors.Join(held, s.fillLinks(ctx, mb, log))
@@ -79,12 +86,7 @@ func (s *Store) writeArtists(ctx context.Context, sub intake.AcceptedSubmission)
 	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
 		now := s.now().UnixMicro()
 		if sub.ReleaseID != "" {
-			for _, a := range sub.Credited {
-				// Various Artists, which a compilation credits, has no photo
-				// to find, so it gets no row.
-				if a.ID == musicbrainz.VariousArtistsID || a.ID == "" || a.Name == "" {
-					continue
-				}
+			for _, a := range photographed(sub.Credited) {
 				if err := carry(ctx, tx, sub, a.ID, a.Name, now); err != nil {
 					return err
 				}
@@ -98,6 +100,132 @@ func (s *Store) writeArtists(ctx context.Context, sub intake.AcceptedSubmission)
 		}
 		return nil
 	})
+}
+
+// photographed is the credited artists that get a row. Various Artists,
+// which a compilation credits, has no photo to find, so it gets none.
+func photographed(credited []intake.CreditedArtist) []intake.CreditedArtist {
+	return slices.DeleteFunc(slices.Clone(credited), func(a intake.CreditedArtist) bool {
+		return a.ID == musicbrainz.VariousArtistsID || a.ID == "" || a.Name == ""
+	})
+}
+
+// followReleases makes the artists of each submission whose album was
+// given another release the ones that release credits. A submission whose
+// artists already match isn't written, and a release that credits no
+// artist with a row changes nothing. The first write that fails ends the
+// walk, for the reason fillArtists gives.
+func (s *Store) followReleases(ctx context.Context) error {
+	changed, err := intake.ChangedReleases(ctx, s.h)
+	if err != nil {
+		return err
+	}
+	var accepted []intake.AcceptedSubmission
+	for _, sub := range changed {
+		sub.Credited = photographed(sub.Credited)
+		if len(sub.Credited) == 0 {
+			continue
+		}
+		carried, err := s.carriedArtists(ctx, sub.Submission)
+		if err != nil {
+			return err
+		}
+		missing := slices.ContainsFunc(sub.Credited, func(a intake.CreditedArtist) bool {
+			return !slices.ContainsFunc(carried, func(c carriedArtist) bool { return c.mbid == a.ID })
+		})
+		dropped := slices.DeleteFunc(carried, func(c carriedArtist) bool {
+			return slices.ContainsFunc(sub.Credited, func(a intake.CreditedArtist) bool { return a.ID == c.mbid })
+		})
+		if !missing && len(dropped) == 0 {
+			continue
+		}
+		if accepted == nil {
+			if accepted, err = intake.AcceptedSubmissions(ctx, s.h, func(id.ID) bool { return true }); err != nil {
+				return err
+			}
+		}
+		if err := s.moveArtists(ctx, sub, dropped, accepted); err != nil {
+			return fmt.Errorf("move the artists of %s: %w", sub.Submission, err)
+		}
+	}
+	return nil
+}
+
+// A carriedArtist is one artist row a submission carries. mbid is empty
+// for an artist the member typed in.
+type carriedArtist struct {
+	row  id.ID
+	mbid string
+}
+
+// carriedArtists is each artist row sub carries.
+func (s *Store) carriedArtists(ctx context.Context, sub id.ID) ([]carriedArtist, error) {
+	carried, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (carriedArtist, error) {
+		var c carriedArtist
+		return c, rows.Scan(&c.row, &c.mbid)
+	}, `SELECT r.id, coalesce(r.mb_artist_id, '') FROM artist_carriers c JOIN artist_photos r ON r.id = c.artist_photo_id
+		WHERE c.submission_id = ?`, sub)
+	if err != nil {
+		return nil, fmt.Errorf("read the artists of %s: %w", sub, err)
+	}
+	return carried, nil
+}
+
+// moveArtists records in one write that sub carries each artist it
+// credits and none of dropped. accepted is every accepted submission, in
+// accepted order. A caller may read dropped before the write, since only
+// the fill loop writes a carrier.
+func (s *Store) moveArtists(ctx context.Context, sub intake.AcceptedSubmission, dropped []carriedArtist, accepted []intake.AcceptedSubmission) error {
+	ctx, cancel := context.WithTimeout(ctx, writeWait)
+	defer cancel()
+	return s.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		now := s.now().UnixMicro()
+		for _, a := range sub.Credited {
+			if err := carry(ctx, tx, sub, a.ID, a.Name, now); err != nil {
+				return err
+			}
+		}
+		for _, c := range dropped {
+			if _, err := tx.Exec(ctx, `DELETE FROM artist_carriers WHERE submission_id = ? AND artist_photo_id = ?`,
+				sub.Submission, c.row); err != nil {
+				return fmt.Errorf("delete carrier: %w", err)
+			}
+			if err := handOn(ctx, tx, c.row, sub.Submission, accepted, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// handOn passes the artist row that names from, which carries it no more,
+// to the first of accepted that still does. That submission's member may
+// then change the photo, and its cover stands in for one (record 0066).
+// A row with no carrier left keeps from.
+func handOn(ctx context.Context, tx *store.Tx, row, from id.ID, accepted []intake.AcceptedSubmission, now int64) error {
+	var owner id.ID
+	if err := tx.QueryRow(ctx, `SELECT submission_id FROM artist_photos WHERE id = ?`, row).Scan(&owner); err != nil {
+		return fmt.Errorf("read the first carrier of artist %s: %w", row, err)
+	}
+	if owner != from {
+		return nil
+	}
+	for _, next := range accepted {
+		var carries bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM artist_carriers WHERE submission_id = ? AND artist_photo_id = ?)`,
+			next.Submission, row).Scan(&carries); err != nil {
+			return fmt.Errorf("read the carriers of artist %s: %w", row, err)
+		}
+		if !carries {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE artist_photos SET submission_id = ?, user_id = ?, updated_at = ? WHERE id = ?`,
+			next.Submission, bringer(next.Uploader), now, row); err != nil {
+			return fmt.Errorf("hand on artist %s: %w", row, err)
+		}
+		return nil
+	}
+	return nil
 }
 
 // bringer is the user_id a picture row stores for an upload by u. A
