@@ -97,6 +97,7 @@ import { picturesCaptures, picturesRows } from './pictures.ts';
 import { afterFrames, guardedRow, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
+import { waitingRows } from './waiting.ts';
 
 const ENGINES = { chromium, firefox, webkit };
 
@@ -7700,7 +7701,8 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
  * `TestRenderedShare` (`rendered_share_test.go`), "Your albums" for
  * `TestRenderedAlbums` and an admin's view of it for
  * `TestRenderedAlbumsAdmin` (`rendered_albums_test.go`), "Playlists" for
- * `TestRenderedPlaylists` (`rendered_playlists_test.go`), and the signed-in
+ * `TestRenderedPlaylists` (`rendered_playlists_test.go`), "Waiting on you"
+ * for `TestRenderedWaiting` (`rendered_waiting_test.go`), and the signed-in
  * header's navigation for `TestRenderedHeader` (`rendered_header_test.go`).
  */
 interface PageModule {
@@ -7713,6 +7715,7 @@ const PAGES_ALONE: Record<string, PageModule> = {
   albums: { rows: albumsRows, captures: [] },
   'albums-admin': { rows: albumsAdminRows, captures: [] },
   playlists: { rows: playlistsRows, captures: [] },
+  waiting: { rows: waitingRows, captures: [] },
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
   'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures },
   share: { rows: shareRows, captures: shareCaptures }
@@ -7923,6 +7926,7 @@ async function rowsHalf(): Promise<void> {
     await step('albumsRows', () => albumsRows(kit));
     await step('albumsAdminRows', () => albumsAdminRows(kit));
     await step('playlistsRows', () => playlistsRows(kit));
+    await step('waitingRows', () => waitingRows(kit));
     await step('uploadRows', () => uploadRows(kit));
     await step('coversRows', () => coversRows(kit));
     await step('picturesRows', () => picturesRows(kit));

@@ -5,7 +5,7 @@
  * served volume. Each answers `forbidden` to a caller who is not an
  * admin, and no answer carries a password, a track, or a time of day.
  */
-import { isRecord, post, type Result } from './request.js';
+import { dateOf, isRecord, post, type Result } from './request.js';
 
 /**
  * One member's live app password, as the admin's list carries it.
@@ -46,12 +46,6 @@ export interface VolumeRow {
 export interface ServedVolume {
   rows: VolumeRow[];
   weekStreams: number;
-}
-
-function dateOf(value: unknown): Date | undefined {
-  if (typeof value !== 'string') return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 function countOf(value: unknown): number | undefined {

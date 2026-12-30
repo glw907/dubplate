@@ -270,6 +270,8 @@ contracts are unchanged):
   or shadow. What a row opens is a recessed base-200 panel under it, as wide as the row. In a
   list under 32rem wide the actions sit under the words. A row that needs the member has a 4px
   bar at its start in the warning or error ink, with 1rem of space beside it.
+- A page's part is a `Section`: a slab heading in the display face, with a line such as a count at
+  its end, over a list or a form. The heading names the part and takes focus from script.
 - Icons come from Phosphor in its bold weight (MIT), so their stroke matches the slab type and
   the 2px borders.
 - Touch targets come from `--size-field`, which sizes buttons, inputs, and selects alike. At

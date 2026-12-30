@@ -1,0 +1,24 @@
+{
+  "hold_days": 30,
+  "asks": [
+    {
+      "submission_id": "0190a000000070008000000000000002",
+      "who": "Tomas",
+      "asked_at": "2026-12-20T18:00:00Z",
+      "note": "A sound system cassette from Coventry, 1981. I don’t think it was ever released.",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "track_count": 10,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": []
+    }
+  ],
+  "reports": [],
+  "stopped": [],
+  "settled": {
+    "artist": "Lee “Scratch” Perry",
+    "album": "Black Ark Dubplates, Vol. 2",
+    "outcome": "gone"
+  }
+}

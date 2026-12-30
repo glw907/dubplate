@@ -4,7 +4,7 @@
  * and who else may edit the ones they own. A music app does everything
  * else to a playlist.
  */
-import { isRecord, post, type Result } from './request.js';
+import { isCoverHash, isRecord, listOf, post, type Result } from './request.js';
 
 /** Another member, as the server names one to the caller. */
 export interface OtherMember {
@@ -42,20 +42,7 @@ export interface Playlists {
   members: OtherMember[];
 }
 
-/** `value` as a list of what `decode` reads, or `undefined` when it is no list or one element is out of shape. */
-function listOf<T>(value: unknown, decode: (element: Record<string, unknown>) => T | undefined): T[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const list: T[] = [];
-  for (const element of value) {
-    const decoded = isRecord(element) ? decode(element) : undefined;
-    if (decoded === undefined) return undefined;
-    list.push(decoded);
-  }
-  return list;
-}
-
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
-const isCoverHash = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 function memberOf(value: Record<string, unknown>): OtherMember | undefined {
   const { user_id: userId, display_name: displayName } = value;

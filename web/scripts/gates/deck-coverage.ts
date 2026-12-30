@@ -26,6 +26,7 @@ import { stripComments } from './g1.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
+import { WAITING } from '../../src/lib/copy/waiting.ts';
 import * as playback from '../../src/lib/copy/playback.ts';
 import {
   API_DETAILS,
@@ -173,7 +174,26 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.pl_saved': () => MEMBER_STATE.pl_saved('Sunday dub', ['New Member']),
   'MEMBER_STATE.pl_leave_q': () => MEMBER_STATE.pl_leave_q('Sunday dub', 'New Member'),
   'MEMBER_STATE.pl_leave_named': () => MEMBER_STATE.pl_leave_named('Sunday dub'),
-  'MEMBER_STATE.pl_left': () => MEMBER_STATE.pl_left('Sunday dub')
+  'MEMBER_STATE.pl_left': () => MEMBER_STATE.pl_left('Sunday dub'),
+  'WAITING.count': () => WAITING.count(3),
+  'WAITING.by': () => WAITING.by('Lee Perry'),
+  'WAITING.tracks': () => WAITING.tracks(12),
+  'WAITING.uploaded_by': () => WAITING.uploaded_by('New Member'),
+  'WAITING.note': () => WAITING.note('It’s a live tape from 1978.'),
+  'WAITING.ask': () => WAITING.ask('New Member', 'December 18'),
+  'WAITING.dropped': () => WAITING.dropped('New Member', null, 'December 18'),
+  'WAITING.report': () => WAITING.report('New Member', WAITING.kind_names, 'December 18'),
+  'WAITING.report_track': () => WAITING.report_track('New Member', WAITING.kind_audio, 4, 'Mile High', 'December 18'),
+  'WAITING.stop_changed': () => WAITING.stop_changed('Wright Family', 'December 17'),
+  'WAITING.stop_held': () => WAITING.stop_held('Wright Family', 'Mile High'),
+  'WAITING.stop_other': () => WAITING.stop_other('Mile High'),
+  'WAITING.quoted': () => WAITING.quoted('Super Ape'),
+  'WAITING.settled_release': () => WAITING.settled_release('Root Admin', '“Super Ape”'),
+  'WAITING.settled_unlisted': () => WAITING.settled_unlisted('Root Admin', '“Super Ape”'),
+  'WAITING.settled_back': () => WAITING.settled_back('Root Admin', '“Super Ape”'),
+  'WAITING.settled_reject': () => WAITING.settled_reject('Root Admin', '“Super Ape”'),
+  'WAITING.settled_cancelled': () => WAITING.settled_cancelled('Root Admin', '“Super Ape”'),
+  'WAITING.settled_gone': () => WAITING.settled_gone('Root Admin', '“Super Ape”')
 };
 
 /**
@@ -190,7 +210,13 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.al_line(no source)': () => MEMBER_STATE.al_line('other', 'New Member'),
   'MEMBER_STATE.pl_meta(one)': () => MEMBER_STATE.pl_meta(1, '4 min'),
   'MEMBER_STATE.pl_editors(three)': () => MEMBER_STATE.pl_editors(['New Member', 'Root Admin', 'Third Member']),
-  'MEMBER_STATE.pl_saved(no editors)': () => MEMBER_STATE.pl_saved('Sunday dub', [])
+  'MEMBER_STATE.pl_saved(no editors)': () => MEMBER_STATE.pl_saved('Sunday dub', []),
+  'WAITING.tracks(one)': () => WAITING.tracks(1),
+  'WAITING.dropped(another admin)': () => WAITING.dropped('New Member', 'Root Admin', 'December 18'),
+  'WAITING.stop_changed(no library name)': () => WAITING.stop_changed('', 'December 17'),
+  'WAITING.stop_held(no names)': () => WAITING.stop_held('', ''),
+  'WAITING.stop_other(no name)': () => WAITING.stop_other(''),
+  'WAITING.quoted(no name)': () => WAITING.quoted('')
 };
 
 /** The representative line of the function `name`, or a failure when no sample walks it. */

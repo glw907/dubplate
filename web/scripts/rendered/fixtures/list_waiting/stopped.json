@@ -1,0 +1,91 @@
+{
+  "hold_days": 30,
+  "asks": [
+    {
+      "submission_id": "0190a000000070008000000000000001",
+      "who": "Ana",
+      "asked_at": "2026-12-18T18:00:00Z",
+      "note": "It’s the Pressure Sounds reissue. MusicBrainz lists it, but with 14 tracks, and my copy has 12.",
+      "artist": "Lee “Scratch” Perry",
+      "album": "Black Ark Dubplates, Vol. 2",
+      "track_count": 12,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": [
+        {
+          "release_id": "5b3d5c1e-7f0a-4d3c-9a53-0c8a5f1d2e01",
+          "artist": "Lee “Scratch” Perry",
+          "album": "Black Ark Dubplates, Vol. 2"
+        }
+      ]
+    },
+    {
+      "submission_id": "0190a000000070008000000000000002",
+      "who": "Tomas",
+      "asked_at": "2026-12-20T18:00:00Z",
+      "note": "A sound system cassette from Coventry, 1981. I don’t think it was ever released.",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "track_count": 10,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": []
+    },
+    {
+      "submission_id": "0190a000000070008000000000000003",
+      "who": "Mara",
+      "asked_at": "2026-12-21T18:00:00Z",
+      "note": "",
+      "artist": "The Congos",
+      "album": "Heart of the Congos (live at the Rainbow, 1977)",
+      "track_count": 9,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": []
+    }
+  ],
+  "reports": [
+    {
+      "report_id": "0190a00000007000800000000000000b",
+      "who": "Rob",
+      "reported_at": "2026-12-19T18:00:00Z",
+      "kind": "audio",
+      "album": {
+        "album_id": "0190a00000007000800000000000006f",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "track": {
+        "track_id": "0190a0000000700080000000000000d3",
+        "disc": 1,
+        "number": 4,
+        "title": "Latin Goes Ska"
+      },
+      "note": "There’s a loud click about two minutes in, in both speakers."
+    },
+    {
+      "report_id": "0190a00000007000800000000000000c",
+      "who": "Mara",
+      "reported_at": "2026-12-20T20:00:00Z",
+      "kind": "cover",
+      "album": {
+        "album_id": "0190a000000070008000000000000070",
+        "title": "My Boy Lollipop",
+        "artist": "Millie Small",
+        "cover_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "note": "This is the cover of the deluxe edition, and we have the regular one."
+    }
+  ],
+  "stopped": [
+    {
+      "submission_id": "0190a000000070008000000000000015",
+      "who": "Rob",
+      "artist": "Millie Small",
+      "album": "Mile High",
+      "stopped_at": "2026-12-17T18:00:00Z",
+      "cause": "changed"
+    }
+  ]
+}
