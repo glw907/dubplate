@@ -554,6 +554,38 @@ func TestStartupKeepsAnEndedUploadsAlbum(t *testing.T) {
 	})
 }
 
+// TestStartupDiscardsAnEndedUploadsBuild: an upload that ended before its
+// rename loses only its build, and its entry closes. Fixture state: an
+// expired upload whose entry is open, its build whole in staging, and
+// nothing at its place in the library.
+//
+// Mutation: finishEnded doesn't look for the build in staging.
+func TestStartupDiscardsAnEndedUploadsBuild(t *testing.T) {
+	f, _, m := coverFixture(t)
+	sub := f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 21), scan(t))...).id
+	interruptions[1].stop(t, f, sub)
+	f.end(t, sub)
+	if !f.exists(t, buildDir(sub)) {
+		t.Fatal("the fixture has no build in staging")
+	}
+	library := fileSums(t, f.library)
+
+	f.restarted(t)
+
+	if f.exists(t, buildDir(sub)) {
+		t.Error("the build is still in staging")
+	}
+	if f.exists(t, "kept/"+sub.String()) {
+		t.Error("a build that never reached the library was kept")
+	}
+	if got := fileSums(t, f.library); !maps.Equal(got, library) {
+		t.Errorf("the library holds %v, want %v", got, library)
+	}
+	if got := journal(t, f, sub); len(got) != 1 || got["refused"] != 1 {
+		t.Errorf("journal = %v, want one refused row", got)
+	}
+}
+
 // TestStartupLeavesAnotherAlbumsFolder: an ended upload's entry closes
 // over a library folder that may be another album's, and the library
 // stays as it was. Fixture state: an expired upload whose album is in the

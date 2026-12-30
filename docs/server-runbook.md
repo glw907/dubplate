@@ -1111,8 +1111,10 @@ album, and nothing deletes it. To put the album back:
    album out and no MusicBrainz release fits it, have a member upload the copy's
    songs on the web. That is the usual way back for separate songs and for an
    album in Unlisted music.
-3. Once every song of the album plays to its end, save any scans or `cover.jpg`
-   you want, since `folder-admit` leaves them behind. Then delete the copy and
+3. Once every song of the album plays to its end, compare the copy with the
+   album's folder in the library. `folder-admit` leaves behind every file in a
+   folder that holds no songs, such as scans in `Artwork`, rip logs, and
+   booklets, so save the ones you want. Then delete the copy and
    `kept/<submission id>`.
 
 When the log says `left a library folder that may not be the ended upload's`,
