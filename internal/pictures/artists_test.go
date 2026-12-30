@@ -3,6 +3,7 @@ package pictures
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -109,21 +112,27 @@ type submission struct {
 	tracks     []string
 }
 
+// candidateJSON is the match_candidate intake stores for release.
+func candidateJSON(t *testing.T, release any, credits [][2]string) string {
+	t.Helper()
+	artists := make([]map[string]string, len(credits))
+	for i, c := range credits {
+		artists[i] = map[string]string{"id": c[0], "name": c[1]}
+	}
+	b, err := json.Marshal(map[string]any{"release_id": release, "artist": "A", "album": "B",
+		"credits": map[string]any{"barcode": "", "artists": artists, "discogs_ids": []string{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (f *artistFixture) seed(t *testing.T, s submission) {
 	t.Helper()
 	var release, candidate, entered any
 	if s.credits != nil {
 		release = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
-		artists := make([]map[string]string, len(s.credits))
-		for i, c := range s.credits {
-			artists[i] = map[string]string{"id": c[0], "name": c[1]}
-		}
-		b, err := json.Marshal(map[string]any{"release_id": release, "artist": "A", "album": "B",
-			"credits": map[string]any{"barcode": "", "artists": artists, "discogs_ids": []string{}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		candidate = string(b)
+		candidate = candidateJSON(t, release, s.credits)
 	}
 	if s.entered != "" {
 		entered = s.entered
@@ -665,5 +674,309 @@ func TestFillCapsLookupsARound(t *testing.T) {
 	}
 	if n := stored(); n != 14 {
 		t.Errorf("artists with links after two rounds = %d, want 14", n)
+	}
+}
+
+// changeRelease records a change of the release of sub's album, asked for
+// at at and now in state, to one that credits credits. The album's row is
+// written with its first change.
+func (f *artistFixture) changeRelease(t *testing.T, sub, state string, at int64, credits [][2]string) {
+	t.Helper()
+	s := mustID(t, sub)
+	exec(t, f.h, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title, artist,
+		title_sort_key, artist_sort_key, disc_total, admitted_at)
+		SELECT ?, collection_id, id, 'album', user_id, source, ?, ?, 'Album', 'Artist', 'album', 'artist', 1, 1
+		FROM submissions WHERE id = ? AND NOT EXISTS (SELECT 1 FROM albums WHERE submission_id = ?)`,
+		id.New(), slices.Concat(s[:], s[:]), []byte(sub), s, s)
+	exec(t, f.h, `INSERT INTO album_repairs (id, album_id, kind, release_candidate, state, requested_at, at)
+		SELECT ?, id, 'release', ?, ?, ?, ? FROM albums WHERE submission_id = ?`,
+		id.New(), candidateJSON(t, "aaaaaaaa-0000-4000-8000-000000000001", credits), state, at, at, s)
+}
+
+// fill runs one round of the artist fill.
+func (f *artistFixture) fill(t *testing.T) {
+	t.Helper()
+	if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+		t.Fatalf("fillArtists: %v", err)
+	}
+}
+
+// givePhoto stores img and makes it the photo of each artist row that has
+// none, and returns the file's path.
+func (f *artistFixture) givePhoto(t *testing.T, img []byte) string {
+	t.Helper()
+	n, err := normalize(t.Context(), img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.writeFile(n); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), writeWait)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		pic, err := f.s.insertPicture(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE artist_photos SET state = 'found', source = 'upload', picture_id = ? WHERE picture_id IS NULL`, pic)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f.s.path(hex.EncodeToString(n.hash[:]))
+}
+
+// photoless counts the artist rows with no photo.
+func (f *artistFixture) photoless(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := f.h.QueryRow(t.Context(), `SELECT count(*) FROM artist_photos WHERE picture_id IS NULL`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// An upload's artists follow a finished change of its album's release.
+// Fixture state: five filled uploads whose artists all have a photo.
+// subA's new release keeps Beth Gibbons, drops Portishead, and credits a
+// new artist. subUnlistA, with a typed-in artist, is given a release.
+// subComp's new release credits Various Artists alone, subUnlistB's
+// credits nobody, and subB's change is still waiting.
+//
+// Mutation: a new release that credits nobody deletes the upload's
+// carriers.
+// Mutation: the dropped artists' carriers are never deleted.
+// Mutation: a dropped artist's photo row is deleted with its carrier.
+func TestChangedReleaseMovesCarriers(t *testing.T) {
+	const various = "89ad4ac3-39f7-470e-963a-56509c546377"
+	f := newArtistFixture(t)
+	for _, s := range []submission{
+		{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
+			credits: [][2]string{{portishead, "Portishead"}, {beth, "Beth Gibbons"}}},
+		{id: subUnlistA, member: memberA, unit: "album", st: "accepted", at: 200, entered: "Ghost Choir"},
+		{id: subComp, member: memberB, unit: "album", st: "accepted", at: 300, credits: [][2]string{{trackArtist(3), "Three"}}},
+		{id: subUnlistB, member: memberB, unit: "album", st: "accepted", at: 400, credits: [][2]string{{trackArtist(4), "Four"}}},
+		{id: subB, member: memberB, unit: "album", st: "accepted", at: 500, credits: [][2]string{{trackArtist(5), "Five"}}},
+	} {
+		f.seed(t, s)
+	}
+	f.fill(t)
+	photo := f.givePhoto(t, solid(t, 600, 600, green))
+
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}, {trackArtist(1), "One"}, {trackArtist(1), "One"}})
+	f.changeRelease(t, subUnlistA, "done", 2, [][2]string{{various, "Various Artists"}, {trackArtist(2), "Two"}, {"", "No id"}, {trackArtist(6), ""}})
+	f.changeRelease(t, subComp, "done", 3, [][2]string{{various, "Various Artists"}})
+	f.changeRelease(t, subUnlistB, "done", 4, nil)
+	f.changeRelease(t, subB, "waiting", 5, [][2]string{{portishead, "Portishead"}})
+	f.fill(t)
+
+	carried := f.carriers(t)
+	for sub, want := range map[string][]string{
+		subA:       {beth, trackArtist(1)},
+		subUnlistA: {trackArtist(2)},
+		subComp:    {trackArtist(3)},
+		subUnlistB: {trackArtist(4)},
+		subB:       {trackArtist(5)},
+	} {
+		if got := carried[sub]; !slices.Equal(got, want) {
+			t.Errorf("%s carries %q, want %q", sub, got, want)
+		}
+	}
+	want := []artistRow{
+		{artist: beth, submission: subA, user: memberA},
+		{artist: portishead, submission: subA, user: memberA},
+		{artist: trackArtist(1), submission: subA, user: memberA},
+		{artist: trackArtist(2), submission: subUnlistA, user: memberA},
+		{artist: trackArtist(3), submission: subComp, user: memberB},
+		{artist: trackArtist(4), submission: subUnlistB, user: memberB},
+		{artist: trackArtist(5), submission: subB, user: memberB},
+		{artist: "name:Ghost Choir", submission: subUnlistA, user: memberA},
+	}
+	if got := f.rows(t); !slices.Equal(got, want) {
+		t.Errorf("artist rows =\n%v\nwant\n%v", got, want)
+	}
+	if n := f.photoless(t); n != 2 {
+		t.Errorf("artists with no photo = %d, want the 2 new ones alone", n)
+	}
+	if _, err := os.Stat(photo); err != nil {
+		t.Errorf("the photo's file: %v, want it kept", err)
+	}
+}
+
+// An upload whose artists already match its new release is read and not
+// written: the walk changes no row, and ends while another writer holds
+// the database. Fixture state: a changed upload one round has settled,
+// and another whose new release credits nobody.
+//
+// Mutation: a changed upload is written whether or not its artists
+// differ.
+func TestChangedReleaseWritesOnce(t *testing.T) {
+	f := newArtistFixture(t)
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100,
+		credits: [][2]string{{portishead, "Portishead"}}})
+	f.seed(t, submission{id: subB, member: memberB, unit: "album", st: "accepted", at: 200,
+		credits: [][2]string{{portishead, "Portishead"}}})
+	f.fill(t)
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}, {trackArtist(1), "One"}})
+	f.changeRelease(t, subB, "done", 2, nil)
+	f.fill(t)
+	if got, want := f.carriers(t)[subA], []string{beth, trackArtist(1)}; !slices.Equal(got, want) {
+		t.Fatalf("subA carries %q, want %q", got, want)
+	}
+
+	// The deadline outlasts writeWait, so a walk that writes ends with its
+	// own error and not the outer write's.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*writeWait)
+	defer cancel()
+	var before, after int64
+	err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT total_changes()`).Scan(&before); err != nil {
+			return err
+		}
+		if err := f.s.fillArtists(t.Context(), f.mb, discardLog); err != nil {
+			return fmt.Errorf("a walk of settled uploads beside another writer: %w", err)
+		}
+		return tx.QueryRow(ctx, `SELECT total_changes()`).Scan(&after)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Errorf("a second walk changed %d rows, want none", after-before)
+	}
+	if before == 0 {
+		t.Error("total_changes() = 0 after the first walk, so it counts another connection's rows")
+	}
+}
+
+// A shared photo passes to the earliest accepted upload left when the
+// upload that first carried its artist drops it, and that upload's member
+// may then change it. Fixture state: four uploads of Portishead, whose
+// photo is stored. In accepted order they are memberA's subA, memberB's
+// subComp, subB, which a folder-admit run brought in for memberA, and
+// memberB's subUnlistB. subB's id sorts first.
+//
+// Mutation: the row keeps its first carrier.
+// Mutation: the row passes to the lowest submission id.
+// Mutation: the row passes on when any carrier drops the artist.
+func TestDroppedFirstCarrierHandsOn(t *testing.T) {
+	f := newArtistFixture(t)
+	credits := [][2]string{{portishead, "Portishead"}}
+	for _, s := range []submission{
+		{id: subA, member: memberA, unit: "album", st: "accepted", at: 100, credits: credits},
+		{id: subComp, member: memberB, unit: "album", st: "accepted", at: 200, credits: credits},
+		{id: subB, member: memberA, unit: "album", st: "accepted", at: 300, credits: credits},
+		{id: subUnlistB, member: memberB, unit: "album", st: "accepted", at: 400, credits: credits},
+	} {
+		f.seed(t, s)
+	}
+	exec(t, f.h, `UPDATE submissions SET job_id = ?, source = 'folder_admit' WHERE id = ?`,
+		mustID(t, "90909090909090909090909090909090"), mustID(t, subB))
+	f.fill(t)
+	f.givePhoto(t, solid(t, 600, 600, green))
+
+	v := f.s.Service(fakeSubmissions{}, t.TempDir(), discardLog)
+	o := &opsFixture{artistFixture: f}
+	row := o.artistID(t, portishead, "")
+	img := encodePNG(t, gradient(600, 600))
+	for i, step := range []struct {
+		dropped string
+		want    artistRow
+		codes   map[string]ops.Code
+	}{
+		{subUnlistB, artistRow{portishead, subA, memberA}, map[string]ops.Code{memberA: "", memberB: ops.CodeForbidden}},
+		{subA, artistRow{portishead, subComp, memberB}, map[string]ops.Code{memberA: ops.CodeForbidden, memberB: ""}},
+		{subComp, artistRow{portishead, subB, ""}, map[string]ops.Code{memberA: ops.CodeForbidden, memberB: ops.CodeForbidden}},
+	} {
+		f.changeRelease(t, step.dropped, "done", int64(i+1), [][2]string{{beth, "Beth Gibbons"}})
+		f.fill(t)
+		if got := f.rows(t)[1]; got != step.want {
+			t.Errorf("after %s drops Portishead, the row is %v, want %v", step.dropped, got, step.want)
+		}
+		if state, _, hash := o.photoOf(t, row); state != "found" || hash == nil {
+			t.Errorf("after %s drops Portishead, the photo is gone", step.dropped)
+		}
+		for member, want := range step.codes {
+			_, err := v.UploadPicture(t.Context(), actor(t, member), ops.PrivilegeMember,
+				ops.UploadPictureRequest{Kind: "photo", ArtistID: &row, Image: img})
+			var got ops.Code
+			if err != nil {
+				got = ops.CodeOf(err)
+			}
+			if got != want {
+				t.Errorf("after %s drops Portishead, %s's upload: code = %q (%v), want %q", step.dropped, member, got, err, want)
+			}
+		}
+	}
+}
+
+// An artist's row that no upload carries keeps its first carrier until an
+// upload credits the artist again, and that upload then takes the row.
+// Fixture state: memberA's subA credits Portishead and memberB's subComp
+// credits Beth Gibbons, each row with its photo. One round swaps the two,
+// so subA drops Portishead before subComp carries it. subComp then drops
+// it with no carrier left, and memberA's subB arrives crediting it.
+//
+// Mutation: a row with no carrier keeps its first one for good.
+func TestUncarriedRowGoesToTheNextCarrier(t *testing.T) {
+	f := newArtistFixture(t)
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100, credits: [][2]string{{portishead, "Portishead"}}})
+	f.seed(t, submission{id: subComp, member: memberB, unit: "album", st: "accepted", at: 200, credits: [][2]string{{beth, "Beth Gibbons"}}})
+	f.fill(t)
+	f.givePhoto(t, solid(t, 600, 600, green))
+
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}})
+	f.changeRelease(t, subComp, "done", 2, [][2]string{{portishead, "Portishead"}})
+	f.fill(t)
+	if got, want := f.rows(t), []artistRow{{beth, subA, memberA}, {portishead, subComp, memberB}}; !slices.Equal(got, want) {
+		t.Errorf("after the swap the rows are %v, want %v", got, want)
+	}
+
+	exec(t, f.h, `UPDATE album_repairs SET release_candidate = ? WHERE album_id = (SELECT id FROM albums WHERE submission_id = ?)`,
+		candidateJSON(t, "bbbbbbbb-0000-4000-8000-000000000002", [][2]string{{beth, "Beth Gibbons"}}), mustID(t, subComp))
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subComp, memberB}); got != want {
+		t.Errorf("with no carrier left the row is %v, want %v", got, want)
+	}
+
+	f.seed(t, submission{id: subB, member: memberA, unit: "album", st: "accepted", at: 300, credits: [][2]string{{portishead, "Portishead"}}})
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subB, memberA}); got != want {
+		t.Errorf("after another upload credits Portishead the row is %v, want %v", got, want)
+	}
+	if n := f.photoless(t); n != 0 {
+		t.Errorf("artists with no photo = %d, want none", n)
+	}
+}
+
+// A rejected upload's carrier doesn't hold an artist's row for the member
+// who dropped it. Fixture state: memberA's subA and memberB's subComp both
+// credit Portishead, whose photo is stored, and subComp is then rejected,
+// which leaves its carrier. subA drops Portishead, and subB, which a
+// folder-admit run brought in for memberA, arrives crediting it.
+//
+// Mutation: a row passes on only when no upload at all carries it.
+func TestRejectedCarrierHoldsNoRow(t *testing.T) {
+	f := newArtistFixture(t)
+	credits := [][2]string{{portishead, "Portishead"}}
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100, credits: credits})
+	f.seed(t, submission{id: subComp, member: memberB, unit: "album", st: "accepted", at: 200, credits: credits})
+	f.fill(t)
+	f.givePhoto(t, solid(t, 600, 600, green))
+	exec(t, f.h, `UPDATE submissions SET state = 'rejected' WHERE id = ?`, mustID(t, subComp))
+
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}})
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subA, memberA}); got != want {
+		t.Errorf("with a rejected carrier left the row is %v, want %v", got, want)
+	}
+
+	f.seed(t, submission{id: subB, member: memberA, unit: "album", st: "accepted", at: 300, credits: credits})
+	exec(t, f.h, `UPDATE submissions SET job_id = ?, source = 'folder_admit' WHERE id = ?`,
+		mustID(t, "90909090909090909090909090909090"), mustID(t, subB))
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subB, ""}); got != want {
+		t.Errorf("after another upload credits Portishead the row is %v, want %v", got, want)
 	}
 }
