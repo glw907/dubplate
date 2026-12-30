@@ -1091,14 +1091,16 @@ func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *rende
 	return half
 }
 
-// judgeHalf runs the browser script over half, holds the spend and every
-// row to manifest, and returns the script's stderr.
+// judgeHalf runs the browser script over half, holds every row and the
+// spend to manifest, and returns the script's stderr.
 func judgeHalf(t *testing.T, half *renderedRun, manifest []renderedRow) []byte {
 	t.Helper()
 	stdout, stderr := half.script(t)
-	checkSpendReconciliation(t, half.log, manifest)
 	t.Logf("manifest: %d rows", len(manifest))
+	// The rows come first: a spend that is off ends the test, and a failed
+	// row's detail is what says why.
 	judgeRows(t, stdout, manifest)
+	checkSpendReconciliation(t, half.log, manifest)
 	return stderr
 }
 
