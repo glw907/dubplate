@@ -30,7 +30,8 @@ func guardLibrary(ctx context.Context, h *store.Handle, root string, fraction fl
 // guard decides whether a tree holding files regular files may be
 // synced over a catalog of tracks tracks, and returns the sync's
 // --max-delete bound. With tracks in the catalog, the bound is the
-// track count. With none, the bound is 0: a move into the archive
+// larger of the two counts, because a repair can move every file of an
+// album, and an album holds files that are not tracks. With none, the bound is 0: a move into the archive
 // counts as a delete, so no file on the remote can be archived. The
 // refusal names fraction, the share of tracks files must reach.
 func guard(root string, files, tracks int, fraction float64) (int, error) {
@@ -43,7 +44,7 @@ func guard(root string, files, tracks int, fraction float64) (int, error) {
 	if float64(files) < fraction*float64(tracks) {
 		return 0, fail(codeLibraryShort, "library root %s holds %d files, fewer than %g of the catalog's %d tracks", root, files, fraction, tracks)
 	}
-	return tracks, nil
+	return max(files, tracks), nil
 }
 
 // pictureArgs are the flags every rclone run over the pictures leaf

@@ -726,7 +726,7 @@ func TestBackup_StructuralRefusals(t *testing.T) {
 // TestBackup_Destinations is the join rows: for name:, name:dir, and
 // name:dir/, the stand-in's argv carries exactly the table's
 // destinations, one stamp across them, the resolved root as the sync's
-// source, and --max-delete equal to the catalog's two tracks. A
+// source, and --max-delete 2, for a catalog of two tracks and a tree of no more files. A
 // successful send is followed by the prune's own listing of
 // snapshots/ under the same destination.
 func TestBackup_Destinations(t *testing.T) {

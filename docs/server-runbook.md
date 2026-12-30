@@ -864,10 +864,13 @@ rclone remote, then sends a database snapshot. These prerequisites sit outside t
    reads `invalid remote: RCLONE_CONFIG_VAULT_REMOTE is not set`. Keep one
    remote path per server.
 4. Know the exit-7 remedy. The guard gives rclone `--max-delete` equal to the
-   catalog's track count. With zero tracks that bound is 0, and because a move
+   catalog's track count or the number of files in the library tree, whichever
+   is larger. With zero tracks that bound is 0, and because a move
    into the archive counts as a delete, any deletion from the library tree
    that the remote already holds fails every run with exit code 7 (`failed to
-   delete 1 files`), until the catalog holds tracks. A modified file still
+   delete 1 files`), until the catalog holds tracks. A library of one album can
+   also stop this way, when a repair removes more files than the tree then
+   holds. A modified file still
    archives, since only a removal reaches the delete count. To clear it by
    hand, archive the file on the remote yourself, using the same archive
    layout the sync writes:
@@ -892,9 +895,30 @@ A run sends three things, in this order:
    stored picture, covers and photos alike.
 3. A store snapshot, to `snapshots/<stamp>.db`.
 
+An album repair moves files and then records the move in the store, so one that
+ends during the library sync would leave the remote's files and the snapshot
+apart. The run checks for that:
+
+1. After the library sync, it waits up to 30 seconds, or the store's busy
+   timeout when that is shorter, for a store write still in progress. If the
+   wait runs out, the run fails with `snapshot_failed` and sends no snapshot.
+   Run the backup again.
+2. It copies the store and compares the repairs that had ended when the sync
+   started with those that the copy holds, done and refused alike.
+3. If they differ, it discards the copy, checks the library against the guard
+   again, and repeats the library sync. The pictures sync once a run.
+4. After three library syncs that each met a repair, the run fails with
+   `library_changing` and sends no snapshot. Run the backup again once the
+   repairs have finished.
+
+A repair that is still open, or an album added during the run, never causes a
+repeat.
+
 A file the library sync replaces or deletes moves to `archive/<stamp>/` on
-the remote, and the archive prune removes it with the run's other archived
-files. The pictures sync never replaces or deletes a remote file, so it archives
+the remote. Each repeated sync takes a later stamp, so a run can leave up to
+three archive directories, and its snapshot keeps the first stamp. The
+archive prune removes each directory whole once it's older than the archive
+retention. The pictures sync never replaces or deletes a remote file, so it archives
 nothing.
 
 The pictures step has its own guard, read before rclone starts:

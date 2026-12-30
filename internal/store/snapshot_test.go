@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -721,5 +722,44 @@ func TestPrunePreMigrateCopies(t *testing.T) {
 	want := []string{"pre-migrate-v03.db", "pre-migrate-v2.db", "pre-migrate-v4.db", "pre-restore-20260101T000000Z.db"}
 	if got := listDir(t, h.leaf.snapshotsDir); !slices.Equal(got, want) {
 		t.Errorf("snapshots = %q, want %q", got, want)
+	}
+}
+
+// TestReadBackupCopy: a backup's copy is read through a handle whose
+// writes are refused, and reading it leaves the file's bytes and
+// staging/ as they were. The store gains a row after the copy, so a read
+// that reached the store instead would count it.
+func TestReadBackupCopy(t *testing.T) {
+	errCallback := errors.New("callback stopped")
+	h := writeHandle(t, currentStore(t))
+	populateJobs(t, h, 3)
+	stage, err := h.BackupCopy(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), testInstance)
+	if err != nil {
+		t.Fatalf("BackupCopy: %v", err)
+	}
+	populateJobs(t, h, 1)
+	before, staged := hashFile(t, stage), listDir(t, h.leaf.stagingDir)
+
+	err = h.ReadBackupCopy(stage, func(copied *Handle) error {
+		var jobs int
+		if err := copied.QueryRow(deadline(t, 5*time.Second), "SELECT count(*) FROM jobs").Scan(&jobs); err != nil {
+			t.Errorf("read the copy: %v", err)
+		}
+		if jobs != 3 {
+			t.Errorf("the copy holds %d jobs, want 3", jobs)
+		}
+		if err := insertJob(deadline(t, 5*time.Second), copied, "backup"); !errors.Is(err, errReadOnly) {
+			t.Errorf("a write to the copy: %v, want errReadOnly", err)
+		}
+		return errCallback
+	})
+	if !errors.Is(err, errCallback) {
+		t.Errorf("ReadBackupCopy = %v, want the callback's own error", err)
+	}
+	if hashFile(t, stage) != before {
+		t.Error("the copy's bytes changed, want them as they were")
+	}
+	if got := listDir(t, h.leaf.stagingDir); !slices.Equal(got, staged) {
+		t.Errorf("staging/ holds %q, want %q", got, staged)
 	}
 }
