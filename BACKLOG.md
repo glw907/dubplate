@@ -1127,6 +1127,23 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#506** The waiting page can lose focus or its admin's name to an overlapping read `#bug` `#web` *(2026-12-30)*
+  An overtaken `list_waiting` read can still move focus when it lands. The page's `get_me` can discard the
+  header's good answer, so the header shows "Account" until the next read. Choosing "Waiting on you" on
+  `/waiting` itself reads nothing new, and no rendered row covers two overlapping reads. Found by PR #216.
+  Placement: unplaced.
+
+- [ ] **#505** Two artist photo cases are left open `#bug` `#catalog` *(2026-12-30)*
+  An artist id that starts with a zero byte fails a database check and stops later corrections every round. An
+  upload rejected just after the walk picks it as the next owner still gets the photo. Found by PR #214.
+  Placement: unplaced.
+
+- [ ] **#504** Undoing a repair can restore an album that lacks a song `#bug` `#import` *(2026-12-30)*
+  `undoRepair` (`internal/intake/repair_recovery.go`) can delete the repaired album from the library and put
+  back an already damaged old copy. A damaged song that isn't empty also counts as in the library. Found by
+  PR #213.
+  Placement: unplaced.
+
 - [ ] **#503** The runbook puts the sign-in token in the query string `#bug` `#infra` *(2026-12-30)*
   `docs/server-runbook.md:768` says `?t=`. Record 0082 moved the token to the fragment. Found by PR #217.
   Placement: unplaced.
