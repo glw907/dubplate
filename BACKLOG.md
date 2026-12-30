@@ -329,26 +329,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   `chrony-wait.service` is disabled on orpheus, so `time-sync.target` is reached before the clock is set and the serve unit's `After=time-sync.target` (task `serve-unit` of docs/specs/2026-12-21-launch-hardening.md) orders nothing. The change belongs to household-it's `dubplate-host` role. Found by the launch-hardening spec's research.
   Placement: milestone launch.
 
-- [ ] **#395** Cap the share links each member can mint `#improvement` `#security` *(2026-12-19)*
-  A member can mint many share links to one album, and each link has its own listener pause, so together they pass the pause with no per-member bound (`internal/share`). Found by the `shares` review (PR #136).
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
-  Placement: milestone launch.
-
-- [ ] **#396** Stop a re-added member's old shares serving again `#bug` `#security` *(2026-12-19)*
-  Removing a member never sets `deleted_at` on their shares (`internal/member/roster.go`), so adding the same member back makes their unexpired shares serve again with the old tokens. Found by the `share-route` review (PR #138).
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task removal-cleanup (2026-12-21).
-  Placement: milestone launch.
-
-- [ ] **#397** Count a cookieless listener once, not once per audio request `#bug` `#infra` *(2026-12-19)*
-  A visitor with no cookie is counted as a new listener on every audio request (`internal/share/route.go`), which spends the share's listener budget and can trip the pause for one real person. Related in the same reviews: an IPv6 client on a /48 or larger spreads load across limiter buckets, the limiter caps request rate and not open connections, and one listener counts twice across networks. Found by PRs #138 and #139.
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
-  Placement: milestone launch.
-
-- [ ] **#398** Stop one wrong token or a stale app locking a member out of sign-in `#bug` `#security` *(2026-12-19)*
-  The member sign-in limit in `internal/apppass/limit.go` is keyed on the username alone, so one wrong token a minute, or a lost phone still polling with a removed password, keeps that member's token sign-in refused, and one stale app behind a home router can spend the address limit for everyone there. The review asked whether to key the limit on member plus address. Found by the `sign-in` review (PR #123).
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task signin-key (2026-12-21).
-  Placement: milestone launch.
-
 - [ ] **#399** Bound successful media requests `#bug` `#security` *(2026-12-19)*
   Nothing limits successful media requests on the single writer. The range case is metered: a request that starts after byte 0 adds its bytes and no track (`internal/volume/meter.go:141-158`), so what is left is a rate bound on media requests. Found by the `meter` review (PR #133).
   Taken by spec docs/specs/2026-12-21-launch-hardening.md, task media-bound (2026-12-21).
@@ -376,11 +356,6 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 - [ ] **#390** Contain ffmpeg's parse of uploaded audio `#improvement` `#security` *(2026-12-18)*
   ffmpeg parses uploaded audio with all of serve's access, so a crafted file that reaches a decoder bug runs with the server's reach. The fix is a separate unit or Landlock. It lands before launch. Found by the `copies-encode` review (PR #128, finding M2).
-  Placement: milestone launch.
-
-- [ ] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18)*
-  Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task copy-cap (2026-12-21).
   Placement: milestone launch.
 
 - [ ] **#383** Require a recent sign-in to mint an app password `#improvement` `#security` *(2026-12-18)*
@@ -659,7 +634,7 @@ Items that wait for work on a named path.
 
 - [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
   Nested extras directories are not synced before the plan, so a power loss can drop a nested extra, and recovery then stops for an admin. Found by `admit-recovery` (PR #106).
-  Placement: on touch `internal/catalog/`.
+  Placement: on touch `internal/intake/admit.go`.
 
 - [ ] **#360** Re-check extras against the gate at admission `#bug` `#pipeline` *(2026-12-16)*
   No extra has a gate hash, so a staged extra that changed after the gate read it is admitted. It predates `admit-recovery`, which found it (PR #106). Record 0072 and the extras that no quota charges are the same question, and `admit-unlisted`'s review found that one (PR #101).
@@ -1170,11 +1145,6 @@ Swept first. Each sweep places these items or drops them.
   `notify` in `internal/volume/notice.go` and in `internal/share/notice.go` repeats the loop `adminmail.go` now holds, so a fix to one can miss the others. PR #204.
   Placement: unplaced.
 
-- [ ] **#498** Stop the upload tests writing about 4 GB of test log `#bug` `#infra` *(2026-12-29)*
-  A cacheable `go test ./internal/intake`, the form `make test` and the gate's scoped leg run, writes about 4 GB of test
-  log to `/tmp`. Overlapping or killed runs fill the workstation's 16 GB tmpfs. `-count=1` avoids it.
-  Placement: unplaced.
-
 - [ ] **#486** Keep the header's focus ring clear of the current page's red line in forced colors `#bug` `#web` `#a11y` *(2026-12-28)*
   In forced colors the current place's focus ring touches the line, and no rendered row checks that ring. A comment
   at `web/scripts/gates/g9.ts:583` also counts 94 pairs where the gate counts 96. Found by `one-row-header` (PR #205).
@@ -1343,17 +1313,8 @@ Swept first. Each sweep places these items or drops them.
   The `album_notes` table keys on `album_id` with one `user_id`, so an admin's edit makes the admin the note's author. Hiding a removed member's note then follows the last writer, not the member who wrote it. Decide before `note-ops` and `albums-admin` build on it. Found by the `schema` security review (PR #141).
   Placement: unplaced.
 
-- [ ] **#424** Delete a removed member's editor rows inside the roster's removal transaction `#bug` `#security` `#streamer` *(2026-12-20)*
-  Record 0091 deletes a removed member's `playlist_collaborators` rows at removal. If that delete runs outside the roster's removal transaction, as `Revoke` runs inside it, a crash between them revives the grant. Owners: `playlist-ops` and the roster code. Found by the `schema` security review (PR #141).
-  Placement: unplaced.
-
 - [ ] **#425** Bound an id list and refuse a bad collaborator before the by-id reads `#improvement` `#security` `#streamer` *(2026-12-20)*
   `SongsByID`, `AlbumsByID`, and `ArtistsByID` bind at most 500 ids a statement, but a handler must cap an id list from outside input before calling them, and must refuse a collaborator who is the playlist's owner or a removed member. Owners: the `playlists`, `playlist-edits`, and `play-queue` tasks. Found by the `schema` security review (PR #141).
-  Placement: unplaced.
-
-- [ ] **#406** Open a served path without blocking on a FIFO `#bug` `#security` *(2026-12-19)*
-  `openRegular` in `internal/subsonic/media.go` calls `root.Open` before the regular-file check, so a FIFO planted in a served path blocks the request goroutine. The leaf is 0700 and service-owned. Found by the `stream-copies` review (PR #132).
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md: tasks share-caps (the share route) and media-bound (`openRegular`) (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#407** Make folder ids unguessable and guard `wire_id` updates `#improvement` `#security` *(2026-12-19)*
@@ -1406,11 +1367,6 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#393** Finish adjudicating dubplate's answers against Navidrome's `seed` and `music-folders` sessions `#improvement` `#pipeline` *(2026-12-19)*
   `oracle-fix` (PR #134) took unledgered findings from 999 to 397 on `seed` and from 4,846 to 1,228 on `music-folders`, and merged with claim 1 (zero) unmet. About 17 divergence classes remain against the 12 new ledger rows the spec allowed. Zero needs more fixes plus either ledger rows that span endpoints and sessions, or a larger bound. Geoff accepted the partial merge on 2026-12-19. It also carries ledger row L-17 (the `download` id kinds, owed since slice 2), whose behavior `stream-original` built and tested.
-  Placement: unplaced.
-
-- [ ] **#388** Stop logging a refused username as typed `#bug` `#security` *(2026-12-18)*
-  `internal/subsonic/server.go` logs a refused username as typed, so a member who pastes an app password into the username field puts it in the log. Low severity, and it predates the `sign-in` task. Found in `sign-in` (PR #123).
-  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task media-bound (2026-12-21).
   Placement: unplaced.
 
 - [ ] **#389** Share the sign-in limiter with `internal/auth` `#improvement` `#infra` *(2026-12-18)*

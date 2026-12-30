@@ -22,8 +22,13 @@ build-linux:
 UNCACHED_TESTS := TestLayering TestGateBuildsOnEveryPlatform
 UNCACHED_RE := TestLayering|TestGateBuildsOnEveryPlatform
 
+# A cacheable run logs every file a test opens. For internal/intake that
+# fills about 4 GB of temp space, so that whole package runs uncached.
+INTAKE_PKG := github.com/glw907/dubplate/internal/intake
+
 test:
-	go test ./...
+	go test $$(go list ./... | grep -vFx '$(INTAKE_PKG)')
+	go test -count=1 $(INTAKE_PKG)
 	@out="$$(go test -count=1 -v -run '^($(UNCACHED_RE))$$' ./internal/archtest ./internal/intake/gate 2>&1)" \
 		|| { printf '%s\n' "$$out"; exit 1; }; \
 	for t in $(UNCACHED_TESTS); do \

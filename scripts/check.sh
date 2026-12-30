@@ -691,7 +691,9 @@ if [ "$mode" = "reduced" ]; then
     if ! go vet "${changed_packages[@]}"; then
       status=1
     fi
-    if ! go test "${changed_packages[@]}"; then
+    # -count=1 turns caching off. A cacheable run logs every file a test
+    # opens, which for internal/intake fills about 4 GB of temp space.
+    if ! go test -count=1 "${changed_packages[@]}"; then
       status=1
     fi
   fi
