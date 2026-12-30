@@ -142,7 +142,6 @@
    */
   :where(.nav-count) {
     --badge-bg: var(--color-primary);
-    flex: none;
     min-width: var(--size);
     padding-inline: calc(var(--size) / 4 - var(--border));
     border-color: var(--color-primary);

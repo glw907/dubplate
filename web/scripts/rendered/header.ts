@@ -125,6 +125,16 @@ async function countMark(page: Page): Promise<{ text: string; solid: boolean } |
 /** A menu's items in order, its group title included, whether it is open or not. */
 const itemsOf = async (panel: Locator) => (await panel.locator('li').allTextContents()).map((t) => t.trim());
 
+/** Signs `context` in as the member and opens Your albums, with what `get_me` answered and whether the header shows it. */
+async function visitAsMember(kit: Kit, context: BrowserContext) {
+  await kit.signIn(context, 'member');
+  const answered = context.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/v1/get_me'), timeout: 10_000 });
+  const { page: theirs } = await kit.visit(context, 'albums');
+  const body = (await (await answered).json()) as Record<string, unknown>;
+  const memberReady = await appears(theirs.locator('.site-header').getByRole('button', { name: String(body.display_name), exact: true }));
+  return { theirs, body, memberReady };
+}
+
 /** Each visible link in `scope`, as its label and its path under the base. */
 function links(scope: Locator, base: string): Promise<string[][]> {
   return scope
@@ -315,14 +325,10 @@ export async function headerRows(kit: Kit): Promise<void> {
 
     const other = await kit.browser.newContext();
     try {
-      await kit.signIn(other, 'member');
-      const answered = other.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/v1/get_me'), timeout: 10_000 });
-      const { page: theirs } = await kit.visit(other, 'albums');
-      const body = (await (await answered).json()) as Record<string, unknown>;
-      const memberRead = await appears(theirs.locator('.site-header').getByRole('button', { name: String(body.display_name), exact: true }));
+      const { theirs, body, memberReady } = await visitAsMember(kit, other);
       const member = { mark: await countMark(theirs), items: await itemsOf(panelOf(theirs)) };
       return {
-        fixture: ready && adminRead && memberRead && body.admin === false,
+        fixture: ready && adminRead && memberReady && body.admin === false,
         property:
           same(three, { says: true, mark: { text: '3', solid: true }, items: adminItems('3') }) &&
           same(none, { says: true, mark: null, items: ADMIN_ITEMS }) &&
@@ -768,11 +774,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
 
     const other = await kit.browser.newContext();
     try {
-      await kit.signIn(other, 'member');
-      const answered = other.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/v1/get_me'), timeout: 10_000 });
-      const { page: theirs } = await kit.visit(other, 'albums');
-      const body = (await (await answered).json()) as Record<string, unknown>;
-      const memberReady = await appears(theirs.locator('.site-header').getByRole('button', { name: String(body.display_name), exact: true }));
+      const { theirs, body, memberReady } = await visitAsMember(kit, other);
       want('the member is read', [memberReady, body.admin], [true, false]);
       want("a member's menu", await reader(theirs), { name: String(body.display_name), items: MEMBER_ITEMS });
       const theirPanel = await openNameMenu(theirs);
