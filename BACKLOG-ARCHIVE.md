@@ -2,6 +2,45 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#479** Keep a repair folder when its album is missing from the library `#bug` `#pipeline` *(2026-12-28 → 2026-12-30)*
+  Restore an older database and its library files, crash while a repair repeats, then restore the newer database.
+  It records the repair as finished, so `cleanRepairs` (`internal/intake/`) removes the folder, then the server's
+  only copy. PR #192 found it, and Geoff approved merging with it open, to fix before 0.8. Also say in
+  `docs/server-runbook.md` "After a restore" what to do with a kept repair folder.
+  Done: PR #213 (music safety).
+
+- [x] **#480** Stop a copy-only backup from miscounting or half-copying a repair `#bug` `#pipeline` *(2026-12-28 → 2026-12-30)*
+  `backup.go:141` copies the library before the store, and `guard.go:52` counts repairs toward `--max-delete` on a
+  copy-only remote. Left alone, a repair during a backup can leave a mismatched copy or stop the run. PR #187.
+  Done: PR #220 (music safety).
+
+- [x] **#488** Sync and clean up a new artist directory `#bug` `#pipeline` *(2026-12-29 → 2026-12-30)*
+  `makeParent` in `internal/intake/admit.go` does not sync the parent of a new artist directory, so a power loss just after a move or an admission can lose the album on some filesystems. A refused admission can also leave the directory empty. PRs #201 and #202.
+  Done: PR #219 (music safety).
+
+- [x] **#489** Look in the library before closing an ended upload's entry `#bug` `#pipeline` *(2026-12-29 → 2026-12-30)*
+  `finish` in `internal/intake/admit.go` closes the entry of a submission that already ended without looking in the library, and the start commit does the same. After a lost commit and a restart that expires the submission, its files stay there with no rows. PR #201.
+  Done: PR #221 (music safety).
+
+- [x] **#490** Keep the lossy sweep from failing a song that moved `#bug` `#pipeline` *(2026-12-29 → 2026-12-30)*
+  `sweepTracks` in `internal/copies/sweep.go` reads every path once, then encodes for as long as the backlog lasts. A song moved meanwhile is marked failed and gets no lossy copy until a restart. PR #202.
+  Done: PR #212 (music safety).
+
+- [x] **#491** Count an open repair's folder as taken `#bug` `#pipeline` *(2026-12-29 → 2026-12-30)*
+  `PlaceAlbum` in `internal/catalog/layout.go` does not count an open repair's `final_dir`. While a cut-short move cannot settle, an upload of the same artist and title fails at each pass. PR #202.
+  Done: PR #211 (music safety).
+
+- [x] **#354** Check the 32-hex fallback in `PlaceTracks` `#bug` `#pipeline` *(2026-12-16 → 2026-12-30)*
+  `internal/catalog/layout.go`'s `PlaceTracks` doesn't check its 32-hex fallback directory. When albums already lie at
+  both `Tracks/<8 hex>` and `Tracks/<32 hex>`, that upload is refused at its rename on every sweep. It fails safe and
+  alerts by stall mail, and only a member who crafts album names after their own submission id reaches it. Found by
+  `admit-tracks`' security review (PR #108, Low).
+  Done: PR #211 (music safety).
+
+- [x] **#492** Fetch photos for the artists of a changed release `#bug` `#pictures` *(2026-12-29 → 2026-12-30)*
+  `fillArtists` in `internal/pictures/artists.go` skips an upload that already has artist rows, so the artists of an album's new release get no photo until another upload credits them. PR #206.
+  Done: PR #214 (music safety).
+
 - [x] **#498** Stop the upload tests writing about 4 GB of test log `#bug` `#infra` *(2026-12-29 → 2026-12-29)*
   A cacheable `go test ./internal/intake`, the form `make test` and the gate's scoped leg run, writes about 4 GB of test
   log to `/tmp`. Overlapping or killed runs fill the workstation's 16 GB tmpfs. `-count=1` avoids it.
