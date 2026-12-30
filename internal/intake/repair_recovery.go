@@ -92,28 +92,41 @@ func (in *Intake) cleanRepair(ctx context.Context, name string) error {
 	repair, err := id.Parse(name)
 	if err == nil {
 		if closed, err = catalog.RepairClosed(ctx, in.cfg.Store, repair); err != nil {
-			return err
+			return fmt.Errorf("keep %s: %w", folder, err)
 		}
 	}
 	if !closed {
 		in.cfg.Log.Warn("intake: kept the folder of a repair that never finished", "folder", folder)
 		return nil
 	}
-	dir, tracks, err := catalog.RepairPlace(ctx, in.cfg.Store, repair)
-	if err != nil {
-		return err
-	}
-	if err := in.checkPlaced(tracks); err != nil {
-		in.cfg.Log.Warn("intake: kept the folder of a closed repair, whose album isn't whole in the library",
-			"folder", folder, "place", filepath.Join(in.cfg.Library, dir), "cause", err.Error())
+	if !in.albumPlaced(ctx, repair) {
 		return nil
 	}
 	return in.root.RemoveAll(folder)
 }
 
-// checkPlaced confirms that the library holds a regular file at each of
-// tracks, an album's paths under it. An album without a track has nothing
-// to confirm it by, and fails.
+// albumPlaced reports whether the library holds the whole album of
+// repair, so that the repair's files in staging aren't its only copy. The
+// caller keeps them when it doesn't, or when that can't be read, and the
+// log says so.
+func (in *Intake) albumPlaced(ctx context.Context, repair id.ID) bool {
+	folder := repairDir(repair)
+	album, err := catalog.RepairPlace(ctx, in.cfg.Store, repair)
+	if err != nil {
+		in.cfg.Log.Warn("intake: kept the folder of a repair, whose album can't be read", "folder", folder, "cause", err.Error())
+		return false
+	}
+	if err := in.checkPlaced(album.Tracks); err != nil {
+		in.cfg.Log.Warn("intake: kept the folder of a repair, whose album isn't whole in the library", "folder", folder,
+			"state", album.State, "place", filepath.Join(in.cfg.Library, album.Dir), "cause", err.Error())
+		return false
+	}
+	return true
+}
+
+// checkPlaced confirms that the library holds a regular file, and not an
+// empty one, at each of tracks, an album's paths under it. An album
+// without a track has nothing to confirm it by, and fails.
 func (in *Intake) checkPlaced(tracks []string) error {
 	if len(tracks) == 0 {
 		return errors.New("the database lists no track of the album")
@@ -130,6 +143,9 @@ func (in *Intake) checkPlaced(tracks []string) error {
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s isn't a regular file", track)
+		}
+		if info.Size() == 0 {
+			return fmt.Errorf("%s is empty", track)
 		}
 	}
 	return nil
@@ -176,7 +192,7 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 		}); err != nil {
 			return err
 		}
-		in.removeBuild(r.ID)
+		in.removeBuild(ctx, r.ID)
 		return nil
 	}
 

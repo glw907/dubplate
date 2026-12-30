@@ -182,15 +182,36 @@ func (in *Intake) refuseRepair(ctx context.Context, r catalog.Repair, cause erro
 	}
 	in.cfg.Log.Warn("intake: a repair failed and left its album as it was",
 		"repair", r.ID.String(), "album", r.Album.String(), "cause", cause.Error())
-	in.removeBuild(r.ID)
+	in.removeBuild(ctx, r.ID)
 	return nil
 }
 
-// removeBuild removes repair's build, and its folder once that is empty,
-// so an old directory put there is never removed with it. A failure is
-// logged.
-func (in *Intake) removeBuild(repair id.ID) {
-	err := in.root.RemoveAll(repairBuildDir(repair))
+// errBuildKept reports a build that clearBuild left in staging.
+var errBuildKept = errors.New("the repair's last build may be the album's only copy")
+
+// clearBuild removes repair's build if it has one. A build whose album
+// isn't whole in the library stays, since a restore can leave it the
+// album's only copy, and the error is then errBuildKept.
+func (in *Intake) clearBuild(ctx context.Context, repair id.ID) error {
+	dir := repairBuildDir(repair)
+	built, err := present(in.root, dir)
+	if err != nil || !built {
+		return err
+	}
+	if !in.albumPlaced(ctx, repair) {
+		return errBuildKept
+	}
+	return in.root.RemoveAll(dir)
+}
+
+// removeBuild clears repair's build, and removes its folder once that is
+// empty, so an old directory put there is never removed with it. A
+// failure is logged.
+func (in *Intake) removeBuild(ctx context.Context, repair id.ID) {
+	err := in.clearBuild(ctx, repair)
+	if errors.Is(err, errBuildKept) {
+		return
+	}
 	if err == nil {
 		err = in.root.Remove(repairDir(repair))
 	}
@@ -334,7 +355,7 @@ func (in *Intake) readRepair(lib *os.Root, r catalog.Repair) (b *built, dirs []s
 // directory it made.
 func (in *Intake) writeRepair(ctx context.Context, lib *os.Root, r catalog.Repair, b *built, dirs []string, cover []byte) error {
 	dir := repairBuildDir(r.ID)
-	if err := in.root.RemoveAll(dir); err != nil {
+	if err := in.clearBuild(ctx, r.ID); err != nil {
 		return fmt.Errorf("clear the repair's build directory: %w", err)
 	}
 	made := []string{".", repairsDir, repairDir(r.ID)}

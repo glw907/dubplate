@@ -45,21 +45,21 @@ func TestRepairPlace(t *testing.T) {
 			plantTracks(t, h, "lib", tt.rels...)
 			plantTracks(t, h, "other", "Artist/Album/01 Another.flac")
 
-			dir, tracks, err := RepairPlace(deadline(t), h, plantRepair(t, h, "lib"))
+			got, err := RepairPlace(deadline(t), h, plantRepair(t, h, "lib"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if dir != "lib/Artist/Album" {
-				t.Errorf("the album's directory = %q, want %q", dir, "lib/Artist/Album")
+			if got.State != "done" || got.Dir != "lib/Artist/Album" {
+				t.Errorf("the repair is %q and its album at %q, want %q at %q", got.State, got.Dir, "done", "lib/Artist/Album")
 			}
-			if !slices.Equal(tracks, tt.want) {
-				t.Errorf("its tracks = %q, want %q", tracks, tt.want)
+			if !slices.Equal(got.Tracks, tt.want) {
+				t.Errorf("its tracks = %q, want %q", got.Tracks, tt.want)
 			}
 		})
 	}
 
 	t.Run("no such repair", func(t *testing.T) {
-		if _, _, err := RepairPlace(deadline(t), openStore(t), id.New()); err == nil {
+		if _, err := RepairPlace(deadline(t), openStore(t), id.New()); err == nil {
 			t.Error("a repair the journal doesn't hold has a place, want an error")
 		}
 	})

@@ -988,30 +988,88 @@ re-run any `settings reset` the same way. Then check `member list`.
 
 A database restored without its library can name an album the library doesn't
 hold. When a repair of that album left its files in staging, the server keeps
-them and logs `kept the folder of a closed repair` on each pass. The record's
-`folder` is the repair's folder under staging, `repair/<id>`. Its `place` is
-the album's folder in the library, and its `cause` is what the check found.
-Staging is in no backup, so that folder can be the only copy of the album. If
-the cause is that the server couldn't open or read the library, fix that first,
-since the album may be in place. Otherwise, put the album back:
+them and logs `kept the folder of a repair, whose album isn't whole in the
+library`. The record's `folder` is the repair's folder under staging,
+`repair/<id>`. Its `state` says how the repair ended, its `place` is the album's
+folder in the library, and its `cause` is what the check found.
 
-1. Stop the server: `sudo systemctl stop dubplate-server-serve.service`.
+An album's name comes from a member or a tag, and it can hold characters the
+shell acts on. To use a path from the log in a command, write it in Bash's
+`$'...'` form:
+
+1. If the log put the value in double quotes, take those two quotes off.
+   Otherwise, change each `\` in it to `\\`.
+2. Change each `'` to `\'`.
+3. Put `$'` before it and `'` after it.
+
+For example, `place="/srv/music/Boston/Don't Look Back"` becomes
+`$'/srv/music/Boston/Don\'t Look Back'`.
+
+Staging is in no backup, so that folder can be the only copy of the album. If
+the cause is that the server couldn't open or read the library or the database,
+fix that first, since the album may be in place. Otherwise, put the album back:
+
+1. Stop the server: `sudo systemctl stop dubplate-server-serve.service`. Stop any
+   timer that runs `dubplate-server backup` too, since a backup taken now can
+   move the album out of the backup's `library/`. Check that no backup is
+   running. Start that timer again once the album plays.
 2. Copy the whole `repair/<id>` folder to a directory outside staging and the
-   library. The server deletes the folder once every song is in place, and it
-   checks the songs by name only.
+   library. If the log names more than one folder with the same `place`, copy
+   each, and use the folder with the newest date in step 4. The server deletes
+   them once every song is in place, and it doesn't check what a song holds, or
+   look for scans and `cover.jpg`.
 3. If a folder is already at `place`, move it out of the library too. A move
    onto a folder that exists would put the album inside it. If the parent folder
    of `place` is missing, make it, owned by `music`.
-4. If `repair/<id>/new` exists, move it to `place`. Otherwise, copy the album's
-   folder from the backup's `library/` to `place`. Use `repair/<id>/old` only
-   when the backup lacks the album. That keeps the music, but its names and tags
-   may differ from the database, and a later repair may refuse it.
+4. Put one copy of the album at `place`, the first of these that exists:
+   - When `state` is `done`, the database describes the new files. Move
+     `repair/<id>/new` there, or copy the album's folder from the backup's
+     `library/`, or move `repair/<id>/old`.
+   - When `state` is anything else, the database describes the files from before
+     the repair, and `new` may be a build the server turned down. Copy the
+     album's folder from the backup's `library/`, or move `repair/<id>/old`, or
+     move `repair/<id>/new`.
+
+   If the backup's `library/` lacks the album, look in its `archive/` before you
+   go on to the next copy. The last copy in each list keeps the music, but its
+   names and tags may differ from the database, and a later repair may refuse it.
 5. Make `music` the owner of the album's folder and everything in it.
 6. Start the server: `sudo systemctl start dubplate-server-serve.service`. Its
    next pass removes the rest of `repair/<id>`. If the log names the folder
-   again, a song the database lists is still missing, and `cause` names it.
+   again, a song the database lists is still missing or empty, and `cause` names
+   it.
 
-Keep the copy from step 2 until the album plays.
+Keep the copies from step 2 and the folder from step 3 until every song of the
+album plays to its end.
+
+Three other records name a repair but no `place`:
+
+- `kept the folder of a repair, whose album can't be read` means the server
+  couldn't read the database. Fix that first. The next pass then removes the
+  folder or logs its `place`.
+- `kept the folder of a repair that never finished` means the restored database
+  doesn't hold that repair, or holds it as still open. The tags of the songs in
+  `old` or `new` name the album, so look it up in dubplate:
+  - If every song plays to its end, delete the folder.
+  - If dubplate doesn't list the album, the database is older than the album,
+    and the library may still hold its files. Copy the whole `repair/<id>` folder
+    to a directory outside staging and the library. If the library has a folder
+    for the album, move it out too, because the server won't add an album over a
+    folder that is already there. Add the album from the folder you moved out, or
+    else from the copy of `new`, or of `old` when there is no `new`. The steps
+    are in [Bring in music already on disk](#bring-in-music-already-on-disk).
+  - If dubplate lists it but a song is missing, find the album's folder in the
+    backup's `library/`, or in its `archive/` when a repair moved the album
+    since. Its path under `library/` or `archive/<stamp>/` is its place in the
+    library. Follow the same steps from step 1, with the order for a repair that
+    isn't `done`.
+
+  Delete the folder in staging yourself once the album plays, since the server
+  keeps one that its database doesn't know. Keep your copies until you have also
+  checked the album's scans, which `folder-admit` leaves behind.
+- `a repair is unfinished` means the server tries that repair again on its next
+  pass. When its `cause` is that the album is neither in the library nor in
+  staging, look for `repair/<id>/new`, and put the album back the same way.
 
 ## Deploy
 

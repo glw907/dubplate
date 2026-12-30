@@ -444,7 +444,7 @@ func TestRepairRecovery(t *testing.T) {
 
 // TestKeepRepairOfAMissingAlbum: a pass removes the folder of a closed
 // repair only while every track the database lists for its album lies in
-// the library as a regular file. Fixture state for each: an album whose
+// the library as a file that isn't empty. Fixture state for each: an album whose
 // repair ended done, which gave it another directory, or refused, and
 // that repair's folder back in staging with the old copy and the build,
 // as after a newer database is restored over a repair cut short. The
@@ -461,7 +461,9 @@ func TestKeepRepairOfAMissingAlbum(t *testing.T) {
 		name string
 		// library changes the library, where the album lies at c.final.
 		library func(t *testing.T, f *admitFixture, c *cutRepair)
-		removed bool
+		// back is what the album holds once its files are put back, nil
+		// when they aren't and the folder stays.
+		back func(c *cutRepair) map[string]string
 	}{
 		{name: "album folder gone",
 			library: func(t *testing.T, _ *admitFixture, c *cutRepair) { removeAll(t, c.final) }},
@@ -481,6 +483,11 @@ func TestKeepRepairOfAMissingAlbum(t *testing.T) {
 					t.Fatal(err)
 				}
 			}},
+		{name: "one song empty",
+			library: func(t *testing.T, f *admitFixture, c *cutRepair) {
+				removeAll(t, filepath.Join(c.final, song))
+				f.overwrite(t, filepath.Join(c.final, song), nil)
+			}},
 		{name: "library unreadable",
 			library: func(t *testing.T, f *admitFixture, _ *cutRepair) {
 				if err := os.Chmod(f.library, 0); err != nil {
@@ -488,10 +495,15 @@ func TestKeepRepairOfAMissingAlbum(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = os.Chmod(f.library, 0o750) }) //nolint:gosec // As the server makes it.
 			}},
-		{name: "put back", removed: true,
+		{name: "put back", back: func(c *cutRepair) map[string]string { return c.built },
 			library: func(t *testing.T, _ *admitFixture, c *cutRepair) {
 				removeAll(t, c.final)
 				rename(t, c.build, c.final)
+			}},
+		{name: "old copy put back", back: func(c *cutRepair) map[string]string { return c.before },
+			library: func(t *testing.T, _ *admitFixture, c *cutRepair) {
+				removeAll(t, c.final)
+				rename(t, c.old, c.final)
 			}},
 	} {
 		for _, state := range []string{"done", "refused"} {
@@ -517,18 +529,74 @@ func TestKeepRepairOfAMissingAlbum(t *testing.T) {
 				rename(t, aside, folder)
 				tc.library(t, f, c)
 
-				if tc.removed {
+				if tc.back != nil {
 					f.pass(t)
 					f.assertNoRepairFiles(t)
-					if got := fileSums(t, c.final); !maps.Equal(got, c.built) {
-						t.Errorf("the album holds %v, want the build %v", got, c.built)
+					if got, want := fileSums(t, c.final), tc.back(c); !maps.Equal(got, want) {
+						t.Errorf("the album holds %v, want %v", got, want)
 					}
 					return
 				}
 				for range 2 {
 					record := strings.ReplaceAll(f.assertKept(t, c, c.built), `"`, "") // A value with a space is quoted.
-					if !strings.Contains(record, " place="+c.final+" cause=") {
-						t.Errorf("the record %q doesn't name the album's place %s", record, c.final)
+					if !strings.Contains(record, " state="+state+" place="+c.final+" cause=") {
+						t.Errorf("the record %q doesn't name the state %s and the place %s", record, state, c.final)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestKeepBuildOfAMissingAlbum: a repair that isn't closed yet keeps its
+// build while the library lacks a track of its album, whether a pass
+// queues it again or refuses it. Fixture state for each: a repair whose
+// build is whole in staging with no old copy beside it, under a row in
+// the state named, as after an older database is restored without its
+// library. The library is then changed as the case says.
+//
+// Mutations: build-unlooked, a repair's build is removed without a look
+// in the library; build-cleared, a new build clears the last one without
+// that look.
+func TestKeepBuildOfAMissingAlbum(t *testing.T) {
+	first, _ := keptPicture(t, 40)
+	for _, tc := range []struct {
+		name    string
+		library func(t *testing.T, dir string)
+	}{
+		{"album folder gone", removeAll},
+		{"folder empty", func(t *testing.T, dir string) {
+			removeAll(t, dir)
+			if err := os.Mkdir(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"one song gone", func(t *testing.T, dir string) { removeAll(t, filepath.Join(dir, "02 Sour Times.flac")) }},
+		{"one song empty", func(t *testing.T, dir string) {
+			if err := os.Truncate(filepath.Join(dir, "02 Sour Times.flac"), 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		for _, state := range []string{"waiting", "building", "open"} {
+			t.Run(tc.name+"/"+state, func(t *testing.T) {
+				f, shelf, m := coverFixture(t)
+				c := cutShort(t, f, shelf, f.admittedWith(t, shelf, m, 1, first), false)
+				if state != "open" {
+					f.exec(t, `UPDATE album_repairs SET state = ?, from_dir = NULL, build_dir = NULL, final_dir = NULL, built = NULL`, state)
+				}
+				tc.library(t, c.from)
+				repair := filepath.Base(filepath.Dir(c.build))
+
+				for _, pass := range []string{"first", "next"} {
+					var logged bytes.Buffer
+					f.in.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
+					f.pass(t)
+					if got := fileSums(t, c.build); !maps.Equal(got, c.built) {
+						t.Fatalf("after the %s pass the build holds %v, want %v", pass, got, c.built)
+					}
+					if !strings.Contains(logged.String(), repair) {
+						t.Errorf("the %s pass logged nothing of repair %s:\n%s", pass, repair, logged.String())
 					}
 				}
 			})
