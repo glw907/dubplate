@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/glw907/dubplate/internal/id"
 )
 
 // The fixtures below pin everything the nonce rows depend on. The nonce
@@ -127,7 +129,7 @@ func TestFailedMACNeverReachesNonceStore(t *testing.T) {
 	nonces := newNonceStore(t, stateDir, fixtureRetention, nonceClock)
 
 	current := []byte(currentFixture)
-	value, _, err := MintLink(current, "member@example.com", nonceClock, fixtureExpiry)
+	value, _, err := MintLink(current, "member@example.com", id.ID{}, nonceClock, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink: %v", err)
 	}
@@ -243,7 +245,7 @@ func TestRecordOutlivesItsToken(t *testing.T) {
 	nonces := newNonceStore(t, stateDir, shortRetention, nonceClock)
 
 	current := []byte(currentFixture)
-	value, tok, err := MintLink(current, "member@example.com", nonceClock, fixtureExpiry)
+	value, tok, err := MintLink(current, "member@example.com", id.ID{}, nonceClock, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink: %v", err)
 	}

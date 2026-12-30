@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 )
 
@@ -17,14 +18,14 @@ const (
 	// linkVersion labels the field layout, on the wire and inside the
 	// MAC. A new layout takes a new label, so an older token is never
 	// read with the new layout's meanings.
-	linkVersion = "dubplate-link-1"
+	linkVersion = "dubplate-link-2"
 
 	// linkPurpose separates the link's MAC from the session's, so a
 	// session value handed to the link verifier fails the MAC under a
 	// shared secret.
 	linkPurpose = "dubplate/magic-link"
 
-	linkFieldCount = 5
+	linkFieldCount = 6
 )
 
 const (
@@ -64,21 +65,27 @@ type LinkToken struct {
 	// Nonce is the single-use value the caller inserts into the
 	// consumed-nonce store after verification.
 	Nonce [nonceLength]byte
+
+	// Open is the submission the member asked to open, or the zero id
+	// for none. Nothing has looked it up: a verified id may name no
+	// submission, or one the member may not see.
+	Open id.ID
 }
 
 // MintLink signs a magic link for address, valid for expiry after now,
 // and returns the encoded value with the fields it carries. The address
 // is normalized here, so the MAC covers the value later lookups key on.
+// open is the submission the sign-in goes on to, or the zero id for none.
 //
 // secret is the current magic-link secret; the previous one only
-// verifies. There is no destination parameter: one would ride inside
-// the MAC under a new linkVersion, never as a free query parameter.
-func MintLink(secret []byte, address string, now time.Time, expiry time.Duration) (string, LinkToken, error) {
+// verifies. The link names no address or page to go to: an id inside
+// the MAC is all it carries (record 0100).
+func MintLink(secret []byte, address string, open id.ID, now time.Time, expiry time.Duration) (string, LinkToken, error) {
 	normalized, err := identity.NormalizeAddress(address)
 	if err != nil {
 		return "", LinkToken{}, fmt.Errorf("mint magic link: %w", err)
 	}
-	tok := LinkToken{Address: normalized, MintedAt: now.UTC().Truncate(time.Second)}
+	tok := LinkToken{Address: normalized, MintedAt: now.UTC().Truncate(time.Second), Open: open}
 	tok.ExpiresAt = tok.MintedAt.Add(expiry)
 	if _, err := rand.Read(tok.Nonce[:]); err != nil {
 		return "", LinkToken{}, fmt.Errorf("mint magic link nonce: %w", err)
@@ -132,12 +139,17 @@ func encodeLink(secret []byte, tok LinkToken) string {
 // linkFields is the field order shared by the wire encoding and the MAC
 // input, so the two cannot disagree about what was signed.
 func linkFields(tok LinkToken) [][]byte {
+	var open []byte
+	if !tok.Open.IsZero() {
+		open = []byte(tok.Open.String())
+	}
 	return [][]byte{
 		[]byte(linkVersion),
 		[]byte(tok.Address),
 		[]byte(strconv.FormatInt(tok.ExpiresAt.Unix(), 10)),
 		[]byte(strconv.FormatInt(tok.MintedAt.Unix(), 10)),
 		tok.Nonce[:],
+		open,
 	}
 }
 
@@ -163,11 +175,20 @@ func parseLink(value string) (LinkToken, [][]byte, []byte, error) {
 	if len(fields[4]) != nonceLength {
 		return LinkToken{}, nil, nil, fmt.Errorf("%w: nonce length", errLinkMalformed)
 	}
+	var open id.ID
+	if len(fields[5]) > 0 {
+		// The zero id is refused because no id is spelled as an empty
+		// field, and one meaning has one encoding.
+		if open, err = id.Parse(string(fields[5])); err != nil || open.IsZero() {
+			return LinkToken{}, nil, nil, fmt.Errorf("%w: open id", errLinkMalformed)
+		}
+	}
 
 	tok := LinkToken{
 		Address:   string(fields[1]),
 		MintedAt:  time.Unix(minted, 0).UTC(),
 		ExpiresAt: time.Unix(expires, 0).UTC(),
+		Open:      open,
 	}
 	copy(tok.Nonce[:], fields[4])
 	return tok, fields, mac, nil

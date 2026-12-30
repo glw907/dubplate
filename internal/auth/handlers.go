@@ -10,16 +10,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/member"
 )
 
 // Form fields the handlers read. Both pages post a urlencoded form,
-// so neither field is ever carried in a query string this package
-// reads.
+// so no field is ever carried in a query string this package reads.
 const (
 	addressField = "address"
 	tokenField   = "token"
+	openField    = "open"
 )
 
 // linkMailSubject and linkMailBodyTemplate are the magic-link mail's
@@ -100,13 +101,16 @@ type HandlersConfig struct {
 // This package registers no route; the method and path each is served
 // on are the mount's.
 type Handlers struct {
-	// RequestLink takes a posted address and mails it a magic link.
+	// RequestLink takes a posted address and mails it a magic link. A
+	// posted submission id rides in the link; a value that spells none
+	// is ignored, and the answer is the same either way.
 	RequestLink http.Handler
 
 	// ConsumeLink takes a posted magic-link token and, when it is
-	// valid and unconsumed, sets a session cookie. It accepts no
-	// destination: where a signed-in member lands is the page's
-	// default, never a value a request supplies.
+	// valid and unconsumed, sets a session cookie. Its answer names the
+	// submission the link carries, if any. It accepts no destination:
+	// the page builds the address it goes on to, never from a value a
+	// request supplies.
 	ConsumeLink http.Handler
 
 	// SignOut clears the session cookie. It does not revoke the
@@ -134,6 +138,9 @@ type endpoints struct {
 type answer struct {
 	Outcome      string        `json:"outcome"`
 	AdminContact *adminContact `json:"admin_contact,omitempty"`
+
+	// Open is set only beside outcomeSignedIn.
+	Open id.ID `json:"open,omitzero"`
 }
 
 type adminContact struct {
@@ -213,6 +220,7 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 		writeAnswer(w, http.StatusBadRequest, answer{Outcome: outcomeInvalid})
 		return
 	}
+	open := postedOpen(r)
 	found, err := h.cfg.Roster.Lookup(r.Context(), address)
 	known := err == nil
 	if err != nil && !errors.Is(err, member.ErrMemberNotFound) {
@@ -250,7 +258,7 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 			// deadline, which is what bounds the goroutine.
 			ctx := context.WithoutCancel(r.Context())
 			go func() {
-				if err := h.sendLink(ctx, now, vals.expiry, found.Address); err != nil {
+				if err := h.sendLink(ctx, now, vals.expiry, found.Address, open); err != nil {
 					h.logSendFailure(log, err)
 				}
 			}()
@@ -269,7 +277,7 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 		writeAnswer(w, http.StatusOK, answer{Outcome: outcomeUnknown, AdminContact: contact})
 		return
 	}
-	if err := h.sendLink(r.Context(), now, vals.expiry, found.Address); err != nil {
+	if err := h.sendLink(r.Context(), now, vals.expiry, found.Address, open); err != nil {
 		h.logSendFailure(log, err)
 		if errors.Is(err, errRateLimited) {
 			writeAnswer(w, http.StatusTooManyRequests, answer{Outcome: outcomeRateLimited})
@@ -282,13 +290,29 @@ func (h *endpoints) requestLink(w http.ResponseWriter, r *http.Request) {
 	writeAnswer(w, http.StatusOK, answer{Outcome: outcomeSent})
 }
 
+// postedOpen returns the submission id r's form names, or the zero id
+// when it names none, more than one, or something that is no id. The
+// value is neither logged nor answered, so a refused one looks to the
+// requester like none.
+func postedOpen(r *http.Request) id.ID {
+	values := r.PostForm[openField]
+	if len(values) != 1 {
+		return id.ID{}
+	}
+	open, err := id.Parse(values[0])
+	if err != nil {
+		return id.ID{}
+	}
+	return open
+}
+
 // sendLink charges the global mail ceiling, mints a link for address
-// expiring after expiry, and mails it.
-func (h *endpoints) sendLink(ctx context.Context, now time.Time, expiry time.Duration, address string) error {
+// carrying open and expiring after expiry, and mails it.
+func (h *endpoints) sendLink(ctx context.Context, now time.Time, expiry time.Duration, address string, open id.ID) error {
 	if err := h.cfg.Limiter.allowLinkMail(now); err != nil {
 		return err
 	}
-	token, _, err := MintLink(h.cfg.LinkSecret, address, now, expiry)
+	token, _, err := MintLink(h.cfg.LinkSecret, address, open, now, expiry)
 	if err != nil {
 		return err
 	}
@@ -369,7 +393,7 @@ func (h *endpoints) consumeLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value, sess, err := h.consume(r.Context(), now, r.PostForm.Get(tokenField))
+	in, err := h.consume(r.Context(), now, r.PostForm.Get(tokenField))
 	if errors.Is(err, errSettingUnreadable) {
 		failSetting(w, log, err)
 		return
@@ -379,37 +403,49 @@ func (h *endpoints) consumeLink(w http.ResponseWriter, r *http.Request) {
 		writeAnswer(w, http.StatusBadRequest, answer{Outcome: outcomeRefused})
 		return
 	}
-	http.SetCookie(w, sessionCookie(value, now, sess.ExpiresAt))
+	http.SetCookie(w, sessionCookie(in.cookie, now, in.session.ExpiresAt))
 	log.Info("auth link consumed")
-	writeAnswer(w, http.StatusOK, answer{Outcome: outcomeSignedIn})
+	writeAnswer(w, http.StatusOK, answer{Outcome: outcomeSignedIn, Open: in.open})
 }
 
-// consume verifies token and consumes its nonce, returning the signed
-// session it mints. Any non-nil error but one wrapping
+// signIn is what a consumed link yields: the session, its signed cookie
+// value, and the submission id the link carried.
+type signIn struct {
+	cookie  string
+	session Session
+	open    id.ID
+}
+
+// consume verifies token and consumes its nonce, returning the sign-in
+// it yields, zero beside any error. Any non-nil error but one wrapping
 // errSettingUnreadable is a refusal.
-func (h *endpoints) consume(ctx context.Context, now time.Time, token string) (string, Session, error) {
+func (h *endpoints) consume(ctx context.Context, now time.Time, token string) (signIn, error) {
 	tok, err := VerifyLink(h.cfg.LinkSecret, h.cfg.PreviousLinkSecret, token, now)
 	if err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
 	if _, err := h.cfg.Roster.Lookup(ctx, tok.Address); err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
 	if err := h.cfg.Epoch.checkLink(tok); err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
 	lifetime, err := readSetting(ctx, h.cfg.SessionLifetime)
 	if err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
 	absoluteCap, err := readSetting(ctx, h.cfg.SessionAbsoluteCap)
 	if err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
 	if err := h.cfg.Nonces.insert(ctx, tok.Nonce, now, tok.ExpiresAt); err != nil {
-		return "", Session{}, err
+		return signIn{}, err
 	}
-	return MintSession(h.cfg.SessionSecret, tok.Address, now, lifetime, absoluteCap)
+	cookie, sess, err := MintSession(h.cfg.SessionSecret, tok.Address, now, lifetime, absoluteCap)
+	if err != nil {
+		return signIn{}, err
+	}
+	return signIn{cookie: cookie, session: sess, open: tok.Open}, nil
 }
 
 // signOut caps and reads its body like every auth endpoint, though at

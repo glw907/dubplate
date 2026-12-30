@@ -94,6 +94,7 @@ import { coversCaptures, coversRows } from './covers.ts';
 import { headerRows, nameMenuRow, themeMenuRow } from './header.ts';
 import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
+import { WAITING } from '../../src/lib/copy/waiting.ts';
 import { afterFrames, guardedRow, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
@@ -4119,6 +4120,66 @@ async function interstitialSecondLinkRow(browser: Browser, endpoints: Endpoints)
   }
 }
 
+/**
+ * `auth/interstitial/late-answer`: the first link's `consume-link` answer
+ * is held while a second link opens in the same tab and is answered. The
+ * first answer, let go last, changes nothing: the page keeps the second
+ * link's outcome, and Continue still leads to the second link's item.
+ * Both answers are fulfilled here, never by the real handler.
+ */
+async function interstitialLateAnswerRow(browser: Browser, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/interstitial/late-answer';
+  const first = { token: 'fixture-late-answer-first', item: '0190a0000000700080000000000000a1' };
+  const second = { token: 'fixture-late-answer-second', item: '0190a0000000700080000000000000b2' };
+  const context = await browser.newContext();
+  try {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const posted: string[] = [];
+    await context.route('**/consume-link', async (route) => {
+      const token = new URLSearchParams(route.request().postData() ?? '').get('token') ?? '';
+      posted.push(token);
+      if (token === first.token) await held;
+      const item = token === first.token ? first.item : second.item;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ outcome: 'signed_in', open: item }) });
+    });
+    const base = new URL('login/link', endpoints.base).href;
+    const { visit } = await open(context, `${base}#t=${first.token}`, 'load');
+    const page = visit.page;
+    const control = page.getByRole('button', { name: INTERSTITIAL_CONTROL, exact: true });
+    await control.click({ timeout: BOOT_TIMEOUT_MS });
+    // The start-over puts the control back in its idle state, so this
+    // read proves the first link's confirm was still unanswered.
+    const waiting = (await control.getAttribute('aria-disabled')) === 'true';
+
+    await page.goto(`${base}#t=${second.token}`);
+    await page.locator('button:not([aria-disabled])', { hasText: INTERSTITIAL_CONTROL }).click({ timeout: BOOT_TIMEOUT_MS });
+    const link = page.getByRole('link', { name: CONTINUE_LINK, exact: true });
+    await link.waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const before = await link.getAttribute('href');
+
+    const late = page.waitForResponse(
+      (r) => new URLSearchParams(r.request().postData() ?? '').get('token') === first.token,
+      { timeout: BOOT_TIMEOUT_MS }
+    );
+    release();
+    await (await late).finished();
+    await afterFrames(page);
+    const after = (await link.count()) === 1 ? await link.getAttribute('href') : null;
+    const text = (await page.locator('#outcome').textContent()) ?? '';
+    const want = `${new URL('waiting', endpoints.base).pathname}?open=${second.item}`;
+
+    await report({
+      id,
+      fixture: waiting && posted.length === 2 && posted[0] === first.token && posted[1] === second.token,
+      property: before === want && after === want && text === AUTH_OUTCOMES.signed_in,
+      detail: `first confirm unanswered ${waiting}; tokens posted ${JSON.stringify(posted)}; Continue ${JSON.stringify(before)} before the late answer, ${JSON.stringify(after)} after it, want ${JSON.stringify(want)}; outcome text ${JSON.stringify(text)}`
+    });
+  } finally {
+    await context.close();
+  }
+}
+
 /** The state-table's own `signed_in` row: its own minted link, so the token-ordering row's own link is spent once, on that row alone. */
 async function interstitialSignedInRow(browser: Browser, endpoints: Endpoints): Promise<void> {
   const id = 'auth/interstitial/signed-in';
@@ -4620,6 +4681,54 @@ async function interstitialContinueRow(kit: Kit): Promise<void> {
       detail: `Continue present ${present}; href ${href}, want ${want}; upload heading shown ${arrived}; on ${page.url()}`
     };
   });
+}
+
+/**
+ * `auth/open/new-tab`: a signed-out visit to the waiting page for one
+ * item lands on the login page, which posts that item's id with the
+ * request. The link, opened in another context, signs in and offers
+ * Continue, and that leads to the same item. The redirect, the
+ * `request-link` POST, and the sign-in are real. The fixture sends no
+ * mail, so the link is minted here from the id the page posted;
+ * `TestRequestLink_Open` holds the mailed link to it. Spends one link
+ * request and one minted member link.
+ */
+async function openNewTabRow(kit: Kit, endpoints: Endpoints): Promise<void> {
+  const id = 'auth/open/new-tab';
+  const item = '0190a0000000700080000000000000a1';
+  const asking = await kit.browser.newContext();
+  const signing = await kit.browser.newContext();
+  try {
+    // `open` refuses the redirect this row is about, so the page is
+    // tracked and sent there directly.
+    const visit = await track(asking, new URL(`waiting?open=${item}`, kit.base).href);
+    visit.expectsAuthErrorStatus = true;
+    const login = visit.page;
+    await login.goto(visit.url, { waitUntil: 'load' });
+    const loginURL = login.url();
+    const wantLogin = new URL(`login?open=${item}`, kit.base).href;
+    await login.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(MEMBER_ADDRESS);
+    const request = login.waitForRequest('**/request-link', { timeout: BOOT_TIMEOUT_MS });
+    await login.getByRole('button', { name: TITLES.login, exact: true }).click();
+    const opens = new URLSearchParams((await request).postData() ?? '').getAll('open');
+    await login.locator('#outcome').first().waitFor({ timeout: BOOT_TIMEOUT_MS });
+
+    const { page } = await signIn(signing, await mintCaptureLink(endpoints, 'member', opens[0]));
+    const link = page.getByRole('link', { name: CONTINUE_LINK, exact: true });
+    const present = (await link.count()) === 1;
+    if (present) await link.click();
+    const arrived = present && (await showsHeading(page, WAITING.title));
+    const want = new URL(`waiting?open=${item}`, kit.base).href;
+    await report({
+      id,
+      fixture: loginURL === wantLogin && present,
+      property: opens.length === 1 && opens[0] === item && arrived && page.url() === want,
+      detail: `login page at ${loginURL}, want ${wantLogin}; open posted ${JSON.stringify(opens)}; Continue present ${present}; waiting heading shown ${arrived}; on ${page.url()}, want ${want}`
+    });
+  } finally {
+    await asking.close();
+    await signing.close();
+  }
 }
 
 /**
@@ -6882,12 +6991,12 @@ async function secondaryControlViolations(page: Page): Promise<string[]> {
   });
 }
 
-/** Mints one fresh, single-use link from the capture matrix's own mint endpoint. */
-async function mintCaptureLink(endpoints: Endpoints, kind: 'admin' | 'member'): Promise<string> {
+/** Mints one fresh, single-use link from the capture matrix's own mint endpoint, carrying the submission id `opens` if given. */
+async function mintCaptureLink(endpoints: Endpoints, kind: 'admin' | 'member', opens?: string): Promise<string> {
   const response = await fetch(endpoints.captureMintURL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind })
+    body: JSON.stringify({ kind, open: opens })
   });
   if (!response.ok) throw new Refusal(`the capture mint endpoint answered ${response.status}`);
   const body = (await response.json()) as { url: string };
@@ -7875,11 +7984,13 @@ async function rowsHalf(): Promise<void> {
     await step('interstitialMissingLinkRows', () => interstitialMissingLinkRows(browser, endpoints));
     await step('interstitialBothTokensRow', () => interstitialBothTokensRow(browser, endpoints));
     await step('interstitialSecondLinkRow', () => interstitialSecondLinkRow(browser, endpoints));
+    await step('interstitialLateAnswerRow', () => interstitialLateAnswerRow(browser, endpoints));
     await step('interstitialSignedInRow', () => interstitialSignedInRow(browser, endpoints));
     await step('interstitialRefusedReloadRows', () => interstitialRefusedReloadRows(browser, endpoints));
     await step('interstitialRefusedRow', () => interstitialRefusedRow(browser, endpoints));
     await step('interstitialFulfilledRows', () => interstitialFulfilledRows(browser, endpoints));
     await step('interstitialContinueRow', () => interstitialContinueRow(kit));
+    await step('openNewTabRow', () => openNewTabRow(kit, endpoints));
     await step('membersAddRow', () => membersAddRow(browser, endpoints));
     await step('membersNonAdminRow', () => membersNonAdminRow(browser, endpoints));
     // The header rows share one admin session. When it cannot be

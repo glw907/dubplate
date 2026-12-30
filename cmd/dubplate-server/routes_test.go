@@ -363,6 +363,50 @@ func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 	}
 }
 
+// TestWaitingRouteCarriesOpen proves the signed-out waiting page's
+// redirect names an item only when the query holds exactly one good id,
+// and that nothing else in the query reaches the Location. A signed-in
+// member gets the page whatever the query holds.
+func TestWaitingRouteCarriesOpen(t *testing.T) {
+	environ := rosterAPIEnviron(t)
+	shell, err := buildServeShell(t, environ)
+	if err != nil {
+		t.Fatalf("buildServeShell: %v", err)
+	}
+	handler := shell.Handler()
+	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
+	const good = "0190a0000000700080000000000000a1"
+	for _, tt := range []struct{ name, query, want string }{
+		{"a good id", "?open=" + good, "/dubplate/login?open=0190a0000000700080000000000000a1"},
+		{"no id", "", "/dubplate/login"},
+		{"a bad id", "?open=../upload", "/dubplate/login"},
+		{"an uppercase id", "?open=0190A0000000700080000000000000A1", "/dubplate/login"},
+		{"the all-zero id", "?open=00000000000000000000000000000000", "/dubplate/login"},
+		{"two ids", "?open=" + good + "&open=" + good, "/dubplate/login"},
+		{"a good id and an address", "?open=" + good + "&next=https://evil.example", "/dubplate/login?open=0190a0000000700080000000000000a1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			get := func(session string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, sessionRequest(http.MethodGet, "/dubplate/waiting"+tt.query, session, "", ""))
+				return rec
+			}
+			for who, session := range map[string]string{"no session": "", "a forged one": "not-a-session"} {
+				rec := get(session)
+				if got := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || got != tt.want {
+					t.Errorf("%s: %d to %q, want 303 to %q", who, rec.Code, got, tt.want)
+				}
+				if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("%s: Cache-Control = %q, want no-store", who, got)
+				}
+			}
+			if rec := get(member); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+				t.Errorf("a member: %d %.80q, want the page", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 // TestNotFoundIsOneDocument proves an unclaimed path, a path outside the
 // prefix, a document router's miss, and the admin gate's refusal of a
 // member answer one 404: status, headers, and body byte for byte. The

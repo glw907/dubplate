@@ -3,7 +3,7 @@
  * Each answers `{ outcome }` at every status, so an outcome outside the
  * handlers' closed set reads as `failed`, the same as a body with none.
  */
-import { isRecord, oneOf, post, type Result } from './request.js';
+import { isId, isRecord, oneOf, post, type Result } from './request.js';
 
 const AUTH_OUTCOME_LIST = [
   'sent',
@@ -28,10 +28,14 @@ export interface AdminContact {
   address: string;
 }
 
-/** One auth answer: its outcome, and the admin contact an `unknown` answer may carry. */
+/**
+ * One auth answer: its outcome, the admin contact an `unknown` answer may
+ * carry, and the submission id a `signed_in` answer may carry.
+ */
 export interface AuthAnswer {
   outcome: AuthOutcome;
   adminContact: AdminContact | null;
+  open: string | null;
 }
 
 function adminContactOf(value: unknown): AdminContact | null {
@@ -42,11 +46,18 @@ function adminContactOf(value: unknown): AdminContact | null {
 
 function answerOf(body: Record<string, unknown>): AuthAnswer | undefined {
   if (!oneOf(AUTH_OUTCOME_LIST, body.outcome)) return undefined;
-  return { outcome: body.outcome, adminContact: adminContactOf(body.admin_contact) };
+  return {
+    outcome: body.outcome,
+    adminContact: adminContactOf(body.admin_contact),
+    open: isId(body.open) ? body.open : null
+  };
 }
 
-export function requestLink(address: string): Promise<Result<AuthAnswer>> {
-  return post('request-link', new URLSearchParams({ address }), answerOf);
+/** Asks for a sign-in link. `open` is the submission the link should open once signed in. */
+export function requestLink(address: string, open: string | null): Promise<Result<AuthAnswer>> {
+  const form = new URLSearchParams({ address });
+  if (open !== null) form.set('open', open);
+  return post('request-link', form, answerOf);
 }
 
 export function consumeLink(token: string): Promise<Result<AuthAnswer>> {
