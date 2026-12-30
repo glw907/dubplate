@@ -156,7 +156,7 @@ takes away the control in focus; any other refresh leaves focus alone.
     <Alert tone="warning" title={need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}>
       <ul class="list-disc pl-5 text-sm">
         {#each need as row (row.submissionId)}
-          <li><a class="link py-1.5" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
+          <li><a class="link block w-fit py-1.5 wrap-anywhere" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
         {/each}
       </ul>
     </Alert>

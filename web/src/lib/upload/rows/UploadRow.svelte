@@ -96,6 +96,12 @@ apart.
     if (files.length > 0) onpick(row, files);
   }
 
+  // The next answer, if it comes back to the member, starts with its choices closed.
+  function lookAgain(): void {
+    deciding = false;
+    onretry(row);
+  }
+
   // A cancel on its way keeps focus on its button: aria-disabled, not disabled.
   function cancel(): void {
     if (!row.cancelling && !row.acting) oncancel(row);
@@ -103,27 +109,31 @@ apart.
 </script>
 
 {#snippet cancelling()}
+  <!-- Beside a send's bar a narrow list has room for a × alone. -->
+  {@const roomy = row.state === 'asked'}
   <button
     type="button"
-    class="btn btn-ghost hidden px-3 @md:inline-flex"
+    class={['btn btn-ghost px-3', !roomy && 'hidden @md:inline-flex']}
     aria-describedby={nameId}
     aria-disabled={row.cancelling}
     onclick={cancel}
   >
     {LIST.cancel}
   </button>
-  <button
-    type="button"
-    class="btn btn-square btn-ghost @md:hidden"
-    aria-label={LIST.cancelNarrow}
-    aria-describedby={nameId}
-    aria-disabled={row.cancelling}
-    onclick={cancel}
-  >
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" />
-    </svg>
-  </button>
+  {#if !roomy}
+    <button
+      type="button"
+      class="btn btn-square btn-ghost @md:hidden"
+      aria-label={LIST.cancelNarrow}
+      aria-describedby={nameId}
+      aria-disabled={row.cancelling}
+      onclick={cancel}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" />
+      </svg>
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet choosing()}
@@ -138,7 +148,7 @@ apart.
     >
       {DECIDED.decide}
     </button>
-    <button type="button" class="btn btn-ghost px-3" aria-describedby={nameId} aria-disabled={row.acting || row.cancelling} onclick={() => onretry(row)}>
+    <button type="button" class="btn btn-ghost px-3" aria-describedby={nameId} aria-disabled={row.acting || row.cancelling} onclick={lookAgain}>
       {WAITING.lookAgain}
     </button>
   </div>
@@ -245,7 +255,7 @@ apart.
     {#if row.error && (row.state === 'pushed_back' || row.state === 'asked')}
       <p class="mt-1.5 text-sm font-semibold text-ink-error">{row.error}</p>
     {/if}
-    {#if row.state === 'admitted'}<NotKept {row} />{/if}
+    {#if row.state === 'admitted'}<NotKept {row} describedby={nameId} />{/if}
     {#if view.bar === 'busy'}
       <progress class="progress progress-primary mt-2 block h-1" aria-labelledby={nameId}></progress>
     {:else if view.bar !== null}

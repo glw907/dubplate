@@ -1082,8 +1082,8 @@ async function uploadUnlisted(page: Page, files: Payload[], artist: string, albu
   await readyHeading(page).waitFor({ state: 'detached', timeout: WAIT_MS });
 }
 
-/** "Your uploads"' rows. */
-const uploadRowsOf = (page: Page) => page.locator('section[aria-labelledby="uploads-heading"] ul.list > li');
+/** "Your uploads"' rows, without the ones under "Earlier". */
+const uploadRowsOf = (page: Page) => page.locator('section[aria-labelledby="uploads-heading"] ul.list:not(details.earlier *) > li');
 
 /** The status line of every row, in order. */
 async function statusLines(page: Page): Promise<string[]> {
@@ -1858,9 +1858,27 @@ async function decide(row: Locator): Promise<void> {
   await row.getByRole('button', { name: 'Decide', exact: true }).click({ timeout: SEND_MS });
 }
 
-/** The "Earlier" fold's lines, each its names and how it ended. */
+/** Moves a refusal to "Earlier". */
+async function dismissRow(page: Page, id: string): Promise<void> {
+  await rowOf(page, id).getByRole('button', { name: REFUSED.dismiss, exact: true }).click({ timeout: SEND_MS });
+}
+
+/** The "Earlier" fold's lines, each its names, how it ended, and any note, leaving out the count of tracks. */
 async function earlierLines(page: Page): Promise<string[]> {
-  return page.locator('details.earlier li').evaluateAll((items) => items.map((li) => Array.from(li.children, (c) => c.textContent?.trim() ?? '').join(' | '))).then((lines) => lines.map(plain));
+  const rows = await page.locator('details.earlier ul.rows > li').evaluateAll((items) =>
+    items.map((li) => {
+      const said = Array.from(li.querySelectorAll('.list-col-grow > p:not([id$="-name"])'), (p) => ({ facts: p.matches('.opacity-80'), text: p.textContent ?? '' }));
+      return {
+        album: li.querySelector('[id$="-name"]')?.textContent ?? '',
+        facts: said.find((p) => p.facts)?.text ?? '',
+        rest: said.filter((p) => !p.facts).map((p) => p.text)
+      };
+    })
+  );
+  return rows.map(({ album, facts, rest }) => {
+    const artist = facts.trim().replace(/(^|, )\d+ tracks?$/, '');
+    return [[artist, album.trim()].filter(Boolean).join(', '), ...rest].map(plain).join(' | ');
+  });
 }
 
 /** The counted line of the misty fixture: 2 of its 8 tracks are below CD quality. */
@@ -1933,8 +1951,18 @@ const verdictCaptures: PageCapture[] = [
   }),
   journeyScene('upload-history', { list: 'history', moveOn: 'read' }, async (page) => {
     const found = await shows(page, STATUS_LINES.accepted, SEND_MS);
+    await dismissRow(page, fixtureId(0x2d));
     await openEarlier(page);
-    return { reached: found, detail: `one album accepted while the page watched, and three earlier; found ${found}` };
+    const lines = await earlierLines(page);
+    const naming = [
+      'Ana matched it to London Calling, 1979, UK, CBS.',
+      'Ana added it as music that wasn’t published, under these names.',
+      `Not added. Ana decided on ${onDay('December 9')}.`
+    ].map((said) => lines.some((line) => line.includes(said)));
+    return {
+      reached: found && !naming.includes(false),
+      detail: `one album accepted while the page watched, and the settled ones under Earlier; found ${found}; lines naming the admin ${json(naming)}; earlier ${json(lines)}`
+    };
   }),
   journeyScene('upload-every-state', { list: 'every-state', moveOn: 'read' }, async (page) => {
     const found = await shows(page, STATUS_LINES.accepted, SEND_MS);
@@ -1989,7 +2017,10 @@ const DECIDED_ROWS = {
   handedBack: fixtureId(0x1a),
   namedDropped: fixtureId(0x1b),
   checkingYours: fixtureId(0x1d),
+  /** An ask closed with a release while the album is still looked up, as the spec's table words it. */
   checkingTheirs: fixtureId(0x1e),
+  /** The state the server sends for that: the ask stays open until the release is taken. */
+  checkingAdmins: fixtureId(0x22),
   londonCalling: fixtureId(0x1f)
 };
 
@@ -2001,8 +2032,11 @@ async function rowReads(page: Page, id: string): Promise<{ words: string[]; butt
   return { words: words.map(plain), buttons: buttons.map(plain) };
 }
 
-/** What each row a person decided on says, and its buttons, over the `decided` list. */
-const DECIDED_WANT: { row: string; reads: [id: string, words: string[], buttons: string[]][] }[] = [
+/**
+ * What each row a person decided on says, and its buttons, over the
+ * `decided` list, and the lines `dismissed` leaves under "Earlier".
+ */
+const DECIDED_WANT: { row: string; reads: [id: string, words: string[], buttons: string[]][]; dismissed?: string[] }[] = [
   {
     row: 'not_added',
     reads: [
@@ -2012,6 +2046,10 @@ const DECIDED_WANT: { row: string; reads: [id: string, words: string[], buttons:
         ['Dismiss']
       ],
       [DECIDED_ROWS.notAddedUnasked, ['Ana didn’t add this', 'dubplate deleted the uploaded files.'], ['Dismiss']]
+    ],
+    dismissed: [
+      `Prince Far I, Radio 1 session, 1978 | Not added. Ana decided on ${onDay('December 9')}. | Ana: “This is a recording of a radio broadcast, which the group agreed not to keep.”`,
+      `Sugar Minott, Ghetto-ology | Not added. Ana decided on ${onDay('December 11')}.`
     ]
   },
   {
@@ -2046,6 +2084,7 @@ const DECIDED_WANT: { row: string; reads: [id: string, words: string[], buttons:
     reads: [
       [DECIDED_ROWS.checkingYours, ['Checking the release you chose'], []],
       [DECIDED_ROWS.checkingTheirs, ['Checking the release Ana chose'], []],
+      [DECIDED_ROWS.checkingAdmins, ['Checking the release an admin chose'], []],
       [DECIDED_ROWS.londonCalling, ['Found. It’s being added to this library.', 'It’s the release you chose: London Calling, 1979, UK, CBS.'], []]
     ]
   }
@@ -2112,10 +2151,17 @@ async function verdictRows(kit: Kit): Promise<void> {
         got.push(await rowReads(page, id));
       }
       const wanted = want.reads.map(([, words, buttons]) => ({ words, buttons }));
+      let earlier: string[] = [];
+      if (want.dismissed !== undefined) {
+        for (const [id] of want.reads) await dismissRow(page, id);
+        await openEarlier(page);
+        earlier = await earlierLines(page);
+      }
+      const settled = want.dismissed ?? [];
       return {
         fixture: ok,
-        property: json(got) === json(wanted) && unexpected.length === 0,
-        detail: `${detail}; rows ${json(got)}, want ${json(wanted)}; console ${json(unexpected)}`
+        property: json(got) === json(wanted) && json(earlier) === json(settled) && unexpected.length === 0,
+        detail: `${detail}; rows ${json(got)}, want ${json(wanted)}; earlier ${json(earlier)}, want ${json(settled)}; console ${json(unexpected)}`
       };
     });
   }
@@ -2127,7 +2173,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'not-kept' });
     await openEarlier(page);
     const read = async (album: string) => {
-      const kept = page.locator('details.earlier li', { hasText: album }).locator('details');
+      const kept = page.locator('details.earlier ul.rows > li', { hasText: album }).locator('details');
       const closed = !(await kept.locator('ul').isVisible());
       await kept.locator('summary').click();
       const items = (await kept.locator('li').allTextContents()).map(plain);

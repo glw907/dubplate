@@ -124,9 +124,19 @@ function quoted(note: string): string {
   return `${DECIDED.quoteOpen}${note}${DECIDED.quoteClose}`;
 }
 
+/**
+ * The admin who turned the upload away, or empty when a check refused it.
+ * The server names one who dropped a stopped upload, and leaves one who
+ * said no to an ask on the ask.
+ */
+function turnedAwayBy({ state, afterwards }: Upload): string {
+  if (state !== 'rejected' || afterwards === null) return '';
+  return afterwards.notAddedBy || (afterwards.ask?.outcome === 'reject' ? afterwards.ask.by : '');
+}
+
 /** Whether an admin turned the upload away, where a check refused any other rejected one. */
 export function turnedAway(row: Upload): boolean {
-  return row.state === 'rejected' && !!row.afterwards?.notAddedBy;
+  return turnedAwayBy(row) !== '';
 }
 
 /** The ask an admin handed back, or null. A dropped release is the later news, so it wins over one. */
@@ -168,7 +178,7 @@ export function wordsOf(row: Upload): { note: string; more: string } {
     case 'accepted':
       return { note: '', more: row.kind === 'album' ? chosenLine(row) : '' };
     case 'rejected': {
-      if (afterwards.notAddedBy === '') return { note: '', more: '' };
+      if (!turnedAway(row)) return { note: '', more: '' };
       const note = ask?.outcome === 'reject' && ask.answer ? quoted(ask.answer) : '';
       return { note: '', more: [note, DECIDED.deleted].filter(Boolean).join(' ') };
     }
@@ -191,7 +201,7 @@ export function missingLine(track: MissingTrack, multiDisc: boolean): string {
 export function earlierLine(row: Upload): string {
   const { afterwards } = row;
   if (afterwards === null) return '';
-  const { ask, notAddedBy, addedAt, updatedAt } = afterwards;
+  const { ask, addedAt, updatedAt } = afterwards;
   const on = (at: Date): string => dayOf(at, new Date());
   switch (row.state) {
     case 'accepted':
@@ -206,7 +216,9 @@ export function earlierLine(row: Upload): string {
     case 'expired':
       return `${EARLIER.expiredLead}${on(updatedAt)}${EARLIER.expiredTail}`;
     case 'rejected': {
-      if (notAddedBy !== '') return `${EARLIER.decidedLead}${notAddedBy}${EARLIER.decided}${on(ask?.decidedAt ?? updatedAt)}.`;
+      const by = turnedAwayBy(row);
+      const decidedAt = ask?.outcome === 'reject' ? ask.decidedAt : null;
+      if (by !== '') return `${EARLIER.decidedLead}${by}${EARLIER.decided}${on(decidedAt ?? updatedAt)}.`;
       const why = refusalOf(row)?.status ?? '';
       return `${EARLIER.notAddedLead}${on(updatedAt)}.${why === '' ? '' : ` ${why}.`}`;
     }
@@ -216,13 +228,19 @@ export function earlierLine(row: Upload): string {
 }
 
 /** The admin's note on an upload they turned away, for its line in "Earlier", or empty. */
-export function earlierNote({ state, afterwards }: Upload): string {
-  if (state !== 'rejected' || !afterwards?.notAddedBy || afterwards.ask?.outcome !== 'reject' || !afterwards.ask.answer) return '';
-  return `${afterwards.notAddedBy}${DECIDED.whose}${quoted(afterwards.ask.answer)}`;
+export function earlierNote(row: Upload): string {
+  const ask = row.afterwards?.ask;
+  if (!turnedAway(row) || ask?.outcome !== 'reject' || !ask.answer) return '';
+  return `${ask.by}${DECIDED.whose}${quoted(ask.answer)}`;
 }
 
-/** The status of an album the server is looking up: any release, or the one a person chose. */
+/**
+ * The status of an album the server is looking up: any release, or the
+ * one a person chose. An ask stays open while the release an admin chose
+ * for it is checked, and until it closes the server doesn't name them.
+ */
 function matchingLine({ afterwards }: Upload): string {
+  if (afterwards?.ask?.outcome === '') return DECIDED.checkingAdmins;
   if (afterwards?.ask?.outcome === 'release') return `${DECIDED.checkingLead}${afterwards.ask.by}${DECIDED.checkingTail}`;
   return afterwards?.namedRelease ? DECIDED.checkingYours : STATUS_LINES.matching;
 }
@@ -278,7 +296,7 @@ export function viewOf(row: Upload): RowView {
     case 'admitted':
       return { status: inLibraryLine(row), tone: 'good', bar: null, stage: 3 };
     case 'rejected': {
-      const by = row.afterwards?.notAddedBy ?? '';
+      const by = turnedAwayBy(row);
       if (by !== '') return { status: `${by}${DECIDED.notAdded}`, tone: 'bad', bar: null, stage: 2 };
       const refusal = refusalOf(row);
       return { status: refusal?.status ?? '', tone: 'bad', bar: null, stage: refusal?.stage ?? 1 };

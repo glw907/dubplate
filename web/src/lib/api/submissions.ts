@@ -308,7 +308,7 @@ function pathsOf(value: unknown): string[] | undefined {
 
 function afterwardsOf(v: Record<string, unknown>): Afterwards | undefined {
   const namedRelease = optional(v.named_release, null, releaseOf);
-  const namedDropped = v.named_dropped ?? false;
+  const namedDropped = v.named_dropped === undefined ? false : v.named_dropped;
   const ask = optional(v.ask, null, askOf);
   const notAddedBy = optional(v.not_added_by, '', textOf);
   const droppedExtras = optional(v.dropped_extras, [], pathsOf);

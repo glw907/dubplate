@@ -302,6 +302,7 @@ export const DECIDED = {
   checkingYours: 'Checking the release you chose',
   checkingLead: 'Checking the release ',
   checkingTail: ' chose',
+  checkingAdmins: 'Checking the release an admin chose',
   yourRelease: 'It’s the release you chose: ',
   theirRelease: ' matched it to ',
   leftNote: ' left you a note',

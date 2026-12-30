@@ -12,9 +12,11 @@ draws nothing.
 
   interface Props {
     row: Upload;
+    /** The id of the element that names the album, since a page can list several of these. */
+    describedby: string;
   }
 
-  let { row }: Props = $props();
+  let { row, describedby }: Props = $props();
 
   const names = $derived(row.afterwards?.droppedExtras ?? []);
   const count = $derived(row.afterwards?.droppedCount ?? 0);
@@ -22,9 +24,11 @@ draws nothing.
 </script>
 
 {#if count > 0}
-  <details class="mt-1 w-full text-sm">
-    <summary class="cursor-pointer font-semibold">{count}{count === 1 ? NOT_KEPT.one : NOT_KEPT.many}</summary>
-    <ul class="mt-1 break-words">
+  <details class="w-full text-sm">
+    <summary class="min-h-11 cursor-pointer content-center font-semibold" aria-describedby={describedby}>
+      {count}{count === 1 ? NOT_KEPT.one : NOT_KEPT.many}
+    </summary>
+    <ul class="wrap-anywhere">
       <!-- Unkeyed: the list never reorders, and nothing says two of its paths differ. -->
       {#each names as name}
         <li>{name}</li>
