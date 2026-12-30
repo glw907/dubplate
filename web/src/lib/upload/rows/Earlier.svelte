@@ -11,13 +11,20 @@ admin who turned it away, and the files the library did not keep. The fold start
   import { WAITING } from '#lib/copy/waiting.js';
   import type { Upload } from '../store.svelte.js';
   import NotKept from './NotKept.svelte';
-  import { earlierLine, earlierNote } from './status.js';
+  import { earlierLine, earlierNote, turnedAway } from './status.js';
 
   interface Props {
     rows: Upload[];
   }
 
   let { rows }: Props = $props();
+
+  // The server's count leaves out each track a check refused, so on an album
+  // a check turned away it is short of what the member sent.
+  function factsOf(row: Upload): string {
+    const counted = row.trackCount > 0 && (row.state !== 'rejected' || turnedAway(row));
+    return [row.artist, counted && WAITING.tracks(row.trackCount)].filter(Boolean).join(', ');
+  }
 </script>
 
 <details class="earlier text-sm">
@@ -30,7 +37,7 @@ admin who turned it away, and the files the library did not keep. The fold start
   <ul role="list" class="list rows">
     {#each rows as row (row.submissionId)}
       {@const nameId = `earlier-${row.submissionId}-name`}
-      {@const facts = [row.artist, row.trackCount > 0 && WAITING.tracks(row.trackCount)].filter(Boolean).join(', ')}
+      {@const facts = factsOf(row)}
       {@const note = earlierNote(row)}
       <ListRow small>
         {#snippet lead()}

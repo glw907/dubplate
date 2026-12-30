@@ -2339,10 +2339,11 @@ async function verdictRows(kit: Kit): Promise<void> {
     await openEarlier(page);
     const lines = await earlierLines(page);
     const want = `${MISTY_NAME} | Not added on ${onDay('December 11')}. ${MISTY_LINE}.`;
+    const counted = await page.locator('details.earlier').getByText('6 tracks').count();
     return {
       fixture: ok,
-      property: left && focused === 'uploads-heading' && back === 0 && lines.includes(want) && unexpected.length === 0,
-      detail: `${detail}; left the rows ${left}; focus #${focused}; on top after reload ${back}; earlier ${json(lines)}, want ${json(want)}; console ${json(unexpected)}`
+      property: left && focused === 'uploads-heading' && back === 0 && lines.includes(want) && counted === 0 && unexpected.length === 0,
+      detail: `${detail}; left the rows ${left}; focus #${focused}; on top after reload ${back}; counts of the tracks that passed ${counted}; earlier ${json(lines)}, want ${json(want)}; console ${json(unexpected)}`
     };
   });
 

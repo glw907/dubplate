@@ -96,8 +96,14 @@ apart.
     if (files.length > 0) onpick(row, files);
   }
 
+  // Closing the choices while an answer is on its way would drop what the member typed.
+  function toggleDeciding(): void {
+    if (!row.acting) deciding = !deciding;
+  }
+
   // The next answer, if it comes back to the member, starts with its choices closed.
   function lookAgain(): void {
+    if (row.acting || row.cancelling) return;
     deciding = false;
     onretry(row);
   }
@@ -144,7 +150,8 @@ apart.
       aria-describedby={nameId}
       aria-expanded={deciding}
       aria-controls={deciding ? panelId : undefined}
-      onclick={() => (deciding = !deciding)}
+      aria-disabled={row.acting}
+      onclick={toggleDeciding}
     >
       {DECIDED.decide}
     </button>
@@ -214,7 +221,7 @@ apart.
       {:else if outcome.kind === 'slow'}
         <p>{WAITING.slowMore}</p>
       {:else if outcome.kind === 'no-match'}
-        <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
+        <NoMatch {row} {nameId} onretry={lookAgain} oncancel={cancel} {onfixnames} {onsettled} />
       {:else}
         <Refused {row} {nameId} {ondismiss} />
       {/if}
