@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -113,21 +112,27 @@ type submission struct {
 	tracks     []string
 }
 
+// candidateJSON is the match_candidate intake stores for release.
+func candidateJSON(t *testing.T, release any, credits [][2]string) string {
+	t.Helper()
+	artists := make([]map[string]string, len(credits))
+	for i, c := range credits {
+		artists[i] = map[string]string{"id": c[0], "name": c[1]}
+	}
+	b, err := json.Marshal(map[string]any{"release_id": release, "artist": "A", "album": "B",
+		"credits": map[string]any{"barcode": "", "artists": artists, "discogs_ids": []string{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (f *artistFixture) seed(t *testing.T, s submission) {
 	t.Helper()
 	var release, candidate, entered any
 	if s.credits != nil {
 		release = "76df3287-6cda-33eb-8e9a-044b5e15ffdd"
-		artists := make([]map[string]string, len(s.credits))
-		for i, c := range s.credits {
-			artists[i] = map[string]string{"id": c[0], "name": c[1]}
-		}
-		b, err := json.Marshal(map[string]any{"release_id": release, "artist": "A", "album": "B",
-			"credits": map[string]any{"barcode": "", "artists": artists, "discogs_ids": []string{}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		candidate = string(b)
+		candidate = candidateJSON(t, release, s.credits)
 	}
 	if s.entered != "" {
 		entered = s.entered
@@ -677,15 +682,6 @@ func TestFillCapsLookupsARound(t *testing.T) {
 // written with its first change.
 func (f *artistFixture) changeRelease(t *testing.T, sub, state string, at int64, credits [][2]string) {
 	t.Helper()
-	artists := make([]map[string]string, len(credits))
-	for i, c := range credits {
-		artists[i] = map[string]string{"id": c[0], "name": c[1]}
-	}
-	candidate, err := json.Marshal(map[string]any{"release_id": "aaaaaaaa-0000-4000-8000-000000000001",
-		"credits": map[string]any{"barcode": "", "artists": artists, "discogs_ids": []string{}}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := mustID(t, sub)
 	exec(t, f.h, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key, rel_dir, title, artist,
 		title_sort_key, artist_sort_key, disc_total, admitted_at)
@@ -694,7 +690,7 @@ func (f *artistFixture) changeRelease(t *testing.T, sub, state string, at int64,
 		id.New(), slices.Concat(s[:], s[:]), []byte(sub), s, s)
 	exec(t, f.h, `INSERT INTO album_repairs (id, album_id, kind, release_candidate, state, requested_at, at)
 		SELECT ?, id, 'release', ?, ?, ?, ? FROM albums WHERE submission_id = ?`,
-		id.New(), string(candidate), state, at, at, s)
+		id.New(), candidateJSON(t, "aaaaaaaa-0000-4000-8000-000000000001", credits), state, at, at, s)
 }
 
 // fill runs one round of the artist fill.
@@ -716,12 +712,19 @@ func (f *artistFixture) givePhoto(t *testing.T, img []byte) string {
 	if err := f.s.writeFile(n); err != nil {
 		t.Fatal(err)
 	}
-	pic := id.New()
-	exec(t, f.h, `INSERT INTO pictures (id, hash, width, height, bytes, created_at) VALUES (?, ?, 600, 600, ?, 1)`,
-		pic, n.hash[:], len(n.jpeg))
-	exec(t, f.h, `UPDATE artist_photos SET state = 'found', source = 'upload', picture_id = ? WHERE picture_id IS NULL`, pic)
-	name := hex.EncodeToString(n.hash[:])
-	return filepath.Join(f.s.dir, name[:2], name+".jpg")
+	ctx, cancel := context.WithTimeout(t.Context(), writeWait)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		pic, err := f.s.insertPicture(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE artist_photos SET state = 'found', source = 'upload', picture_id = ? WHERE picture_id IS NULL`, pic)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f.s.path(hex.EncodeToString(n.hash[:]))
 }
 
 // photoless counts the artist rows with no photo.
@@ -874,7 +877,8 @@ func TestDroppedFirstCarrierHandsOn(t *testing.T) {
 	f.givePhoto(t, solid(t, 600, 600, green))
 
 	v := f.s.Service(fakeSubmissions{}, t.TempDir(), discardLog)
-	row := (&opsFixture{artistFixture: f}).artistID(t, portishead, "")
+	o := &opsFixture{artistFixture: f}
+	row := o.artistID(t, portishead, "")
 	img := encodePNG(t, gradient(600, 600))
 	for i, step := range []struct {
 		dropped string
@@ -890,21 +894,17 @@ func TestDroppedFirstCarrierHandsOn(t *testing.T) {
 		if got := f.rows(t)[1]; got != step.want {
 			t.Errorf("after %s drops Portishead, the row is %v, want %v", step.dropped, got, step.want)
 		}
-		var kept bool
-		if err := f.h.QueryRow(t.Context(), `SELECT picture_id IS NOT NULL AND state = 'found' FROM artist_photos WHERE id = ?`,
-			row).Scan(&kept); err != nil {
-			t.Fatal(err)
-		}
-		if !kept {
+		if state, _, hash := o.photoOf(t, row); state != "found" || hash == nil {
 			t.Errorf("after %s drops Portishead, the photo is gone", step.dropped)
 		}
 		for member, want := range step.codes {
 			_, err := v.UploadPicture(t.Context(), actor(t, member), ops.PrivilegeMember,
 				ops.UploadPictureRequest{Kind: "photo", ArtistID: &row, Image: img})
-			if err == nil && want == "" {
-				continue
+			var got ops.Code
+			if err != nil {
+				got = ops.CodeOf(err)
 			}
-			if got := ops.CodeOf(err); err == nil || got != want {
+			if got != want {
 				t.Errorf("after %s drops Portishead, %s's upload: code = %q (%v), want %q", step.dropped, member, got, err, want)
 			}
 		}
