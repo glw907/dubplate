@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -534,22 +534,31 @@ func renderedSettingKeys(t *testing.T) string {
 	return string(out)
 }
 
-// closedPort returns a loopback TCP port nothing listens on: one the
-// kernel allocated and this test released.
+// closedPort returns a loopback TCP port that refuses every connection
+// until t ends. The port stays bound to a socket that never listens: a
+// released port could go to another process whose listener says nothing,
+// and the mailer would wait on it past the time a row allows. The socket
+// leaves SO_REUSEADDR unset, since a second bind succeeds only when both
+// sockets set it.
 func closedPort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
-		t.Fatalf("allocate a closed port: %v", err)
+		t.Fatalf("open the closed port's socket: %v", err)
 	}
-	addr, ok := ln.Addr().(*net.TCPAddr)
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatalf("bind the closed port: %v", err)
+	}
+	addr, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatalf("read the closed port: %v", err)
+	}
+	bound, ok := addr.(*syscall.SockaddrInet4)
 	if !ok {
-		t.Fatalf("a tcp listener's address is a %T", ln.Addr())
+		t.Fatalf("an IPv4 socket's address is a %T", addr)
 	}
-	if err := ln.Close(); err != nil {
-		t.Fatalf("release the closed port: %v", err)
-	}
-	return addr.Port
+	return bound.Port
 }
 
 // startRenderedServer builds the real serve shell through

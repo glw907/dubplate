@@ -216,7 +216,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     const first = await rows.count();
     await action(page, 'Show more').click();
     await appears(rows.nth(99));
-    const second = { rows: await rows.count(), focused: await focused(rowOf(page, 'Number 70')), shown: await page.getByText('Showing 100 of 120', { exact: true }).count() };
+    const second = { rows: await rows.count(), focused: await focused(rowOf(page, 'Number 70')), shown: await page.locator('main').getByText('Showing 100 of 120', { exact: true }).count() };
     await finder(page).fill('Number 1');
     // 1, 10 to 19, and 100 to 120.
     await appears(countLine(page, '32 albums'));

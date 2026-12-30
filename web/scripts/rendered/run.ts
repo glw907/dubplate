@@ -33,7 +33,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, firefox, webkit } from 'playwright';
-import type { Browser, BrowserContext, Cookie, Locator, Page, Response as PlaywrightResponse } from 'playwright';
+import type { Browser, BrowserContext, Cookie, Locator, Page, Request as PlaywrightRequest, Response as PlaywrightResponse } from 'playwright';
 import { decodePNG, pixelHex, pixelRGBA } from './png.ts';
 import {
   ADD_MEMBER_LABELS,
@@ -6988,6 +6988,7 @@ async function loginAddressOutcomeArrange(
 ): Promise<CaptureArrangement> {
   const visit = await openBooted(context, endpoints.base, PAGES[0]);
   visit.expectsAuthErrorStatus = true;
+  const requestState = watchLinkRequest(visit.page);
   await visit.page.getByLabel(EMAIL_ADDRESS_LABEL, { exact: true }).fill(address);
   await visit.page.getByRole('button', { name: TITLES.login, exact: true }).click();
   const outcomeEl = visit.page.locator('#outcome');
@@ -6999,11 +7000,41 @@ async function loginAddressOutcomeArrange(
   } catch {
     ok = false;
   }
-  return {
-    page: visit.page,
-    ok: ok && text === want,
-    detail: `${label} text ${JSON.stringify(text)} (want ${JSON.stringify(want)})`
-  };
+  ok = ok && text === want;
+  const detail = `${label} text ${JSON.stringify(text)} (want ${JSON.stringify(want)})`;
+  return { page: visit.page, ok, detail: ok ? detail : `${detail}; ${await loginFormState(visit, requestState())}` };
+}
+
+/**
+ * Follows `page`'s `request-link` requests from now on. The function it
+ * returns says how far the newest one has got, without waiting for it.
+ */
+function watchLinkRequest(page: Page): () => string {
+  let state = 'never sent';
+  const isLinkRequest = (request: PlaywrightRequest): boolean => new URL(request.url()).pathname.endsWith('/request-link');
+  page.on('request', (request) => {
+    if (isLinkRequest(request)) state = 'sent, not answered';
+  });
+  page.on('requestfailed', (request) => {
+    if (isLinkRequest(request)) state = `failed with ${request.failure()?.errorText ?? 'no reason given'}`;
+  });
+  page.on('response', async (response) => {
+    if (!isLinkRequest(response.request())) return;
+    state = `answered ${response.status()}, body not read`;
+    const body = await response.text().catch((err: unknown) => `unreadable: ${message(err)}`);
+    state = `answered ${response.status()} ${JSON.stringify(body)}`;
+  });
+  return () => state;
+}
+
+/** What a login page that never showed its outcome was doing instead, for the failing row's detail. */
+async function loginFormState(visit: Visit, requestState: string): Promise<string> {
+  const read = (value: Promise<string | null>): Promise<string> =>
+    value.then((text) => JSON.stringify(text), (err: unknown) => `unreadable: ${message(err)}`);
+  const timeout = 1_000;
+  const busy = await read(visit.page.locator('form button[type="submit"]').getAttribute('aria-disabled', { timeout }));
+  const text = await read(visit.page.locator('body').innerText({ timeout }));
+  return `request-link ${requestState}; button aria-disabled ${busy}; page text ${text}; console errors ${JSON.stringify(visit.consoleErrors)}`;
 }
 
 const CAPTURE_STATES: CaptureState[] = [
@@ -7074,6 +7105,7 @@ const CAPTURE_STATES: CaptureState[] = [
     async arrange(context, endpoints) {
       await context.route('**/request-link', (route) => route.abort('failed'));
       const arranged = await loginAddressOutcomeArrange(context, endpoints, ADMIN_ADDRESS, NETWORK_FAILURE, 'network-failure');
+      if (!arranged.ok) return arranged;
       const cls = (await arranged.page.locator('#outcome').getAttribute('class')) ?? '';
       const warning = cls.split(/\s+/).includes('alert-warning');
       return { ...arranged, ok: arranged.ok && warning, detail: `${arranged.detail}; #outcome class ${JSON.stringify(cls)} (want alert-warning)` };
