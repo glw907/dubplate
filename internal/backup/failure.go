@@ -18,6 +18,7 @@ const (
 	codeLibraryUnreadable  = "library_unreadable"
 	codeLibraryEmpty       = "library_empty"
 	codeLibraryShort       = "library_short"
+	codeLibraryChanging    = "library_changing"
 	codePicturesMissing    = "pictures_missing"
 	codePicturesInvalid    = "pictures_invalid"
 	codePicturesUnreadable = "pictures_unreadable"

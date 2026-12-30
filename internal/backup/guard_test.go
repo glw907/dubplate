@@ -129,7 +129,7 @@ func TestCountFiles_Unreadable(t *testing.T) {
 
 // TestGuard pins the count guard's rows. The expectations are the
 // spec's: half the catalog's tracks as regular files, --max-delete the
-// track count with tracks, and 0 with none.
+// larger of the files and the tracks with tracks, and 0 with none.
 func TestGuard(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -146,7 +146,7 @@ func TestGuard(t *testing.T) {
 		{name: "exactly half", files: 2, tracks: 4, fraction: 0.5, wantMax: 4},
 		{name: "odd count, just under half", files: 2, tracks: 5, fraction: 0.5, wantCode: "library_short"},
 		{name: "odd count, just over half", files: 3, tracks: 5, fraction: 0.5, wantMax: 5},
-		{name: "above", files: 10, tracks: 4, fraction: 0.5, wantMax: 4},
+		{name: "above", files: 10, tracks: 4, fraction: 0.5, wantMax: 10},
 		{name: "a configured fraction the default would pass", files: 6, tracks: 10, fraction: 0.9, wantCode: "library_short", wantMsg: []string{"6 files", "0.9", "10 tracks"}},
 	}
 	for _, tt := range tests {

@@ -6,7 +6,9 @@
 // archive/<stamp>/, and then sends a verified copy of the store to
 // snapshots/<stamp>.db. Each destination joins the remote's path with
 // path.Join, so a remote named name: gives name:library. Every run
-// takes one stamp, at its start, in the store's stamp layout.
+// takes a stamp at its start, in the store's stamp layout, which names
+// its snapshot and its first archive directory. A run that syncs the
+// library again archives each repeat under a later stamp.
 //
 // A sync treats its source as the new truth, so a library mount that
 // never came up, or a tree emptied by accident, would archive every
