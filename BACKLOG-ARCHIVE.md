@@ -2,6 +2,50 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#498** Stop the upload tests writing about 4 GB of test log `#bug` `#infra` *(2026-12-29 → 2026-12-29)*
+  A cacheable `go test ./internal/intake`, the form `make test` and the gate's scoped leg run, writes about 4 GB of test
+  log to `/tmp`. Overlapping or killed runs fill the workstation's 16 GB tmpfs. `-count=1` avoids it.
+  Closed: `make test` and the gate's scoped leg run `internal/intake` with `-count=1`.
+
+- [x] **#424** Delete a removed member's editor rows inside the roster's removal transaction `#bug` `#security` `#streamer` *(2026-12-20 → 2026-12-29)*
+  Record 0091 deletes a removed member's `playlist_collaborators` rows at removal. If that delete runs outside the roster's removal transaction, as `Revoke` runs inside it, a crash between them revives the grant. Owners: `playlist-ops` and the roster code. Found by the `schema` security review (PR #141).
+  Closed: `internal/member/roster.go` deletes the editor rows in the removal transaction.
+
+- [x] **#395** Cap the share links each member can mint `#improvement` `#security` *(2026-12-19 → 2026-12-29)*
+  A member can mint many share links to one album, and each link has its own listener pause, so together they pass the pause with no per-member bound (`internal/share`). Found by the `shares` review (PR #136).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
+  Closed: `internal/share/share.go` caps the links a member can mint.
+
+- [x] **#396** Stop a re-added member's old shares serving again `#bug` `#security` *(2026-12-19 → 2026-12-29)*
+  Removing a member never sets `deleted_at` on their shares (`internal/member/roster.go`), so adding the same member back makes their unexpired shares serve again with the old tokens. Found by the `share-route` review (PR #138).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task removal-cleanup (2026-12-21).
+  Closed: record 0094's trigger ends a removed member's shares.
+
+- [x] **#397** Count a cookieless listener once, not once per audio request `#bug` `#infra` *(2026-12-19 → 2026-12-29)*
+  A visitor with no cookie is counted as a new listener on every audio request (`internal/share/route.go`), which spends the share's listener budget and can trip the pause for one real person. Related in the same reviews: an IPv6 client on a /48 or larger spreads load across limiter buckets, the limiter caps request rate and not open connections, and one listener counts twice across networks. Found by PRs #138 and #139.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task share-caps (2026-12-21).
+  Closed: `internal/share/route.go` counts a cookieless listener once.
+
+- [x] **#398** Stop one wrong token or a stale app locking a member out of sign-in `#bug` `#security` *(2026-12-19 → 2026-12-29)*
+  The member sign-in limit in `internal/apppass/limit.go` is keyed on the username alone, so one wrong token a minute, or a lost phone still polling with a removed password, keeps that member's token sign-in refused, and one stale app behind a home router can spend the address limit for everyone there. The review asked whether to key the limit on member plus address. Found by the `sign-in` review (PR #123).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task signin-key (2026-12-21).
+  Closed: `internal/apppass/limit.go` keys the member limit on member and address, so one stale app no longer blocks a member elsewhere.
+
+- [x] **#406** Open a served path without blocking on a FIFO `#bug` `#security` *(2026-12-19 → 2026-12-29)*
+  `openRegular` in `internal/subsonic/media.go` calls `root.Open` before the regular-file check, so a FIFO planted in a served path blocks the request goroutine. The leaf is 0700 and service-owned. Found by the `stream-copies` review (PR #132).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md: tasks share-caps (the share route) and media-bound (`openRegular`) (2026-12-21).
+  Closed: `internal/subsonic/media.go` opens a served path without blocking.
+
+- [x] **#388** Stop logging a refused username as typed `#bug` `#security` *(2026-12-18 → 2026-12-29)*
+  `internal/subsonic/server.go` logs a refused username as typed, so a member who pastes an app password into the username field puts it in the log. Low severity, and it predates the `sign-in` task. Found in `sign-in` (PR #123).
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task media-bound (2026-12-21).
+  Closed: `internal/subsonic/server.go` no longer logs a refused username as typed.
+
+- [x] **#391** Cap copy size and keep free space on the state volume `#improvement` `#infra` *(2026-12-18 → 2026-12-29)*
+  Nothing caps the size of a lossy copy or keeps free space on the state volume, and quotas don't charge copies, so a large library can fill the volume. Found by the `copies-encode` review (PR #128, finding M1); its eight Low findings stay in that pull request's body.
+  Taken by spec docs/specs/2026-12-21-launch-hardening.md, task copy-cap (2026-12-21).
+  Closed: `internal/copies/space.go` keeps free space on the volume.
+
 - [x] **#373** Settle how admission lays out and names a member's extra files `#improvement` `#pipeline` *(2026-12-16 → 2026-12-29)*
   Geoff, 2026-12-17: libraries lean opinionated and correct, and this wants examining before a ruling. Today the audio
   is fully the server's: record 0081's layout puts each track at `<album artist>/<album>/<track> <title>.flac`
