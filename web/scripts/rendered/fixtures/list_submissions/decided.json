@@ -1,0 +1,165 @@
+{
+  "submissions": [
+    {
+      "submission_id": "5d0c0000000000000000000000000021",
+      "state": "asked",
+      "verdict_unit": "album",
+      "artist": "Lee “Scratch” Perry",
+      "album": "Black Ark Dubplates, Vol. 1",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": "This is a dubplate cut at the Black Ark. MusicBrainz won’t have it."
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000001a",
+      "state": "pushed_back",
+      "verdict_unit": "album",
+      "artist": "Lee “Scratch” Perry",
+      "album": "Black Ark Dubplates, Vol. 2",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "expires_at": "2027-01-04T20:31:47Z",
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": "",
+        "outcome": "back",
+        "by": "Ana",
+        "decided_at": "2026-12-10T21:36:12Z",
+        "answer": "MusicBrainz is right: the reissue has 14 tracks. Tracks 13 and 14 are on a bonus 7-inch. Rip that too and upload all 14."
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000001b",
+      "state": "pushed_back",
+      "verdict_unit": "album",
+      "artist": "Augustus Pablo",
+      "album": "East of the River Nile",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "expires_at": "2026-12-31T20:31:47Z",
+      "named_dropped": true,
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": "",
+        "outcome": "back",
+        "by": "Ana",
+        "decided_at": "2026-12-10T21:36:12Z",
+        "answer": "Try the 1978 pressing."
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000001d",
+      "state": "matching",
+      "verdict_unit": "album",
+      "artist": "Sister Nancy",
+      "album": "One, Two",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-00000000001d",
+        "title": "One, Two",
+        "year": 1982,
+        "country": "JM",
+        "label": "Techniques"
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000001e",
+      "state": "matching",
+      "verdict_unit": "album",
+      "artist": "Dennis Brown",
+      "album": "Wolf & Leopards",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-00000000001e",
+        "title": "Wolf & Leopards",
+        "year": 1977,
+        "country": "GB",
+        "label": "Weed Beat"
+      },
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": "",
+        "outcome": "release",
+        "by": "Ana",
+        "decided_at": "2026-12-10T21:36:12Z"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000022",
+      "state": "matching",
+      "verdict_unit": "album",
+      "artist": "Big Youth",
+      "album": "Screaming Target",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000022",
+        "title": "Screaming Target",
+        "year": 1973,
+        "country": "GB",
+        "label": "Trojan"
+      },
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": ""
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000001f",
+      "state": "matching",
+      "verdict_unit": "album",
+      "artist": "The Clash",
+      "album": "London Calling",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-00000000001f",
+        "title": "London Calling",
+        "year": 1979,
+        "country": "GB",
+        "label": "CBS"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000018",
+      "state": "rejected",
+      "verdict_unit": "album",
+      "artist": "Prince Far I",
+      "album": "Radio 1 session, 1978",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "ask": {
+        "asked_at": "2026-12-09T20:36:12Z",
+        "note": "",
+        "outcome": "reject",
+        "by": "Ana",
+        "decided_at": "2026-12-09T21:36:12Z",
+        "answer": "This is a recording of a radio broadcast, which the group agreed not to keep."
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000019",
+      "state": "rejected",
+      "verdict_unit": "album",
+      "artist": "Sugar Minott",
+      "album": "Ghetto-ology",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "not_added_by": "Ana"
+    }
+  ]
+}

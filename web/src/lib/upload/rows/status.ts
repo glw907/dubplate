@@ -3,8 +3,11 @@
  * progress bar, and how far home its record sits, read from where the
  * row's bytes stand on this page and its state on the server.
  */
-import type { MissingTrack, Reason } from '#lib/api/submissions.js';
-import { EARLIER, INCOMPLETE, LIST, REFUSED, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
+import type { Ask, MissingTrack, Reason } from '#lib/api/submissions.js';
+import { servedSiteName } from '#lib/copy/title.js';
+import { DECIDED, EARLIER, INCOMPLETE, LIST, REFUSED, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
+import { dayOf } from '#lib/dates.js';
+import { releaseText } from '#lib/release.js';
 import type { Upload } from '../store.svelte.js';
 
 /** A status line's tone: one that needs the member, one that failed, one that went in, or none. */
@@ -108,9 +111,86 @@ function heldOf(row: Upload, lead: string, tail: string): string {
   return `${lead}${row.trackCount}${INCOMPLETE.of}${row.trackCount + row.missingCount}${tail}`;
 }
 
-/** How an album in this library reads: with its count when tracks are missing. */
-function inLibraryLine(row: Upload): string {
-  return row.missingCount > 0 ? heldOf(row, INCOMPLETE.inLead, INCOMPLETE.inTail) : EARLIER.accepted;
+/** How an accepted album reads until the library has taken it in: where it is going, or its count when tracks are missing. */
+function acceptedLine(row: Upload): string {
+  if (row.kind !== 'album') return STATUS_LINES.acceptedUnlisted;
+  return row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;
+}
+
+/** How an album in a library reads: which library it is and, given `at`, since what day, or its count when tracks are missing. */
+function inLibraryLine(row: Upload, at: Date | null = null): string {
+  if (row.missingCount > 0) return heldOf(row, INCOMPLETE.inLead, INCOMPLETE.inTail);
+  const library = row.kind === 'album' ? servedSiteName() : EARLIER.unlisted;
+  if (library === '') return EARLIER.inLibrary;
+  return `${EARLIER.addedLead}${library}${at === null ? '' : `${EARLIER.on}${dayOf(at, new Date())}`}`;
+}
+
+/** A person's note as a line quotes it. */
+function quoted(note: string): string {
+  return `${DECIDED.quoteOpen}${note}${DECIDED.quoteClose}`;
+}
+
+/**
+ * The admin who turned the upload away, or empty when a check refused it.
+ * The server names one who dropped a stopped upload, and leaves one who
+ * said no to an ask on the ask.
+ */
+function turnedAwayBy({ state, afterwards }: Upload): string {
+  if (state !== 'rejected' || afterwards === null) return '';
+  return afterwards.notAddedBy || (afterwards.ask?.outcome === 'reject' ? afterwards.ask.by : '');
+}
+
+/** Whether an admin turned the upload away, where a check refused any other rejected one. */
+export function turnedAway(row: Upload): boolean {
+  return turnedAwayBy(row) !== '';
+}
+
+/** The ask an admin handed back, or null. A dropped release is the later news, so it wins over one. */
+function handedBack({ afterwards }: Upload): Ask | null {
+  return afterwards?.ask?.outcome === 'back' && !afterwards.namedDropped ? afterwards.ask : null;
+}
+
+/** Who chose the album's release, and which it is, or empty when dubplate matched it by itself. */
+function chosenLine({ afterwards }: Upload): string {
+  if (!afterwards?.namedRelease) return '';
+  const release = releaseText(afterwards.namedRelease);
+  if (release === '') return '';
+  const lead = afterwards.ask?.outcome === 'release' ? `${afterwards.ask.by}${DECIDED.theirRelease}` : DECIDED.yourRelease;
+  return `${lead}${release}.`;
+}
+
+/**
+ * What a row says under its status line, as text the page draws as text:
+ * a person's note, with whose it is, then the rest. Either is empty when
+ * there is none.
+ */
+export function wordsOf(row: Upload): { note: string; more: string } {
+  const { afterwards } = row;
+  const ask = afterwards?.ask ?? null;
+  if (afterwards === null || row.phase !== 'idle') return { note: '', more: '' };
+  switch (row.state) {
+    case 'asked':
+      return { note: ask?.note ? `${DECIDED.you}${DECIDED.whose}${quoted(ask.note)}` : '', more: '' };
+    case 'pushed_back': {
+      const back = handedBack(row);
+      const lead = afterwards.namedDropped ? DECIDED.droppedMore : back === null ? DECIDED.noMatchMore : '';
+      const { expiresAt } = afterwards;
+      const expiry = expiresAt === null ? '' : `${DECIDED.expiresLead}${dayOf(expiresAt, new Date())}${DECIDED.expiresTail}`;
+      return {
+        note: back?.answer ? `${back.by}${DECIDED.whose}${quoted(back.answer)}` : '',
+        more: [lead, expiry].filter(Boolean).join(' ')
+      };
+    }
+    case 'accepted':
+      return { note: '', more: row.kind === 'album' ? chosenLine(row) : '' };
+    case 'rejected': {
+      if (!turnedAway(row)) return { note: '', more: '' };
+      const note = ask?.outcome === 'reject' && ask.answer ? quoted(ask.answer) : '';
+      return { note: '', more: [note, DECIDED.deleted].filter(Boolean).join(' ') };
+    }
+    default:
+      return { note: '', more: '' };
+  }
 }
 
 /**
@@ -123,21 +203,64 @@ export function missingLine(track: MissingTrack, multiDisc: boolean): string {
   return `${place}${INCOMPLETE.title}${track.title}`;
 }
 
-/** How a finished upload reads in "Earlier". */
+/** How a finished upload reads in "Earlier": what became of it, the day, and who decided. */
 export function earlierLine(row: Upload): string {
+  const { afterwards } = row;
+  if (afterwards === null) return '';
+  const { ask, addedAt, updatedAt } = afterwards;
+  const on = (at: Date): string => dayOf(at, new Date());
   switch (row.state) {
     case 'accepted':
-    case 'admitted':
-      return inLibraryLine(row);
+      return acceptedLine(row);
+    case 'admitted': {
+      const line = inLibraryLine(row, addedAt ?? updatedAt);
+      const who = ask?.outcome === 'unlisted' ? `${ask.by}${EARLIER.addedUnlisted}` : chosenLine(row);
+      return who === '' ? line : `${line}. ${who}`;
+    }
     case 'cancelled':
-      return EARLIER.cancelled;
+      return `${EARLIER.cancelledLead}${on(updatedAt)}.`;
     case 'expired':
-      return EARLIER.expired;
-    case 'rejected':
-      return refusalOf(row)?.status ?? '';
+      return `${EARLIER.expiredLead}${on(updatedAt)}${EARLIER.expiredTail}`;
+    case 'rejected': {
+      const by = turnedAwayBy(row);
+      const decidedAt = ask?.outcome === 'reject' ? ask.decidedAt : null;
+      if (by !== '') return `${EARLIER.decidedLead}${by}${EARLIER.decided}${on(decidedAt ?? updatedAt)}.`;
+      const why = refusalOf(row)?.status ?? '';
+      return `${EARLIER.notAddedLead}${on(updatedAt)}.${why === '' ? '' : ` ${why}.`}`;
+    }
     default:
       return '';
   }
+}
+
+/** The admin's note on an upload they turned away, for its line in "Earlier", or empty. */
+export function earlierNote(row: Upload): string {
+  const ask = row.afterwards?.ask;
+  if (!turnedAway(row) || ask?.outcome !== 'reject' || !ask.answer) return '';
+  return `${ask.by}${DECIDED.whose}${quoted(ask.answer)}`;
+}
+
+/**
+ * The status of an album the server is looking up: any release, or the
+ * one a person chose. An ask stays open while the release an admin chose
+ * for it is checked, and until it closes the server doesn't name them.
+ */
+function matchingLine({ afterwards }: Upload): string {
+  if (afterwards?.ask?.outcome === '') return DECIDED.checkingAdmins;
+  if (afterwards?.ask?.outcome === 'release') return `${DECIDED.checkingLead}${afterwards.ask.by}${DECIDED.checkingTail}`;
+  return afterwards?.namedRelease ? DECIDED.checkingYours : STATUS_LINES.matching;
+}
+
+/** The status of an album that waits on the member, by what sent it back to them. */
+function pushedBackLine(row: Upload): string {
+  if (row.afterwards?.namedDropped) return DECIDED.dropped;
+  const back = handedBack(row);
+  return back === null ? STATUS_LINES.pushed_back : `${back.by}${DECIDED.leftNote}`;
+}
+
+function askedLine({ afterwards }: Upload): string {
+  if (!afterwards?.ask) return '';
+  return `${DECIDED.askedLead}${dayOf(afterwards.ask.askedAt, new Date())}${DECIDED.askedTail}`;
 }
 
 /** The row's status line, tone, bar, and record position. */
@@ -164,21 +287,20 @@ export function viewOf(row: Upload): RowView {
     case 'check_unfinished':
       return { status: STATUS_LINES.check_unfinished, tone: 'need', bar: null, stage: 1 };
     case 'matching':
-      return { status: STATUS_LINES.matching, tone: '', bar: 'busy', stage: 2 };
+      return { status: matchingLine(row), tone: '', bar: 'busy', stage: 2 };
     case 'match_unavailable':
       return { status: STATUS_LINES.match_unavailable, tone: 'need', bar: null, stage: 2 };
     case 'pushed_back':
-      return { status: STATUS_LINES.pushed_back, tone: 'need', bar: null, stage: 2 };
+      return { status: pushedBackLine(row), tone: 'need', bar: null, stage: 2 };
     case 'asked':
-      return { status: STATUS_LINES.asked, tone: '', bar: null, stage: 2 };
-    case 'accepted': {
-      if (row.kind !== 'album') return { status: STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
-      const status = row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;
-      return { status, tone: 'good', bar: null, stage: 3 };
-    }
+      return { status: askedLine(row), tone: '', bar: null, stage: 2 };
+    case 'accepted':
+      return { status: acceptedLine(row), tone: 'good', bar: null, stage: 3 };
     case 'admitted':
       return { status: inLibraryLine(row), tone: 'good', bar: null, stage: 3 };
     case 'rejected': {
+      const by = turnedAwayBy(row);
+      if (by !== '') return { status: `${by}${DECIDED.notAdded}`, tone: 'bad', bar: null, stage: 2 };
       const refusal = refusalOf(row);
       return { status: refusal?.status ?? '', tone: 'bad', bar: null, stage: refusal?.stage ?? 1 };
     }
@@ -191,10 +313,12 @@ export function viewOf(row: Upload): RowView {
 /**
  * Whether a row on top waits on the member, so the summary above the
  * list can link to it: an album MusicBrainz didn't find, or a refusal
- * the member can act on. A twin of what the library holds asks nothing.
+ * the member can act on. A twin of what the library holds asks nothing,
+ * and neither does an upload an admin turned away.
  */
 export function needsDecision(row: Upload): boolean {
   if (row.state === 'pushed_back') return true;
+  if (turnedAway(row)) return false;
   // Until its reasons arrive, a refusal can't say whether it asks anything.
   const refusal = row.state === 'rejected' ? refusalOf(row) : null;
   return refusal !== null && !refusal.duplicate;

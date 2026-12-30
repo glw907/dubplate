@@ -29,6 +29,7 @@ import {
   retrySubmission,
   routeUnlisted,
   tusBase,
+  type Afterwards,
   type UnlistedNames,
   type CreatedSubmission,
   type MissingTrack,
@@ -44,7 +45,7 @@ import { SENDING } from '#lib/copy/upload.js';
 import { failureText, isSignedOut } from '#lib/feedback.js';
 import { withoutExtension } from './names.js';
 import type { Kind, PickedFile } from './picked.svelte.js';
-import { viewOf } from './rows/status.js';
+import { turnedAway, viewOf } from './rows/status.js';
 import { sleeveArt } from './sleeve-art.js';
 
 /** How many submissions send their bytes at once. */
@@ -166,6 +167,8 @@ export class Upload {
   missingCount = $state(0);
   /** Those tracks, read once from the album's journey; null until then. */
   missingTracks = $state.raw<MissingTrack[] | null>(null);
+  /** What people and the library decided about the upload, as the server last answered; null until it is asked. */
+  afterwards = $state.raw<Afterwards | null>(null);
   /**
    * Whether the page saw the row under way: added here, or open when the
    * list first named it. Such a row stays above "Earlier" once it is
@@ -194,6 +197,20 @@ export class Upload {
 
 function kindOf(unit: 'album' | 'track', route: '' | 'unlisted'): Kind {
   return unit === 'track' ? 'tracks' : route === 'unlisted' ? 'unlisted' : 'album';
+}
+
+/** Takes in what the server says of the submission itself, apart from its names, which the page may know first. */
+function takeSummary(row: Upload, summary: SubmissionSummary): void {
+  row.state = summary.state;
+  row.kind = kindOf(summary.verdictUnit, summary.route);
+  row.trackCount = summary.trackCount;
+  row.missingCount = summary.missingCount;
+  row.afterwards = summary;
+}
+
+/** Whether a refusal still waits for its journey to say why. An admin's needs none: the list says who decided. */
+function lacksReasons(row: Upload): boolean {
+  return row.state === 'rejected' && row.detail === null && !turnedAway(row);
 }
 
 /** The key a picked file binds by: its path inside its folder, or its name when it was picked loose. */
@@ -358,7 +375,7 @@ class Uploads {
    */
   private schedule(): void {
     clearTimeout(this.timer);
-    const settled = (r: Upload) => !isOpen(r.state) && r.phase === 'idle' && !(r.state === 'rejected' && r.detail === null);
+    const settled = (r: Upload) => !isOpen(r.state) && r.phase === 'idle' && !lacksReasons(r);
     if (!this.watching || (!this.signedOut && this.list.every(settled))) return;
     this.timer = setTimeout(
       () => {
@@ -444,7 +461,7 @@ class Uploads {
     // cuts off the first's.
     // A refusal whose reasons did not arrive is heard once they do.
     const lines = [...changed]
-      .filter((r) => this.list.includes(r) && !(r.state === 'rejected' && r.detail === null))
+      .filter((r) => this.list.includes(r) && !lacksReasons(r))
       .map((r) => `${nameOf(r)}: ${viewOf(r).status}`);
     if (lines.length > 0) announce(lines.join('. '), 'polite');
   }
@@ -460,7 +477,7 @@ class Uploads {
     const due = this.list.filter(
       (r) =>
         ((r.state === 'checking' || r.state === 'matching') && r.phase === 'idle' && !r.acting && !r.cancelling) ||
-        (r.state === 'rejected' && r.detail === null) ||
+        lacksReasons(r) ||
         (isFound(r.state) && r.fresh && r.missingCount > 0 && r.missingTracks === null) ||
         unnamed(r)
     );
@@ -515,9 +532,7 @@ class Uploads {
       row.stalled = false;
       row.error = '';
     }
-    row.state = summary.state;
-    row.trackCount = summary.trackCount;
-    row.missingCount = summary.missingCount;
+    takeSummary(row, summary);
     if (summary.artist) row.artist = summary.artist;
     if (summary.album) row.album = summary.album;
     return changed && row.phase === 'idle';
@@ -529,10 +544,7 @@ class Uploads {
    */
   private async adopt(summary: SubmissionSummary): Promise<Upload> {
     const row = new Upload(summary.submissionId);
-    row.kind = kindOf(summary.verdictUnit, summary.route);
-    row.state = summary.state;
-    row.trackCount = summary.trackCount;
-    row.missingCount = summary.missingCount;
+    takeSummary(row, summary);
     row.fresh = isOpen(summary.state);
     row.artist = summary.artist;
     row.album = summary.album;
@@ -652,7 +664,6 @@ class Uploads {
       row.error = failureText(failure);
       return failure;
     }
-    row.kind = kindOf(result.value.verdictUnit, result.value.route);
     announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
     this.schedule();
     return null;

@@ -1,19 +1,30 @@
 <!--
 @component
 "Earlier": the member's finished uploads, folded under the list, each
-its names and how it ended (in the library, cancelled, expired, or the
-refusal's line). The fold starts closed.
+its sleeve, its names and tracks, how it ended and when, the note of an
+admin who turned it away, and the files the library did not keep. The fold starts closed.
 -->
 <script lang="ts">
+  import ListRow from '#lib/components/ListRow.svelte';
+  import Sleeve from '#lib/components/Sleeve.svelte';
   import { LIST } from '#lib/copy/upload.js';
+  import { WAITING } from '#lib/copy/waiting.js';
   import type { Upload } from '../store.svelte.js';
-  import { earlierLine } from './status.js';
+  import NotKept from './NotKept.svelte';
+  import { earlierLine, earlierNote, turnedAway } from './status.js';
 
   interface Props {
     rows: Upload[];
   }
 
   let { rows }: Props = $props();
+
+  // The server's count leaves out each track a check refused, so on an album
+  // a check turned away it is short of what the member sent.
+  function factsOf(row: Upload): string {
+    const counted = row.trackCount > 0 && (row.state !== 'rejected' || turnedAway(row));
+    return [row.artist, counted && WAITING.tracks(row.trackCount)].filter(Boolean).join(', ');
+  }
 </script>
 
 <details class="earlier text-sm">
@@ -23,12 +34,21 @@ refusal's line). The fold starts closed.
       <path d="M6 9l6 6 6-6" />
     </svg>
   </summary>
-  <ul class="divide-y divide-base-300">
+  <ul role="list" class="list rows">
     {#each rows as row (row.submissionId)}
-      <li class="flex flex-wrap justify-between gap-x-3 py-2">
-        <span class="min-w-0 break-words">{[row.artist, row.album || row.name].filter(Boolean).join(', ')}</span>
-        <span class="opacity-80">{earlierLine(row)}</span>
-      </li>
+      {@const nameId = `earlier-${row.submissionId}-name`}
+      {@const facts = factsOf(row)}
+      {@const note = earlierNote(row)}
+      <ListRow small>
+        {#snippet lead()}
+          <Sleeve size="xs" art={row.art} />
+        {/snippet}
+        <p id={nameId} class="leading-snug font-semibold">{row.album || row.name}</p>
+        {#if facts !== ''}<p class="mt-0.5 text-sm opacity-80">{facts}</p>{/if}
+        <p class="mt-1 text-sm">{earlierLine(row)}</p>
+        {#if note !== ''}<p class="mt-1.5 text-sm whitespace-pre-line">{note}</p>{/if}
+        {#if row.state === 'admitted'}<NotKept {row} describedby={nameId} />{/if}
+      </ListRow>
     {/each}
   </ul>
 </details>

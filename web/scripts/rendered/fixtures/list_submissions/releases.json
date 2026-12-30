@@ -1,0 +1,162 @@
+{
+  "submissions": [
+    {
+      "submission_id": "5d0c0000000000000000000000000021",
+      "state": "asked",
+      "verdict_unit": "album",
+      "artist": "Lee “Scratch” Perry",
+      "album": "Black Ark Dubplates, Vol. 1",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "ask": {
+        "asked_at": "2026-12-10T20:36:12Z",
+        "note": "This is a dubplate cut at the Black Ark. MusicBrainz won’t have it."
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000024",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 1",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000024",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "GB",
+        "label": "CBS"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000025",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 2",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000025",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "JM",
+        "label": "Studio One"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000026",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 3",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000026",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "XW",
+        "label": "Island"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000027",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 4",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000027",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "XE",
+        "label": "Trojan"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000028",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 5",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000028",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "XG",
+        "label": "Greensleeves"
+      }
+    },
+    {
+      "submission_id": "5d0c0000000000000000000000000029",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Heptones",
+      "album": "Release 6",
+      "route": "",
+      "created_at": "2026-12-11T18:14:03Z",
+      "updated_at": "2026-12-11T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-11T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-000000000029",
+        "title": "Party Time",
+        "year": 1977,
+        "country": "GB",
+        "label": ""
+      }
+    }
+  ]
+}

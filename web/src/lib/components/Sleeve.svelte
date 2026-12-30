@@ -2,7 +2,7 @@
 @component
 A record sleeve with its record (the identity spec's "Albums appear as
 a sleeve with the record peeking out"), 56 px in a row and 11 rem on the
-share page. With no picture it is the blank sleeve on the stone color,
+share page. A small row's is 44 px, with its record put away. With no picture it is the blank sleeve on the stone color,
 in one of two die-cut faces. `ring` keeps the record peeking out and
 prints its label through the jacket, at thumbnail size. `label` cuts a
 hole the record's label shows through and keeps the record inside, so
@@ -14,8 +14,8 @@ technology.
   import Mark from '#lib/components/Mark.svelte';
 
   interface Props {
-    /** `sm` is a row's sleeve, `lg` the share page's cover. */
-    size: 'sm' | 'lg';
+    /** `xs` is a small row's sleeve, `sm` a row's, `lg` the share page's cover. */
+    size: 'xs' | 'sm' | 'lg';
     /** The cover as a URL the page's policy admits, or null for the blank sleeve. */
     art: string | null;
     /**
@@ -48,7 +48,7 @@ technology.
   aria-hidden="true"
 >
   {#if !(blank && face === 'label')}
-    <div class="record slide-home"><Mark size={size === 'sm' ? 49 : 64} class="size-full" /></div>
+    <div class="record slide-home"><Mark size={size === 'lg' ? 64 : 49} class="size-full" /></div>
   {/if}
   <div class="jacket printed">
     {#if art !== null}
@@ -64,6 +64,11 @@ technology.
     position: relative;
     width: calc(var(--side) + var(--peek));
     height: var(--side);
+  }
+  .sleeve-xs {
+    --side: 2.75rem;
+    --peek: 0rem;
+    flex: none;
   }
   .sleeve-sm {
     --side: 3.5rem;

@@ -25,7 +25,7 @@ takes away the control in focus; any other refresh leaves focus alone.
   import Earlier from '#lib/upload/rows/Earlier.svelte';
   import UploadRow from '#lib/upload/rows/UploadRow.svelte';
   import { countOf, needsDecision, viewOf } from '#lib/upload/rows/status.js';
-  import { uploads, type Upload } from '#lib/upload/store.svelte.js';
+  import { isFound, uploads, type Upload } from '#lib/upload/store.svelte.js';
   import { WakeSwitch } from '#lib/upload/wake.svelte.js';
 
   const wake = new WakeSwitch();
@@ -33,7 +33,7 @@ takes away the control in focus; any other refresh leaves focus alone.
   /** Rows whose bytes are still on their way: sending, waiting, or stopped. */
   const onTheirWay = $derived(uploads.list.filter((r) => r.phase === 'sending' || r.phase === 'waiting' || r.phase === 'stopped'));
   const overall = $derived.by(() => {
-    if (onTheirWay.length === 0) return uploads.rows.length > 0 && uploads.rows.every((r) => r.state === 'accepted') ? LIST.allDone : '';
+    if (onTheirWay.length === 0) return uploads.rows.length > 0 && uploads.rows.every((r) => isFound(r.state)) ? LIST.allDone : '';
     const arrived = onTheirWay.reduce((n, r) => n + r.arrived, 0);
     const total = onTheirWay.reduce((n, r) => n + r.total, 0);
     const albums = onTheirWay.length === 1 ? `1${LIST.overallAlbum}` : `${onTheirWay.length}${LIST.overallAlbums}`;
@@ -156,7 +156,7 @@ takes away the control in focus; any other refresh leaves focus alone.
     <Alert tone="warning" title={need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}>
       <ul class="list-disc pl-5 text-sm">
         {#each need as row (row.submissionId)}
-          <li><a class="link py-1.5" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
+          <li><a class="link block w-fit py-1.5 wrap-anywhere" href={`#upload-${row.submissionId}`}>{row.album || row.name}: {viewOf(row).status}</a></li>
         {/each}
       </ul>
     </Alert>
