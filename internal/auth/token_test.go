@@ -71,17 +71,17 @@ func TestLinkGoldenVectors(t *testing.T) {
 		{
 			name:        "plain address",
 			address:     "alice@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.cPZ1mJUYsd-kQLh9gcgANtI7xqUS8FcfdVLnVVyJPMY",
 		},
 		{
 			name:        "local part carrying the field separator",
 			address:     "first.last@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0y.Zmlyc3QubGFzdEBleGFtcGxlLnRlc3Q.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..izP2WLTyltaFdn53NtBNBYCli7likgngrwmp9nyv-Uk",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.Zmlyc3QubGFzdEBleGFtcGxlLnRlc3Q.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.WZPG_WcuVQ0MRUv_YDlFj2REozJB-YEvkfkjIeqwaFQ",
 		},
 		{
 			name:        "local part carrying plus and equals",
 			address:     "a+b=c@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0y.YStiPWNAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..v2vWCgxjgWxIJLrD7ou2ub9yjPPp-nBZvIml0V1dvjk",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.YStiPWNAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.m-nuLUAlqXogV_69DIwRPU8PPUnUVoug9SmTVkcZiX0",
 		},
 		{
 			name:        "an open id",
@@ -133,7 +133,7 @@ func TestLinkGoldenVectors(t *testing.T) {
 // signed with the previous secret alone, and nothing in this package
 // can produce it, because MintLink takes one secret.
 func TestVerifyLinkAcceptsPreviousSecret(t *testing.T) {
-	const rotatedVector = "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..4v3NErDN7cjIor7q5-1q-qxHWaj38ToTMhrSVm79z0Q"
+	const rotatedVector = "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.bMXMXpCB8K2CGQfmJ7i6mDLhw2jLTw45UVw8AP6zHEg"
 
 	parsed, err := VerifyLink([]byte(currentFixture), []byte(previousFixture), rotatedVector, fixtureMint)
 	if err != nil {
@@ -171,9 +171,12 @@ func TestLinkCarriesOpen(t *testing.T) {
 		want        id.ID
 	}{
 		{name: "an id", value: withID, wantField: openText, want: openFixture},
-		{name: "no id", value: without, wantField: ""},
+		{name: "no id", value: without, wantField: "00000000000000000000000000000000"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if strings.Contains(tt.value, "..") {
+				t.Errorf("link value %q holds \"..\", where a mail client may end the address", tt.value)
+			}
 			if got := string(decodeField(t, strings.Split(tt.value, ".")[5])); got != tt.wantField {
 				t.Errorf("wire field = %q, want %q", got, tt.wantField)
 			}
@@ -190,7 +193,7 @@ func TestLinkCarriesOpen(t *testing.T) {
 	for _, tt := range []struct{ name, value string }{
 		{name: "changed", value: replaceField(withID, 5, []byte("0190a0000000700080000000000000a2"))},
 		{name: "added", value: replaceField(without, 5, []byte(openText))},
-		{name: "removed", value: replaceField(withID, 5, nil)},
+		{name: "removed", value: replaceField(withID, 5, []byte("00000000000000000000000000000000"))},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tok, err := VerifyLink(secret, nil, tt.value, fixtureMint)
@@ -304,8 +307,8 @@ func TestVerifyLinkRefusals(t *testing.T) {
 			want:  errLinkMalformed,
 		},
 		{
-			name:  "a signed open field holding the all-zero id",
-			value: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.cPZ1mJUYsd-kQLh9gcgANtI7xqUS8FcfdVLnVVyJPMY",
+			name:  "a signed open field holding nothing",
+			value: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
 			now:   fixtureMint,
 			want:  errLinkMalformed,
 		},

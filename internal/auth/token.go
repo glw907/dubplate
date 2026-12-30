@@ -138,18 +138,18 @@ func encodeLink(secret []byte, tok LinkToken) string {
 
 // linkFields is the field order shared by the wire encoding and the MAC
 // input, so the two cannot disagree about what was signed.
+//
+// A link with no open id spells out the zero id. An empty field would
+// put ".." in the address, and a mail client may end the address there:
+// linkify-it does when "-" or "_" follows.
 func linkFields(tok LinkToken) [][]byte {
-	var open []byte
-	if !tok.Open.IsZero() {
-		open = []byte(tok.Open.String())
-	}
 	return [][]byte{
 		[]byte(linkVersion),
 		[]byte(tok.Address),
 		[]byte(strconv.FormatInt(tok.ExpiresAt.Unix(), 10)),
 		[]byte(strconv.FormatInt(tok.MintedAt.Unix(), 10)),
 		tok.Nonce[:],
-		open,
+		[]byte(tok.Open.String()),
 	}
 }
 
@@ -175,13 +175,9 @@ func parseLink(value string) (LinkToken, [][]byte, []byte, error) {
 	if len(fields[4]) != nonceLength {
 		return LinkToken{}, nil, nil, fmt.Errorf("%w: nonce length", errLinkMalformed)
 	}
-	var open id.ID
-	if len(fields[5]) > 0 {
-		// The zero id is refused because no id is spelled as an empty
-		// field, and one meaning has one encoding.
-		if open, err = id.Parse(string(fields[5])); err != nil || open.IsZero() {
-			return LinkToken{}, nil, nil, fmt.Errorf("%w: open id", errLinkMalformed)
-		}
+	open, err := id.Parse(string(fields[5]))
+	if err != nil {
+		return LinkToken{}, nil, nil, fmt.Errorf("%w: open id", errLinkMalformed)
 	}
 
 	tok := LinkToken{

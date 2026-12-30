@@ -4710,7 +4710,9 @@ async function openNewTabRow(kit: Kit, endpoints: Endpoints): Promise<void> {
     const request = login.waitForRequest('**/request-link', { timeout: BOOT_TIMEOUT_MS });
     await login.getByRole('button', { name: TITLES.login, exact: true }).click();
     const opens = new URLSearchParams((await request).postData() ?? '').getAll('open');
-    await login.locator('#outcome').first().waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const outcome = login.locator('#outcome').first();
+    await outcome.waitFor({ timeout: BOOT_TIMEOUT_MS });
+    const said = await outcome.textContent();
 
     const { page } = await signIn(signing, await mintCaptureLink(endpoints, 'member', opens[0]));
     const link = page.getByRole('link', { name: CONTINUE_LINK, exact: true });
@@ -4720,9 +4722,11 @@ async function openNewTabRow(kit: Kit, endpoints: Endpoints): Promise<void> {
     const want = new URL(`waiting?open=${item}`, kit.base).href;
     await report({
       id,
-      fixture: loginURL === wantLogin && present,
+      // The closed mail port makes "failed" the answer to a request the
+      // server accepted; a refused field would answer something else.
+      fixture: loginURL === wantLogin && said === AUTH_OUTCOMES.failed && present,
       property: opens.length === 1 && opens[0] === item && arrived && page.url() === want,
-      detail: `login page at ${loginURL}, want ${wantLogin}; open posted ${JSON.stringify(opens)}; Continue present ${present}; waiting heading shown ${arrived}; on ${page.url()}, want ${want}`
+      detail: `login page at ${loginURL}, want ${wantLogin}; it said ${JSON.stringify(said)}; open posted ${JSON.stringify(opens)}; Continue present ${present}; waiting heading shown ${arrived}; on ${page.url()}, want ${want}`
     });
   } finally {
     await asking.close();
