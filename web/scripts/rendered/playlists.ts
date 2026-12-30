@@ -140,7 +140,7 @@ const linesOf = (page: Page) =>
   page.locator('main section').evaluateAll((sections) =>
     sections.map((section) => [
       section.querySelector('h2')?.textContent?.trim(),
-      ...[...section.querySelectorAll('ul.list > li')].map((row) => [...row.querySelectorAll(':scope > div:first-child p')].map((p) => p.textContent?.trim()))
+      ...[...section.querySelectorAll('ul.list > li')].map((row) => [...row.querySelectorAll(':scope > .list-col-grow p')].map((p) => p.textContent?.trim()))
     ])
   );
 
@@ -180,6 +180,8 @@ async function openPanel(page: Page, name: string): Promise<Locator> {
 interface Scene {
   name: string;
   night?: boolean;
+  /** True to take a second screenshot at night, named `<scene>-night`. */
+  nightToo?: boolean;
   /** True to leave every operation to the real server. */
   real?: boolean;
   widths?: number[];
@@ -217,6 +219,7 @@ const whoScene = async (page: Page) => {
 const SCENES: Scene[] = [
   {
     name: 'playlists',
+    nightToo: true,
     async arrange(page) {
       const lines = await linesOf(page);
       const settled = await imagesLoaded(page);
@@ -337,6 +340,10 @@ export async function playlistsRows(kit: Kit): Promise<void> {
         await page.emulateMedia({ colorScheme: scene.night ? 'dark' : 'light' });
         const { ok, detail } = await scene.arrange(page);
         await captureScene(page, SCENE_DIR, name);
+        if (scene.nightToo) {
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await captureScene(page, SCENE_DIR, `${scene.name}-night-${width}`);
+        }
         return { fixture: ready, property: ok, detail };
       });
     }

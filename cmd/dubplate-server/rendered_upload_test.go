@@ -73,6 +73,7 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/resume-after-reload", consumptions: 1},
 	{id: "upload/mismatch", consumptions: 1},
 	{id: "upload/cancel", consumptions: 1},
+	{id: "upload/refresh-keeps-focus", consumptions: 1},
 	{id: "upload/unnamed-paused", consumptions: 1},
 	{id: "upload/signed-out-recovers", consumptions: 1},
 	// One context with motion and one without.

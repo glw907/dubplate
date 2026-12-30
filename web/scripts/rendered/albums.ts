@@ -142,7 +142,7 @@ const toTop = (field: Locator) =>
 
 /** What each row shows: its artist, title, meta line, and note, in order. */
 export const linesOf = (page: Page) =>
-  page.locator('main ul.list > li').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll(':scope > div:first-child p')].map((p) => p.textContent?.trim())));
+  page.locator('main ul.list > li').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll(':scope > .list-col-grow p')].map((p) => p.textContent?.trim())));
 
 const lettersTo = (n: number) => 'x'.repeat(n);
 
@@ -158,6 +158,8 @@ const SCENE_LINES = [
 interface Scene {
   name: string;
   night?: boolean;
+  /** True to take a second screenshot at night, named `<scene>-night`. */
+  nightToo?: boolean;
   /** True to leave every operation to the real server. */
   real?: boolean;
   widths?: number[];
@@ -198,6 +200,7 @@ const editScene = async (page: Page) => {
 const SCENES: Scene[] = [
   {
     name: 'albums',
+    nightToo: true,
     async arrange(page) {
       const lines = await linesOf(page);
       const count = await page.getByText('4 albums', { exact: true }).count();
@@ -317,6 +320,10 @@ const linesTall = (field: Locator) =>
  *   list, and one answered late leaves a member who moved on where they are.
  * - `albums/narrow`: at 320px nothing scrolls sideways, every control is
  *   44px, and the pencil keeps the action's name.
+ * - `albums/row-shape`: the list is plain, with no shadow and no border but
+ *   its lines; an open row's panel runs from the row's left edge to its
+ *   right; and the actions sit under the words on a phone and beside them
+ *   on a desktop.
  * - `albums/meta-line`: every source's words, and the year of an album
  *   from another one.
  * - `albums/real-server`: an admin with 52 albums reads both pages, and a
@@ -332,6 +339,10 @@ export async function albumsRows(kit: Kit): Promise<void> {
         await page.emulateMedia({ colorScheme: scene.night ? 'dark' : 'light' });
         const { ok, detail } = await scene.arrange(page, served);
         await captureScene(page, SCENE_DIR, name);
+        if (scene.nightToo) {
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await captureScene(page, SCENE_DIR, `${scene.name}-night-${width}`);
+        }
         return { fixture: ready, property: ok, detail };
       });
     }
@@ -677,6 +688,43 @@ export async function albumsRows(kit: Kit): Promise<void> {
       property: width === 320 && sizes.length === 8 && sizes.every(([w, h]) => w >= 44 && h >= 44) && pencil === 1,
       detail: `page width ${width}; controls ${JSON.stringify(sizes)}; icons drawn on a narrow action ${pencil}`
     };
+  });
+
+  await row('albums/row-shape', async (page) => {
+    await openForm(page, 'Two Sevens Clash', 'Edit note');
+    const found: string[] = [];
+    let good = true;
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 });
+      const frame = await page.locator('main ul.list').evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { shadow: s.boxShadow, borders: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], radius: s.borderTopLeftRadius };
+      });
+      const lines = await page.locator('main ul.list > li').evaluateAll((all) =>
+        all.map((el) => {
+          const s = getComputedStyle(el);
+          return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth, s.boxShadow];
+        })
+      );
+      const box = await rowOf(page, 'Two Sevens Clash').evaluate((li) => {
+        const row = li.getBoundingClientRect();
+        const panel = li.querySelector('form')?.closest('li > *')?.getBoundingClientRect();
+        const words = li.querySelector('p')?.parentElement?.getBoundingClientRect();
+        const press = li.querySelector('button[aria-expanded]')?.getBoundingClientRect();
+        if (!panel || !words || !press) return null;
+        return {
+          panel: [panel.left - row.left, row.right - panel.right].map(Math.round),
+          under: press.top >= words.bottom && press.left < words.right,
+          beside: press.left >= words.right && press.top < words.bottom
+        };
+      });
+      const plain =
+        frame.shadow === 'none' && same(frame.borders, ['1px', '0px', '0px', '0px']) && frame.radius === '0px' && lines.length === 4 && lines.every((l) => same(l, ['0px', '0px', '1px', '0px', 'none']));
+      const placed = box !== null && same(box.panel, [0, 0]) && box.under === (width === 390) && box.beside === (width === 1280);
+      good = good && plain && placed;
+      found.push(`${width}px: list ${JSON.stringify(frame)}, rows ${JSON.stringify(lines[0])}, open row ${JSON.stringify(box)}`);
+    }
+    return { property: good, detail: found.join('; ') };
   });
 
   await guardedRow(kit, 'albums/meta-line', async (context) => {

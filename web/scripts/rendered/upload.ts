@@ -38,7 +38,7 @@ import {
   WRONG
 } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, printedFrame, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { guardedRow, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
 const IPHONE_UA =
@@ -718,8 +718,8 @@ export async function uploadRows(kit: Kit): Promise<void> {
     };
   });
 
-  // An upload row's text column starts 16px past its sleeve at every
-  // width, and on a wide row its panel starts where the text does.
+  // An upload row's words start 16px past its sleeve, and its panel runs
+  // from under the sleeve to the row's end, at every width.
   await guardedRow(kit, 'upload/row-indent', async (context) => {
     const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE);
     const cleared = await clearOpen(page, kit);
@@ -731,18 +731,20 @@ export async function uploadRows(kit: Kit): Promise<void> {
     // Reloaded, the page holds no bytes, so the row is paused and carries a panel.
     await page.reload({ waitUntil: 'load' });
     const row = page.locator(`#upload-${id}`);
-    const panel = row.locator('.rounded-box.bg-base-200');
+    const panel = row.locator('.row-panel');
     await panel.waitFor({ timeout: WAIT_MS });
     const found: string[] = [];
     let good = true;
-    // 16px of padding, the 77.6px sleeve, and the 16px gap; a narrow row's panel spans the row inside its margin.
-    for (const [width, panelLeft] of [[390, 16], [1440, 109.6]] as const) {
+    for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      const rowLeft = (await row.boundingBox())?.x ?? NaN;
+      const rowBox = await row.boundingBox();
+      const panelBox = await panel.boundingBox();
+      const rowLeft = rowBox?.x ?? NaN;
       const text = ((await row.getByText('Cherry Oh Baby', { exact: true }).boundingBox())?.x ?? NaN) - rowLeft;
-      const under = ((await panel.boundingBox())?.x ?? NaN) - rowLeft;
-      good = good && Math.abs(text - 109.6) < 0.5 && Math.abs(under - panelLeft) < 0.5;
-      found.push(`${width}px: text ${text.toFixed(1)}, panel ${under.toFixed(1)}`);
+      const left = (panelBox?.x ?? NaN) - rowLeft;
+      const right = rowLeft + (rowBox?.width ?? NaN) - ((panelBox?.x ?? NaN) + (panelBox?.width ?? NaN));
+      good = good && Math.abs(text - TEXT_LEFT) < 0.5 && Math.abs(left - BAR_SPACE) < 0.5 && Math.abs(right) < 0.5;
+      found.push(`${width}px: text ${text.toFixed(1)}, panel ${left.toFixed(1)} from the left and ${right.toFixed(1)} from the right`);
     }
     await op(page, kit, 'cancel_submission', { submission_id: id });
     return {
@@ -1088,6 +1090,22 @@ async function statusLines(page: Page): Promise<string[]> {
   return uploadRowsOf(page).locator('p.text-sm').allTextContents().then((t) => t.map((s) => s.trim()));
 }
 
+/** The space a row that needs the member keeps beside its edge bar, where its sleeve and its panel start. */
+const BAR_SPACE = 16;
+
+/** How far such a row's words start from its left edge: that space, the 77.6px sleeve, and the 16px gap. */
+const TEXT_LEFT = 109.6;
+
+/** The uploads `upload/refresh-keeps-focus` lists, all paused; the first and last have a refusal's fixture to read. */
+const REFRESHED: Record<string, string> = {
+  '5d0c000000000000000000000000000c': 'uploading',
+  '5d0c0000000000000000000000000001': 'uploading',
+  '5d0c000000000000000000000000000b': 'uploading'
+};
+
+/** What each of those uploads' list entries shares. */
+const LISTED = { verdict_unit: 'album', artist: 'Prince Far I', album: 'Under Heavy Manners', route: 'unlisted', created_at: '2026-12-11T20:14:03Z', updated_at: '2026-12-11T20:31:47Z' };
+
 /** Whether a tus request: the mount sits at the base's `tus/`. */
 const isTus = (url: string): boolean => new URL(url).pathname.includes('/tus/');
 
@@ -1347,6 +1365,52 @@ async function sendingRows(kit: Kit): Promise<void> {
       fixture: ok && id !== '',
       property: narrow && body.submission_id === id && gone && focused === 'upload-choose' && read.state === 'cancelled' && unexpected.length === 0,
       detail: `${detail}; cleared ${cleared}; narrow × shown ${narrow}; posted ${json(body)}; row gone ${gone}; focus #${focused}; state ${json(read.state)}; console ${json(unexpected)}`
+    };
+  });
+
+  // A refresh keeps focus where the member put it. The second and third
+  // answers each turn another row into a refusal, which moves it to the
+  // top past the focused Cancel; the last takes the focused row's own
+  // Cancel away, and then the row itself, and focus goes to the row and
+  // then to the heading, never the page. Every answer is a fixture, and
+  // the page's own 3-second refresh reads it.
+  await guardedRow(kit, 'upload/refresh-keeps-focus', async (context) => {
+    await interceptList(context, 'resume');
+    const states = { ...REFRESHED };
+    let reads = 0;
+    await context.route('**/api/v1/list_submissions', async (route) => {
+      reads += 1;
+      const submissions = Object.entries(states).map(([id, state]) => ({ ...LISTED, submission_id: id, state }));
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ submissions }) });
+    });
+    const { page, ok, detail, unexpected } = await openUntracked(kit, context, TUS_NOISE, false);
+    await uploadRowsOf(page).nth(2).waitFor({ timeout: WAIT_MS });
+    const order = () => uploadRowsOf(page).evaluateAll((rows) => rows.map((row) => row.id));
+    const [first, middle, last] = Object.keys(REFRESHED);
+    const cancel = await page.locator(`#upload-${middle}`).getByRole('button', { name: LIST.cancel, exact: true }).elementHandle();
+    await cancel?.focus();
+    const held = () => page.evaluate((el) => el !== null && el.isConnected && document.activeElement === el, cancel);
+    const kept: boolean[] = [await held()];
+    const orders: string[][] = [await order()];
+    for (const id of [last, first]) {
+      const before = reads;
+      states[id] = 'rejected';
+      await page.locator(`#upload-${id}`).getByText(REFUSED.dismiss, { exact: true }).waitFor({ timeout: SEND_MS });
+      kept.push(reads > before && (await held()));
+      orders.push(await order());
+    }
+    states[middle] = 'checking';
+    await cancel?.waitForElementState('hidden', { timeout: SEND_MS }).catch(() => undefined);
+    const focusOn = () => page.evaluate(() => document.activeElement?.id ?? '');
+    const landed = await focusOn();
+    delete states[middle];
+    const left = await page.locator(`#upload-${middle}`).waitFor({ state: 'detached', timeout: SEND_MS }).then(() => true, () => false);
+    const after = await focusOn();
+    const moved = same(orders, [[first, middle, last], [last, first, middle], [first, last, middle]].map((ids) => ids.map((id) => `upload-${id}`)));
+    return {
+      fixture: ok && moved,
+      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && unexpected.length === 0,
+      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; console ${json(unexpected)}`
     };
   });
 

@@ -151,7 +151,7 @@ has already gone in.
 {/snippet}
 
 {#if picking !== null || shown.length > 0 || coverAction}
-  <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
+  <div class="row-panel list-col-wrap flow flow-row text-sm text-pretty">
     {#if picking !== null && current !== null}
       <Picker target={picking.target} subject={picking.subject} {album} {current} onclose={closePicker} />
     {:else if compilation}

@@ -89,11 +89,10 @@ page while the save was on its way.
   {panelId}
 >
   {#snippet action()}
-    <!-- The margins center the button's 45px on the first text line. -->
     <button
       bind:this={button}
       type="button"
-      class="btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
+      class="btn btn-ghost px-3 @max-md:btn-square"
       aria-label={MEMBER_STATE.pl_who_named(playlist.name)}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}

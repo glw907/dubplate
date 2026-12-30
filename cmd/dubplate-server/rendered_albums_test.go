@@ -75,6 +75,7 @@ var renderedAlbumsMemberRows = []renderedRow{
 	{id: "albums/more-refused", consumptions: 1},
 	{id: "albums/more-session-ended", consumptions: 1},
 	{id: "albums/narrow", consumptions: 1},
+	{id: "albums/row-shape", consumptions: 1},
 	{id: "albums/meta-line", consumptions: 1},
 	{id: "albums/real-server", consumptions: 1},
 }
