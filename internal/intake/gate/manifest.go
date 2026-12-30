@@ -44,13 +44,20 @@ type FileReason struct {
 // The two faults a client makes, which intake answers as a malformed
 // request rather than as a reject reason.
 var (
-	// ErrMalformedManifest is a negative size or a duplicate path.
+	// ErrMalformedManifest is a negative size, a duplicate path, or paths
+	// that total more than [maxPathBytes].
 	ErrMalformedManifest = errors.New("malformed manifest")
 	// ErrExtraInTracks is a separate-tracks manifest that names a file
 	// without an audio extension: the page leaves extras out, so a client
 	// that sends one is at fault.
 	ErrExtraInTracks = errors.New("separate tracks keep audio files only")
 )
+
+// maxPathBytes caps the bytes, as sent, that a manifest's paths may total,
+// and separately the names in a ZIP. An answer about an upload repeats its
+// paths, and JSON can write one byte in six, so the cap bounds what they add
+// to the answer. The names a member enters for a track are not counted.
+const maxPathBytes = 512 << 10
 
 // sources are the answers to where the music came from, as the
 // submissions.source column stores them.
@@ -65,6 +72,17 @@ var sources = []string{"bought", "cd", "vinyl", "free_download", "own_recording"
 // whichever the manifest lists first, then, for loose files, bad_extension.
 // Extras count toward the album's size.
 func CheckManifest(m Manifest, p Policy) (Rejects, error) {
+	// This runs first and names no path, because the errors below repeat one
+	// and only the total bounds its length.
+	pathBytes := 0
+	for _, f := range m.Files {
+		pathBytes += len(f.Path)
+	}
+	if pathBytes > maxPathBytes {
+		return Rejects{}, fmt.Errorf("%w: the paths total %d bytes, over the cap of %d",
+			ErrMalformedManifest, pathBytes, maxPathBytes)
+	}
+
 	files := newFileSet(len(m.Files))
 	for _, f := range m.Files {
 		switch {

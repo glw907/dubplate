@@ -208,7 +208,7 @@ export const API_DETAILS = {
   busy: 'That didn’t go through. Try again.',
   store_url: 'That link doesn’t look right. Use the full address of the page where you got the music, starting with https://.',
   extra: 'Separate tracks take music files only. Leave out the scans and other files, or upload the whole album instead.',
-  manifest: 'The list of files has a mistake: a file is listed twice, or one has a size that can’t be right. Pick the files again.',
+  manifest: 'The list of files has a mistake: a file is listed twice, one has a size that can’t be right, or the names are too long. Pick the files again.',
   blank_entered_artist: 'Enter the artist’s name as it appears on the album.',
   long_entered_artist: 'That artist name is too long. Use the name as it appears on the album.',
   invalid_entered_artist: 'That artist name has characters it can’t use, such as tabs or line breaks.',

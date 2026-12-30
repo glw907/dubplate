@@ -2,6 +2,7 @@ package gate
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -226,5 +227,59 @@ func TestCheckManifest_ErrorNamesTheFault(t *testing.T) {
 	_, err := CheckManifest(album("cd", mf("dup.flac", 1), mf("dup.flac", 1)), testPolicy())
 	if err == nil || !strings.Contains(err.Error(), "dup.flac") {
 		t.Errorf("error = %v, want it to name the duplicate path", err)
+	}
+}
+
+// pathsTotalling returns 500 distinct paths whose lengths sum to total
+// bytes. Their filler is not valid UTF-8, so a count of runes, or of the
+// text a reader is shown, comes to another total.
+func pathsTotalling(t *testing.T, total int) []string {
+	t.Helper()
+	paths := make([]string, 500)
+	sum := 0
+	for i := range paths {
+		size := total / len(paths)
+		if i == 0 {
+			size += total % len(paths)
+		}
+		paths[i] = fmt.Sprintf("%03d%s.flac", i, strings.Repeat("\xff", size-len("000.flac")))
+		sum += len(paths[i])
+	}
+	if sum != total {
+		t.Fatalf("the paths total %d bytes, want %d", sum, total)
+	}
+	return paths
+}
+
+func TestManifestPathBytes(t *testing.T) {
+	tests := []struct {
+		name  string
+		total int
+		size  int64
+		want  error
+	}{
+		{"at the cap", 524_288, 1, nil},
+		{"one byte over", 524_289, 1, ErrMalformedManifest},
+		{"one byte over, every file with a negative size", 524_289, -1, ErrMalformedManifest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := album("cd")
+			for _, path := range pathsTotalling(t, tt.total) {
+				m.Files = append(m.Files, mf(path, tt.size))
+			}
+			p := testPolicy()
+			p.MaxFiles = 500
+			got, err := CheckManifest(m, p)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("CheckManifest error = %.300v, want %v", err, tt.want)
+			}
+			if len(got.Submission) != 0 || len(got.Files) != 0 {
+				t.Errorf("refusal = %v and %d files, want none", submissionCodes(got), len(got.Files))
+			}
+			if err != nil && len(err.Error()) >= 200 {
+				t.Errorf("the error is %d bytes, want under 200", len(err.Error()))
+			}
+		})
 	}
 }

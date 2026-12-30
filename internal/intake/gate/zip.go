@@ -70,9 +70,10 @@ type ZIPArchive struct {
 // a member in a format the allowlist admits (no_audio). A separate-tracks
 // archive keeps those members only.
 //
-// The refusals are *[ZIPError]; an archive archive/zip cannot open, or one
-// whose directory runs past the cap, is unpack_failed. A read error on the
-// staged archive wraps [ErrCouldNotRun].
+// The refusals are *[ZIPError]; an archive archive/zip cannot open, one
+// whose directory runs past the cap, or one whose names total more than
+// [maxPathBytes], is unpack_failed. A read error on the staged archive
+// wraps [ErrCouldNotRun].
 func WalkZIP(root *os.Root, name string, p Policy, unit Unit) (*ZIPArchive, error) {
 	f, err := root.Open(name)
 	if err != nil {
@@ -109,6 +110,13 @@ func walkZIP(ra io.ReaderAt, size int64, p Policy, unit Unit) (*ZIPArchive, erro
 	// against any reading of the directory the count did not foresee.
 	if len(zr.File) > p.MaxFiles {
 		return nil, &ZIPError{Reason: reject.Of(reject.TooManyFiles)}
+	}
+	pathBytes := 0
+	for _, f := range zr.File {
+		pathBytes += len(f.Name)
+	}
+	if pathBytes > maxPathBytes {
+		return nil, &ZIPError{Reason: reject.Of(reject.UnpackFailed)}
 	}
 
 	// Every file's name, gathered first, so a name under a file's is refused
