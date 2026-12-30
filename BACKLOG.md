@@ -1127,6 +1127,11 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#507** A backup can report success without a repaired album's files `#bug` `#backup` *(2026-12-30)*
+  If the server stops while it puts an album back, that repair is queued again and never counts as ended. A
+  backup spanning that moment can succeed without the album's files. The next run carries them. Found by PR #220.
+  Placement: unplaced.
+
 - [ ] **#506** The waiting page can lose focus or its admin's name to an overlapping read `#bug` `#web` *(2026-12-30)*
   An overtaken `list_waiting` read can still move focus when it lands. The page's `get_me` can discard the
   header's good answer, so the header shows "Account" until the next read. Choosing "Waiting on you" on
