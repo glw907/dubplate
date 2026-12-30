@@ -1056,7 +1056,7 @@ const CANCELLABLE = ['uploading', 'check_unfinished', 'pushed_back', 'asked', 'm
  * create has the member's three slots: rows and scenes that hold a send
  * leave their uploads open behind them.
  */
-async function clearOpen(page: Page, kit: Kit): Promise<number> {
+export async function clearOpen(page: Page, kit: Kit): Promise<number> {
   const listed = await op(page, kit, 'list_submissions', {});
   const rows = Array.isArray(listed.body.submissions) ? (listed.body.submissions as { submission_id: string; state: string }[]) : [];
   let cancelled = 0;

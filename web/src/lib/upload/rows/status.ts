@@ -3,7 +3,7 @@
  * progress bar, and how far home its record sits, read from where the
  * row's bytes stand on this page and its state on the server.
  */
-import type { MissingTrack, Reason } from '#lib/api/submissions.js';
+import type { Ask, MissingTrack, Reason } from '#lib/api/submissions.js';
 import { servedSiteName } from '#lib/copy/title.js';
 import { DECIDED, EARLIER, INCOMPLETE, LIST, REFUSED, SENDING, STATUS_LINES } from '#lib/copy/upload.js';
 import { dayOf } from '#lib/dates.js';
@@ -124,6 +124,16 @@ function quoted(note: string): string {
   return `${DECIDED.quoteOpen}${note}${DECIDED.quoteClose}`;
 }
 
+/** Whether an admin turned the upload away, where a check refused any other rejected one. */
+export function turnedAway(row: Upload): boolean {
+  return row.state === 'rejected' && !!row.afterwards?.notAddedBy;
+}
+
+/** The ask an admin handed back, or null. A dropped release is the later news, so it wins over one. */
+function handedBack({ afterwards }: Upload): Ask | null {
+  return afterwards?.ask?.outcome === 'back' && !afterwards.namedDropped ? afterwards.ask : null;
+}
+
 /** Who chose the album's release, and which it is, or empty when dubplate matched it by itself. */
 function chosenLine({ afterwards }: Upload): string {
   if (!afterwards?.namedRelease) return '';
@@ -146,12 +156,12 @@ export function wordsOf(row: Upload): { note: string; more: string } {
     case 'asked':
       return { note: ask?.note ? `${DECIDED.you}${DECIDED.whose}${quoted(ask.note)}` : '', more: '' };
     case 'pushed_back': {
-      const back = !afterwards.namedDropped && ask?.outcome === 'back';
-      const lead = afterwards.namedDropped ? DECIDED.droppedMore : back ? '' : DECIDED.noMatchMore;
+      const back = handedBack(row);
+      const lead = afterwards.namedDropped ? DECIDED.droppedMore : back === null ? DECIDED.noMatchMore : '';
       const { expiresAt } = afterwards;
       const expiry = expiresAt === null ? '' : `${DECIDED.expiresLead}${dayOf(expiresAt, new Date())}${DECIDED.expiresTail}`;
       return {
-        note: back && ask.answer ? `${ask.by}${DECIDED.whose}${quoted(ask.answer)}` : '',
+        note: back?.answer ? `${back.by}${DECIDED.whose}${quoted(back.answer)}` : '',
         more: [lead, expiry].filter(Boolean).join(' ')
       };
     }
@@ -218,9 +228,10 @@ function matchingLine({ afterwards }: Upload): string {
 }
 
 /** The status of an album that waits on the member, by what sent it back to them. */
-function pushedBackLine({ afterwards }: Upload): string {
-  if (afterwards?.namedDropped) return DECIDED.dropped;
-  return afterwards?.ask?.outcome === 'back' ? `${afterwards.ask.by}${DECIDED.leftNote}` : STATUS_LINES.pushed_back;
+function pushedBackLine(row: Upload): string {
+  if (row.afterwards?.namedDropped) return DECIDED.dropped;
+  const back = handedBack(row);
+  return back === null ? STATUS_LINES.pushed_back : `${back.by}${DECIDED.leftNote}`;
 }
 
 function askedLine({ afterwards }: Upload): string {
@@ -286,7 +297,7 @@ export function viewOf(row: Upload): RowView {
  */
 export function needsDecision(row: Upload): boolean {
   if (row.state === 'pushed_back') return true;
-  if (row.afterwards?.notAddedBy) return false;
+  if (turnedAway(row)) return false;
   // Until its reasons arrive, a refusal can't say whether it asks anything.
   const refusal = row.state === 'rejected' ? refusalOf(row) : null;
   return refusal !== null && !refusal.duplicate;

@@ -53,7 +53,8 @@ export interface StoppedAlbum {
   cause: (typeof STOP_CAUSES)[number];
 }
 
-const OUTCOMES = ['release', 'unlisted', 'back', 'reject', 'cancelled', 'gone'] as const;
+/** Every way an ask stops waiting. */
+export const OUTCOMES = ['release', 'unlisted', 'back', 'reject', 'cancelled', 'gone'] as const;
 
 /** How an ask stopped waiting. */
 export interface SettledAsk {

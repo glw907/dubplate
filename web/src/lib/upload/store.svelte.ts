@@ -45,7 +45,7 @@ import { SENDING } from '#lib/copy/upload.js';
 import { failureText, isSignedOut } from '#lib/feedback.js';
 import { withoutExtension } from './names.js';
 import type { Kind, PickedFile } from './picked.svelte.js';
-import { viewOf } from './rows/status.js';
+import { turnedAway, viewOf } from './rows/status.js';
 import { sleeveArt } from './sleeve-art.js';
 
 /** How many submissions send their bytes at once. */
@@ -210,7 +210,7 @@ function takeSummary(row: Upload, summary: SubmissionSummary): void {
 
 /** Whether a refusal still waits for its journey to say why. An admin's needs none: the list says who decided. */
 function lacksReasons(row: Upload): boolean {
-  return row.state === 'rejected' && row.detail === null && !row.afterwards?.notAddedBy;
+  return row.state === 'rejected' && row.detail === null && !turnedAway(row);
 }
 
 /** The key a picked file binds by: its path inside its folder, or its name when it was picked loose. */

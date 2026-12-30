@@ -8,6 +8,7 @@
  * server listed.
  */
 import type { Release } from '../release.js';
+import { OUTCOMES } from './queue.js';
 import { dateOf, isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
@@ -170,8 +171,6 @@ export const STATES = [
 ] as const;
 
 export type State = (typeof STATES)[number];
-
-const OUTCOMES = ['release', 'unlisted', 'back', 'reject', 'cancelled', 'gone'] as const;
 
 /** The member's question to the admins about one upload, and what became of it. */
 export interface Ask {

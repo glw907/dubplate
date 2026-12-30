@@ -20,7 +20,7 @@ import { API_DETAILS, OPENS_IN_NEW_TAB } from '../../src/lib/copy/deck.ts';
 import { PICKER, ROW_PICTURES } from '../../src/lib/copy/pictures.ts';
 import { READY, STATUS_LINES, UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { guardedRow, showsHeading, type Kit, type PageCapture, type RowResult } from './rows.ts';
-import { decodableFlac } from './upload.ts';
+import { clearOpen, decodableFlac } from './upload.ts';
 
 /** How long a step has to show what it waits for. */
 const WAIT_MS = 10_000;
@@ -635,12 +635,7 @@ async function realServerRow(kit: Kit): Promise<void> {
 /** The real-server row's steps, each noted in `trace` as it passes. */
 async function realServerSteps(kit: Kit, page: Page, unexpected: string[], trace: string[]): Promise<Omit<RowResult, 'id'>> {
   // Earlier rows leave uploads open; the member needs a free slot.
-  const listed = await op(page, kit, 'list_submissions', {});
-  for (const s of (listed.body.submissions ?? []) as { submission_id: string; state: string }[]) {
-    if (['uploading', 'check_unfinished', 'pushed_back', 'asked', 'match_unavailable'].includes(s.state)) {
-      await op(page, kit, 'cancel_submission', { submission_id: s.submission_id });
-    }
-  }
+  await clearOpen(page, kit);
   // Each wait is settled where it starts, so a row that throws before awaiting one leaves no rejection loose.
   const created = page
     .waitForResponse((r) => r.url().endsWith('/api/v1/create_submission') && r.ok(), { timeout: WAIT_MS })

@@ -29,7 +29,7 @@ apart.
   import NotKept from './NotKept.svelte';
   import Refused from './Refused.svelte';
   import Sleeve from '#lib/components/Sleeve.svelte';
-  import { megabytes, missingLine, viewOf, wordsOf } from './status.js';
+  import { megabytes, missingLine, turnedAway, viewOf, wordsOf } from './status.js';
 
   interface Props {
     row: Upload;
@@ -54,7 +54,7 @@ apart.
   /** Whether the member opened the choices of an album that waits on them. */
   let deciding = $state(false);
   /** An upload an admin turned away says so in its words, with no panel of reasons. */
-  const turnedAway = $derived(row.state === 'rejected' && !!row.afterwards?.notAddedBy);
+  const byAdmin = $derived(turnedAway(row));
 
   const found = $derived(isFound(row.state));
   const missing = $derived(found ? (row.missingTracks ?? []) : []);
@@ -69,7 +69,7 @@ apart.
     if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
     if (row.stalled && (row.state === 'checking' || row.state === 'matching')) return { kind: 'slow' } as const;
     if (row.state === 'pushed_back') return deciding ? ({ kind: 'no-match' } as const) : null;
-    if (row.state === 'rejected') return turnedAway ? null : ({ kind: 'refused' } as const);
+    if (row.state === 'rejected') return byAdmin ? null : ({ kind: 'refused' } as const);
     return null;
   });
 
@@ -79,7 +79,7 @@ apart.
   const action = $derived.by(() => {
     if (row.state === 'asked' || (row.state === 'uploading' && row.phase !== 'idle')) return cancelling;
     if (row.state === 'pushed_back') return choosing;
-    return turnedAway ? dismissing : undefined;
+    return byAdmin ? dismissing : undefined;
   });
   const fileCount = $derived(row.files.length);
   const id = $derived(`upload-${row.submissionId}`);
