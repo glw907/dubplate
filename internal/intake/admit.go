@@ -1198,9 +1198,9 @@ func makeParent(lib *os.Root, home string, sync func(root *os.Root, name string)
 	return nil
 }
 
-// removeEmptyParent removes the directory above home, an album's directory
-// in the library that holds nothing, when that leaves it empty. Remove
-// refuses one that holds anything, but it would unlink a file or a symlink.
+// removeEmptyParent removes the directory above home, an album's place in
+// the library, if it is empty. Remove refuses a directory that holds
+// anything, but it would unlink a file or a symlink.
 func removeEmptyParent(lib *os.Root, home string) {
 	parent := path.Dir(home)
 	if info, err := lib.Lstat(parent); err == nil && info.IsDir() {

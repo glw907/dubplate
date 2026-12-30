@@ -714,6 +714,23 @@ func TestRefusedAddLeavesNoArtistFolder(t *testing.T) {
 			t.Fatalf("%s is no directory before the refusal: %v", dir, err)
 		}
 	}
+	// undone cuts a repair short with the album's old directory set aside,
+	// has spoil lose or damage its build, and recovers it.
+	undone := func(spoil func(t *testing.T, f *admitFixture, c *cutRepair)) func(*testing.T, func(string)) string {
+		return func(t *testing.T, before func(string)) string {
+			f, shelf, m := coverFixture(t)
+			cover, _ := keptPicture(t, 40)
+			c := cutShort(t, f, shelf, f.admittedWith(t, shelf, m, 1, cover), true)
+			artist := filepath.Dir(c.final)
+			before(artist)
+			rename(t, c.from, c.old)
+			spoil(t, f, c)
+			f.pass(t)
+			assertRepairs(t, f, c.sub, repairLine("cover", "refused", c.cover.Hash))
+			return artist
+		}
+	}
+	const other = "Out of Season/01 Mysteries.flac"
 	for _, tc := range []struct {
 		name string
 		// refuse runs the add or repair to its refusal. It returns the
@@ -774,34 +791,16 @@ func TestRefusedAddLeavesNoArtistFolder(t *testing.T) {
 			assertRepairs(t, m.admitFixture, sub, repairLine("move", "refused", nil))
 			return artist
 		}},
-		{"a repair undone with its build in the library", func(t *testing.T, before func(string)) string {
-			f, shelf, m := coverFixture(t)
-			cover, _ := keptPicture(t, 40)
-			c := cutShort(t, f, shelf, f.admittedWith(t, shelf, m, 1, cover), true)
-			artist := filepath.Dir(c.final)
-			before(artist)
-			rename(t, c.from, c.old)
+		{"a repair undone with its build in the library", undone(func(t *testing.T, f *admitFixture, c *cutRepair) {
 			rename(t, c.build, c.final)
 			f.damage(t, c.final)
-			f.pass(t)
-			assertRepairs(t, f, c.sub, repairLine("cover", "refused", c.cover.Hash))
-			return artist
-		}},
-		{"a repair undone with its build lost", func(t *testing.T, before func(string)) string {
-			f, shelf, m := coverFixture(t)
-			cover, _ := keptPicture(t, 40)
-			c := cutShort(t, f, shelf, f.admittedWith(t, shelf, m, 1, cover), true)
-			artist := filepath.Dir(c.final)
-			before(artist)
-			rename(t, c.from, c.old)
+		})},
+		{"a repair undone with its build lost", undone(func(t *testing.T, _ *admitFixture, c *cutRepair) {
 			removeAll(t, c.build)
-			if err := os.MkdirAll(artist, 0o750); err != nil {
+			if err := os.MkdirAll(filepath.Dir(c.final), 0o750); err != nil {
 				t.Fatal(err)
 			}
-			f.pass(t)
-			assertRepairs(t, f, c.sub, repairLine("cover", "refused", c.cover.Hash))
-			return artist
-		}},
+		})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			artist := tc.refuse(t, func(artist string) {
@@ -818,14 +817,14 @@ func TestRefusedAddLeavesNoArtistFolder(t *testing.T) {
 		})
 		t.Run(tc.name+", beside another album", func(t *testing.T) {
 			artist := tc.refuse(t, func(artist string) {
-				if err := os.MkdirAll(filepath.Join(artist, "Out of Season"), 0o750); err != nil {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(artist, other)), 0o750); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(artist, "Out of Season", "01 Mysteries.flac"), []byte("another album"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(artist, other), []byte("another album"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			})
-			data, err := os.ReadFile(filepath.Join(artist, "Out of Season", "01 Mysteries.flac")) //nolint:gosec // The path is the test's file.
+			data, err := os.ReadFile(filepath.Join(artist, other)) //nolint:gosec // The path is the test's file.
 			if err != nil || string(data) != "another album" {
 				t.Errorf("the other album's file holds %q, %v, want it untouched", data, err)
 			}
