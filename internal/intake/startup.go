@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
@@ -18,17 +19,27 @@ import (
 )
 
 // startup is the pass [Intake.Start] runs under the lease before any
-// worker, in order: reconcile, clean up, remove the build directories no
-// open journal entry names and finish the admission whose entry is
-// open, remove the uploads whose .info is torn, receive
-// the uploads whose last byte landed with no receipt, and wake the
-// workers for every checking submission. It logs its counts. A store
-// read that fails refuses the start; an item it cannot act on is logged
-// and left for the sweep.
+// worker, in order: remove the build directories no open journal entry
+// names, finish the admission whose entry is open, reconcile, clean up,
+// remove the uploads whose .info is torn, receive the uploads whose last
+// byte landed with no receipt, and wake the workers for every checking
+// submission. The admission goes ahead of reconcile because its album may
+// be in the library already, with its staged files gone. It logs its
+// counts. A store read that fails refuses the start; an item it cannot
+// act on is logged and left for the sweep.
 func (in *Intake) startup(ctx context.Context) error {
 	w, err := in.cfg.Settings.windows(ctx)
 	if err != nil {
 		return fmt.Errorf("read intake windows: %w", err)
+	}
+	var debris, finished int
+	if in.cfg.Library != "" {
+		if debris, err = in.cleanBuilds(ctx); err != nil {
+			in.cfg.Log.Error("intake: startup build cleanup", "error", err)
+		}
+		if finished, _, err = in.finishOpen(ctx); err != nil {
+			in.cfg.Log.Error("intake: startup admission", "error", err)
+		}
 	}
 	expired, err := in.reconcile(ctx)
 	if err != nil {
@@ -37,17 +48,6 @@ func (in *Intake) startup(ctx context.Context) error {
 	removed, err := in.clean(ctx, w.resume)
 	if err != nil {
 		in.cfg.Log.Error("intake: startup cleanup", "error", err)
-	}
-	var finished int
-	if in.cfg.Library != "" {
-		debris, err := in.cleanBuilds(ctx)
-		if err != nil {
-			in.cfg.Log.Error("intake: startup build cleanup", "error", err)
-		}
-		removed += debris
-		if finished, _, err = in.finishOpen(ctx); err != nil {
-			in.cfg.Log.Error("intake: startup admission", "error", err)
-		}
 	}
 	torn, err := in.removeTorn(ctx)
 	if err != nil {
@@ -62,7 +62,7 @@ func (in *Intake) startup(ctx context.Context) error {
 		return fmt.Errorf("read the check queue: %w", err)
 	}
 	in.subs.poke()
-	in.cfg.Log.Info("intake startup pass", "expired", expired, "removed", removed, "admitted", finished,
+	in.cfg.Log.Info("intake startup pass", "expired", expired, "removed", removed+debris, "admitted", finished,
 		"torn", torn, "received", received, "queued", len(queued))
 	return nil
 }
@@ -90,7 +90,9 @@ var stagedSetArgs = []any{gate.ContainerZip, roleArchive, gate.ContainerFiles,
 // missing or shorter than its row's size, with a reason naming each.
 // Staging is never backed up, so a restored store can hold rows whose
 // bytes are gone; expiring them ends their reservations and frees their
-// keys. A file it cannot stat is logged and its submission left.
+// keys. A file it cannot stat is logged and its submission left. So is a
+// submission whose journal entry is open: its album may be in the library,
+// and the next admitter pass tries the entry again.
 func (in *Intake) reconcile(ctx context.Context) (int, error) {
 	type stagedFile struct {
 		submission, id id.ID
@@ -104,6 +106,10 @@ func (in *Intake) reconcile(ctx context.Context) (int, error) {
 	}, stagedSet, stagedSetArgs...)
 	if err != nil {
 		return 0, fmt.Errorf("read staged files: %w", err)
+	}
+	moves, err := catalog.OpenMoves(ctx, in.cfg.Store)
+	if err != nil {
+		return 0, err
 	}
 
 	var order []id.ID
@@ -130,7 +136,7 @@ func (in *Intake) reconcile(ctx context.Context) (int, error) {
 	open := slices.DeleteFunc(slices.Clone(states), state.terminal)
 	expired := 0
 	for _, sub := range order {
-		if unread[sub] {
+		if unread[sub] || slices.ContainsFunc(moves, func(m catalog.Move) bool { return m.Submission == sub }) {
 			continue
 		}
 		reason := "its staged files are missing or short: " + strings.Join(missing[sub], ", ")

@@ -5,11 +5,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/fsys"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -350,4 +356,315 @@ func TestRestartProbesAMatchingAlbum(t *testing.T) {
 		t.Fatalf("state after the restart = %q (%s), want accepted", got, eventKinds(t, g.h, sub))
 	}
 	assertStatesMatchEvents(t, g.h)
+}
+
+// movedAlbum accepts sub, stops its admission after the rename with the
+// commit lost, and removes its staged files, as a restore of the library
+// does: home, its album in the library, holds the only copy, and its
+// journal entry is open.
+func (f *admitFixture) movedAlbum(t *testing.T, m identity.UserID) (sub createdSubmission, home string) {
+	t.Helper()
+	sub = f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 21), scan(t))...)
+	return sub, f.moved(t, sub.id)
+}
+
+func (f *admitFixture) moved(t *testing.T, sub id.ID) (home string) {
+	t.Helper()
+	interruptions[2].stop(t, f, sub)
+	removeAll(t, f.path("tus"))
+	home = filepath.Join(f.rootOf(t, sub), "Portishead", "Dummy")
+	if n := len(fileSums(t, home)); n < 2 {
+		t.Fatalf("the fixture's album holds %d files, want its tracks at least", n)
+	}
+	return home
+}
+
+// end expires accepted submission sub, as a startup before this one did
+// when it found the staged files gone.
+func (f *admitFixture) end(t *testing.T, sub id.ID) {
+	t.Helper()
+	if err := f.s.expire(deadline(t), sub, "its staged files are missing", stateAccepted); err != nil {
+		t.Fatalf("end the upload: %v", err)
+	}
+}
+
+// restarted runs a fresh Intake's startup pass and returns its log.
+func (f *admitFixture) restarted(t *testing.T) string {
+	t.Helper()
+	var logged bytes.Buffer
+	cover := f.in.cfg.Cover
+	f.restartAdmit(t)
+	f.in.cfg.Cover = cover
+	f.in.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	if err := f.in.startup(deadline(t)); err != nil {
+		t.Fatalf("startup: %v", err)
+	}
+	return logged.String()
+}
+
+// TestStartupFinishesTheMoveBeforeItExpires: startup admits an album
+// whose rename ran and whose commit was lost, though its staged files are
+// gone, and never expires an upload whose entry it couldn't finish.
+// Fixture state: an accepted album already in the library, its entry
+// open, and staging empty of its files. In the second case a track in the
+// library changed, which fails finishOpen.
+//
+// Mutation: expire-first, reconcile runs ahead of finishOpen and doesn't
+// pass over an open entry.
+func TestStartupFinishesTheMoveBeforeItExpires(t *testing.T) {
+	t.Run("finished", func(t *testing.T) {
+		f, _, m := coverFixture(t)
+		sub, home := f.movedAlbum(t, m)
+		want := fileSums(t, home)
+
+		f.restarted(t)
+
+		if got := stateOf(t, f.h, sub.id); got != "admitted" {
+			t.Fatalf("state %q (%s), want admitted", got, eventKinds(t, f.h, sub.id))
+		}
+		if got := fileSums(t, home); !maps.Equal(got, want) {
+			t.Errorf("the library holds %v, want %v", got, want)
+		}
+		if got := journal(t, f, sub.id); len(got) != 1 || got["done"] != 1 {
+			t.Errorf("journal = %v, want one done row", got)
+		}
+		assertStatesMatchEvents(t, f.h)
+	})
+
+	t.Run("finishOpen failed", func(t *testing.T) {
+		f, _, m := coverFixture(t)
+		sub, home := f.movedAlbum(t, m)
+		f.damage(t, home)
+
+		log := f.restarted(t)
+
+		if !strings.Contains(log, "startup admission") {
+			t.Fatalf("finishOpen didn't fail, so the case proves nothing:\n%s", log)
+		}
+		if got := stateOf(t, f.h, sub.id); got != "accepted" {
+			t.Errorf("state %q (%s), want accepted", got, eventKinds(t, f.h, sub.id))
+		}
+		if got := openEntries(t, f); got != 1 {
+			t.Errorf("%d journal entries open, want 1", got)
+		}
+	})
+}
+
+// TestStartupKeepsAnEndedUploadsAlbum: startup moves the album of an
+// upload that ended after its rename into kept/, whole, and closes the
+// entry. Fixture state: an expired upload whose album is in the library
+// with two tracks, a scan, and a cover.jpg no row records, and whose entry
+// is open. In the second case an earlier pass moved the folder and lost
+// its close.
+func TestStartupKeepsAnEndedUploadsAlbum(t *testing.T) {
+	ended := func(t *testing.T) (f *admitFixture, sub id.ID, home string) {
+		t.Helper()
+		f, shelf, m := coverFixture(t)
+		c := f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 21), scan(t))...)
+		cover, _ := keptPicture(t, 3)
+		shelf.set(c.id, cover)
+		home = f.moved(t, c.id)
+		if _, ok := fileSums(t, home)["cover.jpg"]; !ok {
+			t.Fatal("the fixture's album has no cover.jpg")
+		}
+		f.end(t, c.id)
+		return f, c.id, home
+	}
+	assertKept := func(t *testing.T, f *admitFixture, sub id.ID, home string, want map[string]string) {
+		t.Helper()
+		if got := fileSums(t, f.path("kept/"+sub.String())); !maps.Equal(got, want) {
+			t.Errorf("the kept folder holds %v, want %v", got, want)
+		}
+		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the library folder is still there: %v", err)
+		}
+		if got := journal(t, f, sub); len(got) != 1 || got["refused"] != 1 {
+			t.Errorf("journal = %v, want one refused row", got)
+		}
+		if got := stateOf(t, f.h, sub); got != "expired" {
+			t.Errorf("state %q, want expired", got)
+		}
+	}
+
+	t.Run("in the library", func(t *testing.T) {
+		f, sub, home := ended(t)
+		want := fileSums(t, home)
+
+		log := f.restarted(t)
+
+		assertKept(t, f, sub, home, want)
+		for _, place := range []string{"kept/" + sub.String(), home} {
+			if !strings.Contains(log, place) {
+				t.Errorf("the log doesn't name %s:\n%s", place, log)
+			}
+		}
+	})
+
+	t.Run("moved with its close lost", func(t *testing.T) {
+		f, sub, home := ended(t)
+		want := fileSums(t, home)
+		rename(t, home, f.path("kept/"+sub.String()))
+
+		f.restarted(t)
+
+		assertKept(t, f, sub, home, want)
+	})
+}
+
+// TestStartupLeavesAnotherAlbumsFolder: an ended upload's entry closes
+// over a library folder that may be another album's, and the library
+// stays as it was. Fixture state: an expired upload whose album is in the
+// library and whose entry is open, then one change a case. The row case
+// is an admitted album's row moved to that place, with every file still
+// the upload's own.
+//
+// Mutations: no-compare, the folder's files are not checked; no-row-check,
+// the albums table is not read.
+func TestStartupLeavesAnotherAlbumsFolder(t *testing.T) {
+	type fixture struct {
+		*admitFixture
+		sub  id.ID
+		home string
+	}
+	ended := func(t *testing.T) fixture {
+		t.Helper()
+		f, shelf, m := coverFixture(t)
+		cover, _ := keptPicture(t, 3)
+		dir := f.albumDir(t, f.admittedWith(t, shelf, m, 41, cover))
+		// The first album gives up its place, so the upload takes it.
+		rename(t, dir, filepath.Join(filepath.Dir(filepath.Dir(dir)), "Elsewhere", "Portishead", "Dummy"))
+		f.exec(t, `UPDATE tracks SET rel_path = CAST('Elsewhere/' || CAST(rel_path AS TEXT) AS BLOB)`)
+		f.exec(t, `UPDATE albums SET rel_dir = ?`, []byte("Elsewhere/Portishead/Dummy"))
+		sub, home := f.movedAlbum(t, m)
+		f.end(t, sub.id)
+		return fixture{f, sub.id, home}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, f fixture)
+		cause  string
+	}{
+		{"a changed file", func(t *testing.T, f fixture) { f.damage(t, f.home) }, "its record"},
+		{"an extra file", func(t *testing.T, f fixture) {
+			f.overwrite(t, filepath.Join(f.home, "03 Strangers.flac"), []byte("another album's"))
+		}, "03 Strangers.flac"},
+		{"a missing file", func(t *testing.T, f fixture) {
+			removeAll(t, filepath.Join(f.home, "02 Sour Times.flac"))
+		}, "02 Sour Times.flac"},
+		{"an album row there", func(t *testing.T, f fixture) {
+			f.exec(t, `UPDATE albums SET rel_dir = ?`, []byte("Portishead/Dummy"))
+		}, "an album in the database has its place"},
+		{"a taken kept folder", func(t *testing.T, f fixture) {
+			f.write(t, "kept/"+f.sub.String()+"/01 Mysterons.flac", []byte("kept before"))
+		}, "its kept folder is taken"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := ended(t)
+			tc.change(t, f)
+			library, kept := fileSums(t, f.library), fileSums(t, f.path("kept"))
+
+			log := f.restarted(t)
+
+			if got := fileSums(t, f.library); !maps.Equal(got, library) {
+				t.Errorf("the library holds %v, want %v", got, library)
+			}
+			if got := fileSums(t, f.path("kept")); !maps.Equal(got, kept) {
+				t.Errorf("kept/ holds %v, want %v", got, kept)
+			}
+			if got := journal(t, f.admitFixture, f.sub); len(got) != 1 || got["refused"] != 1 {
+				t.Errorf("journal = %v, want one refused row", got)
+			}
+			if !strings.Contains(log, tc.cause) || !strings.Contains(log, f.home) {
+				t.Errorf("the log gives no cause %q for %s:\n%s", tc.cause, f.home, log)
+			}
+		})
+	}
+
+	t.Run("a read error", func(t *testing.T) {
+		f := ended(t)
+		want := fileSums(t, f.home)
+		song := filepath.Join(f.home, "02 Sour Times.flac")
+		if err := os.Chmod(song, 0); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := os.Open(song); err == nil { //nolint:gosec // The path is the fixture's album.
+			_ = r.Close()
+			t.Skip("this user reads a file of mode 0")
+		}
+
+		f.restarted(t)
+
+		if got := openEntries(t, f.admitFixture); got != 1 {
+			t.Errorf("%d journal entries open after a read error, want 1", got)
+		}
+		if f.exists(t, "kept/"+f.sub.String()) {
+			t.Error("a folder that couldn't be read was moved")
+		}
+		if err := os.Chmod(song, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.pass(t)
+		if got := fileSums(t, f.path("kept/"+f.sub.String())); !maps.Equal(got, want) {
+			t.Errorf("the next pass kept %v, want %v", got, want)
+		}
+	})
+}
+
+// TestKeptFolderIsNeverSwept: no pass of the server removes a file under
+// kept/. Fixture state: a kept folder of an expired upload, whose row is
+// there, and one of an upload no row names, as after an older restore,
+// every file and directory older than each window. An orphaned build goes
+// in the same startup, so the cleanup ran, and an admitted album's cover
+// changed, so the repair pass has a repair to finish.
+//
+// Mutation: sweep-kept, cleanBuilds clears kept/ as it does admit/.
+func TestKeptFolderIsNeverSwept(t *testing.T) {
+	f, shelf, m := coverFixture(t)
+	first, _ := keptPicture(t, 3)
+	repaired := f.admittedWith(t, shelf, m, 41, first)
+	sub := f.acceptedNamed(t, m, "folder.jpg", append(pictureAlbum(t, 21), scan(t))...).id
+	f.end(t, sub)
+	old := f.clock.Now().Add(-100 * (testWindows.resume + testWindows.hold))
+	for _, owner := range []id.ID{sub, id.New()} {
+		dir := "kept/" + owner.String()
+		for _, name := range []string{dir + "/01 Mysterons.flac", dir + "/Scans/folder.jpg"} {
+			f.write(t, name, []byte("the only copy of "+name))
+			f.setModTime(t, name, old)
+		}
+		f.setModTime(t, dir+"/Scans", old)
+		f.setModTime(t, dir, old)
+	}
+	f.setModTime(t, "kept", old)
+	orphan := buildDir(id.New())
+	f.write(t, orphan+"/01 Gone.flac", []byte("debris"))
+	want := fileSums(t, f.path("kept"))
+
+	still := func(after string) {
+		t.Helper()
+		if got := fileSums(t, f.path("kept")); len(want) != 4 || !maps.Equal(got, want) {
+			t.Fatalf("after %s kept/ holds %v, want %v", after, got, want)
+		}
+	}
+	f.restarted(t)
+	if f.exists(t, orphan) {
+		t.Error("the orphaned build survived: the startup cleanup didn't run")
+	}
+	still("a startup")
+	f.in.sweep(deadline(t))
+	still("a sweep")
+	if _, err := f.in.clean(deadline(t), testWindows.resume); err != nil {
+		t.Fatalf("clean: %v", err)
+	}
+	if _, err := f.in.cleanBuilds(deadline(t)); err != nil {
+		t.Fatalf("clean the builds: %v", err)
+	}
+	still("a cleanup")
+	second, _ := keptPicture(t, 4)
+	shelf.set(repaired, second)
+	f.in.repairPass(deadline(t), fsys.RenameNoReplace)
+	if got := repairs(t, f, repaired); len(got) != 1 || !strings.Contains(got[0], " done ") {
+		t.Fatalf("repairs = %q, want one done: the repair pass did nothing", got)
+	}
+	still("a repair pass")
 }

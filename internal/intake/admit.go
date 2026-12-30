@@ -40,6 +40,10 @@ func buildDir(sub id.ID) string {
 	return path.Join(admitDir, sub.String())
 }
 
+// keptDir is where keepEnded puts the album of ended submission sub under
+// staging. The folder can be the only copy, so nothing removes it.
+func keptDir(sub id.ID) string { return path.Join("kept", sub.String()) }
+
 // admitEvery admits accepted albums, one at a time, at each wake, until
 // ctx ends (record 0073). While it passes over an album whose cover walk
 // runs, it also wakes every coverRecheck, since a walk's end pokes no
@@ -193,7 +197,8 @@ func (in *Intake) finishOpen(ctx context.Context) (finished int, stuck *catalog.
 // file is there at its recorded size, the admit step writes the rows from
 // the store's record and renames nothing. With neither, the build was
 // lost before the rename, so nothing moved: the entry closes refused and
-// the next pass builds again from the staged originals.
+// the next pass builds again from the staged originals. finishEnded takes
+// the entry of an upload that is no longer accepted.
 func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
 	lib, err := os.OpenRoot(in.cfg.Library)
 	if err != nil {
@@ -202,10 +207,9 @@ func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
 	defer func() { _ = lib.Close() }()
 	p, err := in.replan(ctx, m)
 	if errors.Is(err, errWrongState) {
-		// The submission left accepted, as a restore's reconcile can
-		// move it, so the entry can admit nothing.
-		in.cfg.Log.Warn("intake: an open admission's submission is no longer accepted", "submission", m.Submission.String())
-		return in.discard(ctx, m)
+		// The submission left accepted, as an expiry can move it, so the
+		// entry can admit nothing.
+		return in.finishEnded(ctx, lib, m)
 	}
 	if err != nil {
 		return err
@@ -246,6 +250,120 @@ func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
 		return in.closeRefused(ctx, m.ID)
 	}
 	return in.admitPlanned(ctx, lib, p)
+}
+
+// finishEnded closes open entry m, whose submission is no longer accepted.
+// With the build still in staging, nothing moved, and the build goes.
+// Otherwise the album in the library may be the only copy, so it moves to
+// its keptDir, but only when it is exactly what the entry's plan recorded
+// and no album row has its place: any other folder there may be another
+// album's, and stays. An error leaves the entry open for the next pass.
+func (in *Intake) finishEnded(ctx context.Context, lib *os.Root, m catalog.Move) error {
+	built, err := present(in.root, m.BuildDir)
+	if err != nil {
+		return err
+	}
+	if built {
+		in.cfg.Log.Warn("intake: an open admission's submission is no longer accepted", "submission", m.Submission.String())
+		return in.discard(ctx, m)
+	}
+	var root []byte
+	if err := in.cfg.Store.QueryRow(ctx, `SELECT root_path FROM collections WHERE id = ?`, m.Collection).Scan(&root); err != nil {
+		return fmt.Errorf("read the collection of an ended upload: %w", err)
+	}
+	home, kept := path.Join(string(root), m.FinalDir), keptDir(m.Submission)
+	log := in.cfg.Log.With("submission", m.Submission.String(), "folder", kept,
+		"place", filepath.Join(in.cfg.Library, filepath.FromSlash(home)))
+
+	taken, err := present(in.root, kept)
+	if err != nil {
+		return err
+	}
+	moved, err := present(lib, home)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !moved && taken:
+		// An earlier pass moved the folder, then failed to sync or close.
+		if err := syncDir(in.root, path.Dir(kept)); err != nil {
+			return err
+		}
+		log.Warn("intake: kept the album of an upload that ended")
+		return in.closeRefused(ctx, m.ID)
+	case !moved:
+		log.Warn("intake: an upload ended, and its album is not in the library")
+		return in.closeRefused(ctx, m.ID)
+	}
+
+	err = in.checkEnded(ctx, lib, m, home, taken)
+	if errors.Is(err, errBuildUnfit) {
+		log.Warn("intake: left a library folder that may not be the ended upload's", "cause", err.Error())
+		return in.closeRefused(ctx, m.ID)
+	}
+	if err != nil {
+		return fmt.Errorf("check the album of an ended upload: %w", err)
+	}
+	if err := makeParent(in.root, kept, syncDir); err != nil {
+		return err
+	}
+	if _, err := moveDir(fsys.RenameNoReplace, lib, home, in.root, kept); err != nil {
+		return fmt.Errorf("keep the album of an ended upload: %w", err)
+	}
+	log.Warn("intake: kept the album of an upload that ended")
+	removeEmptyParent(lib, home)
+	return in.closeRefused(ctx, m.ID)
+}
+
+// checkEnded fails with errBuildUnfit unless home, a directory under lib,
+// holds exactly the files m's plan recorded, no album row lies there, and
+// the upload's kept folder isn't taken. A cover.jpg passes unchecked, since
+// the store has no record of it.
+func (in *Intake) checkEnded(ctx context.Context, lib *os.Root, m catalog.Move, home string, taken bool) error {
+	if taken {
+		return fmt.Errorf("%w: its kept folder is taken", errBuildUnfit)
+	}
+	info, err := lib.Lstat(home)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%w: it is no directory", errBuildUnfit)
+	}
+	held, err := catalog.DirHeld(ctx, in.cfg.Store, m.Collection, id.ID{}, m.FinalDir)
+	if err != nil {
+		return err
+	}
+	if held {
+		return fmt.Errorf("%w: an album in the database has its place", errBuildUnfit)
+	}
+	// The files readBuild reads. One with a verdict may keep the place an
+	// earlier plan gave it.
+	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (*builtFile, error) {
+		var f builtFile
+		var place []byte
+		err := rows.Scan(&f.file, &place, &f.hash, &f.size)
+		f.name = string(place)
+		return &f, err
+	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
+		WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL AND built_path IS NOT NULL`,
+		m.Submission, roleAudio, roleExtra)
+	if err != nil {
+		return fmt.Errorf("read the recorded build: %w", err)
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("%w: the upload has no recorded file", errBuildUnfit)
+	}
+	prefix := filepath.Join(in.cfg.Library, filepath.FromSlash(home)) + string(filepath.Separator)
+	for _, f := range files {
+		name, under := strings.CutPrefix(f.name, prefix)
+		if !under {
+			return fmt.Errorf("%w: the record of file %s is not under %s", errBuildUnfit, f.file, prefix)
+		}
+		f.name = filepath.ToSlash(name)
+	}
+	_, err = checkFiles(lib, home, files)
+	return err
 }
 
 // present reports whether name exists under root. A file where name has a
