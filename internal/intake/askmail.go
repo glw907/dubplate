@@ -54,16 +54,12 @@ func (in *Intake) askedUpload(ctx context.Context, sub id.ID) (askedUpload, erro
 	var route string
 	err := in.cfg.Store.QueryRow(ctx, `SELECT u.display_name, `+shownColumns+`, `+trackCountColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id JOIN users u ON u.id = s.user_id
-		WHERE s.id = ?`, roleAudio, sub).Scan(&u.uploader, &u.artist, &u.album, &route, &u.tracks)
+		WHERE s.id = ?`, sub).Scan(&u.uploader, &u.artist, &u.album, &route, &u.tracks)
 	if err != nil {
 		return askedUpload{}, fmt.Errorf("read the asked upload: %w", err)
 	}
 	return u, nil
 }
-
-// trackCountColumn selects, over submissions s, how many tracks the
-// upload has. Its one argument is roleAudio.
-const trackCountColumn = `(SELECT count(*) FROM submission_files f WHERE f.submission_id = s.id AND f.role = ? AND f.verdict IS NULL)`
 
 // mail is the subject and body of the mail about u, with the member's
 // note unless it is "".

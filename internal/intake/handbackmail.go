@@ -10,6 +10,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/queue"
+	"github.com/glw907/dubplate/internal/store"
 )
 
 // SetUploadURL sets the address of Add music, which a hand-back's mail
@@ -22,8 +23,8 @@ type handBack struct {
 	to, admin, note string
 	artist, album   string
 	tracks          int
-	// at is when the upload's hold started over.
-	at time.Time
+	// deletes is when the upload's hold ends.
+	deletes time.Time
 }
 
 // mailHandBack tells the member who uploaded sub that an admin left a
@@ -36,11 +37,6 @@ func (in *Intake) mailHandBack(ctx context.Context, sub id.ID) {
 	defer cancel()
 	log := in.cfg.Log.With("submission", sub.String(), "link", in.cfg.UploadURL)
 
-	hold, err := in.Hold(ctx)
-	if err != nil {
-		log.Error("intake: hand-back mail not sent", "reason", err.Error())
-		return
-	}
 	h, err := in.handBack(ctx, sub)
 	if errors.Is(err, sql.ErrNoRows) {
 		return
@@ -49,7 +45,7 @@ func (in *Intake) mailHandBack(ctx context.Context, sub id.ID) {
 		log.Error("intake: hand-back mail not sent", "reason", err.Error())
 		return
 	}
-	subject, body := h.mail(in.cfg.UploadURL, h.at.Add(hold))
+	subject, body := h.mail(in.cfg.UploadURL)
 	if err := in.cfg.Send(ctx, h.to, subject, body); err != nil {
 		log.Error("intake: hand-back mail failed", "to", h.to, "reason", err.Error())
 	}
@@ -59,25 +55,30 @@ func (in *Intake) mailHandBack(ctx context.Context, sub id.ID) {
 // when no mail is owed: the uploader was removed, or has already
 // canceled the upload, asked again, or sent it on.
 func (in *Intake) handBack(ctx context.Context, sub id.ID) (handBack, error) {
+	hold, err := in.Hold(ctx)
+	if err != nil {
+		// Not wrapped: a settings read can fail with sql.ErrNoRows too.
+		return handBack{}, fmt.Errorf("read the hold: %v", err)
+	}
 	var h handBack
 	var route string
 	var updatedAt int64
-	err := in.cfg.Store.QueryRow(ctx, `SELECT u.address, decider.display_name, q.answer, s.updated_at,
+	err = in.cfg.Store.QueryRow(ctx, `SELECT u.address, decider.display_name, q.answer, s.updated_at,
 			`+shownColumns+`, `+trackCountColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id JOIN users u ON u.id = s.user_id`+askJoin+`
 		WHERE s.id = ? AND s.state = ? AND q.outcome = ? AND u.tombstoned_at IS NULL`,
-		roleAudio, sub, statePushedBack, queue.AskBack).
+		sub, statePushedBack, queue.AskBack).
 		Scan(&h.to, &h.admin, &h.note, &updatedAt, &h.artist, &h.album, &route, &h.tracks)
 	if err != nil {
 		return handBack{}, fmt.Errorf("read the hand-back: %w", err)
 	}
-	h.at = time.UnixMicro(updatedAt)
+	h.deletes = *expiresAt(string(statePushedBack), store.TimeFromMicros(updatedAt), hold)
 	return h, nil
 }
 
-// mail is the subject and body of the mail about h, whose upload is
-// deleted at deletes. It names the day where the server runs.
-func (h handBack) mail(link string, deletes time.Time) (subject, body string) {
+// mail is the subject and body of the mail about h. The day it names is
+// the day where the server runs.
+func (h handBack) mail(link string) (subject, body string) {
 	about := h.album
 	if about == "" {
 		about = "your upload"
@@ -87,6 +88,6 @@ func (h handBack) mail(link string, deletes time.Time) (subject, body string) {
 	writeUpload(&b, h.artist, h.album, h.tracks)
 	writeNote(&b, h.admin, h.note)
 	fmt.Fprintf(&b, "Decide what happens to it here:\n\n%s\n\nIf nothing changes by %s, dubplate deletes the upload.\n",
-		link, deletes.Local().Format("January 2"))
+		link, h.deletes.Local().Format("January 2"))
 	return h.admin + " left you a note about " + about, b.String()
 }

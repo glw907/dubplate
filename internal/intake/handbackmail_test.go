@@ -2,7 +2,9 @@ package intake
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -172,6 +174,22 @@ func TestHandBackMail(t *testing.T) {
 			}
 		})
 	}
+
+	// A settings read can fail with the sentinel that means no mail is owed.
+	t.Run("hold unreadable", func(t *testing.T) {
+		d, logs := newHandingBack(t)
+		sub := d.askedNamed(t, "", "King Tubby Meets", 1)
+		d.in.cfg.Settings.windows = func(context.Context) (windows, error) {
+			return windows{}, fmt.Errorf("read settings_generation: %w", sql.ErrNoRows)
+		}
+		d.mustDecide(t, ops.DecideAskRequest{SubmissionID: sub, Move: "back", Note: handBackNote})
+		if sent := d.mail.mails(); len(sent) != 0 {
+			t.Errorf("sent %+v with no date to name, want no mail", sent)
+		}
+		if got := logs.levels("hand-back mail not sent"); len(got) != 1 || got[0] != slog.LevelError {
+			t.Errorf("an unreadable hold logged %v, want one error", got)
+		}
+	})
 
 	t.Run("send fails", func(t *testing.T) {
 		d, logs := newHandingBack(t)
