@@ -949,3 +949,34 @@ func TestUncarriedRowGoesToTheNextCarrier(t *testing.T) {
 		t.Errorf("artists with no photo = %d, want none", n)
 	}
 }
+
+// A rejected upload's carrier doesn't hold an artist's row for the member
+// who dropped it. Fixture state: memberA's subA and memberB's subComp both
+// credit Portishead, whose photo is stored, and subComp is then rejected,
+// which leaves its carrier. subA drops Portishead, and subB, which a
+// folder-admit run brought in for memberA, arrives crediting it.
+//
+// Mutation: a row passes on only when no upload at all carries it.
+func TestRejectedCarrierHoldsNoRow(t *testing.T) {
+	f := newArtistFixture(t)
+	credits := [][2]string{{portishead, "Portishead"}}
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100, credits: credits})
+	f.seed(t, submission{id: subComp, member: memberB, unit: "album", st: "accepted", at: 200, credits: credits})
+	f.fill(t)
+	f.givePhoto(t, solid(t, 600, 600, green))
+	exec(t, f.h, `UPDATE submissions SET state = 'rejected' WHERE id = ?`, mustID(t, subComp))
+
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}})
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subA, memberA}); got != want {
+		t.Errorf("with a rejected carrier left the row is %v, want %v", got, want)
+	}
+
+	f.seed(t, submission{id: subB, member: memberA, unit: "album", st: "accepted", at: 300, credits: credits})
+	exec(t, f.h, `UPDATE submissions SET job_id = ?, source = 'folder_admit' WHERE id = ?`,
+		mustID(t, "90909090909090909090909090909090"), mustID(t, subB))
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subB, ""}); got != want {
+		t.Errorf("after another upload credits Portishead the row is %v, want %v", got, want)
+	}
+}

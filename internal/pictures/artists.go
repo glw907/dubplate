@@ -238,8 +238,9 @@ func bringer(u identity.UserID) any {
 
 // carry writes the row of the artist mbid names, or of the name sub
 // entered when mbid is empty, unless a row already holds that key, and
-// records that sub carries it. A row that every carrier has dropped
-// passes to sub, the first upload to credit its artist again.
+// records that sub carries it. A row whose first carrier has dropped it
+// passes to sub. drop found no accepted upload to take such a row, so a
+// carrier still on it is a rejected upload's.
 func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbid, name string, now int64) error {
 	var key any
 	if mbid != "" {
@@ -261,11 +262,12 @@ func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbi
 	if err != nil {
 		return fmt.Errorf("read an artist row of %s: %w", sub.Submission, err)
 	}
-	var carried bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM artist_carriers WHERE artist_photo_id = ?)`, row).Scan(&carried); err != nil {
-		return fmt.Errorf("read the carriers of artist %s: %w", row, err)
+	var held bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM artist_photos r JOIN artist_carriers c
+		ON c.artist_photo_id = r.id AND c.submission_id = r.submission_id WHERE r.id = ?)`, row).Scan(&held); err != nil {
+		return fmt.Errorf("read the first carrier of artist %s: %w", row, err)
 	}
-	if !carried {
+	if !held {
 		if err := handOn(ctx, tx, row, sub, now); err != nil {
 			return err
 		}
