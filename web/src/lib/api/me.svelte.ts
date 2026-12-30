@@ -12,6 +12,7 @@ import type { Result } from './request.js';
 const UNREAD: Reader = { name: '', admin: false };
 
 let reader = $state.raw(UNREAD);
+let answered = $state(false);
 let latest = 0;
 let ending = false;
 /** Settles once every read sent so far has. */
@@ -24,6 +25,10 @@ export const me = {
   /** The reader's display name; empty until a read gives it. */
   get name(): string {
     return reader.name;
+  },
+  /** Whether a read has ended, with an answer or without one. Until it has, an empty name says nothing. */
+  get answered(): boolean {
+    return answered;
   },
   /** Whether the reader is an admin; false until a read says so. */
   get admin(): boolean {
@@ -50,6 +55,7 @@ async function both(earlier: Promise<void>, later: Promise<void>): Promise<void>
 async function read(turn: number): Promise<void> {
   const result = await readReader(AbortSignal.timeout(READ_TIMEOUT_MS));
   if (turn !== latest) return;
+  answered = true;
   if (result.kind === 'ok') reader = result.value;
   else if (result.kind === 'refused' && result.status < 500) reader = UNREAD;
 }

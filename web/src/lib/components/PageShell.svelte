@@ -9,7 +9,8 @@ list (`#lib/admin/admin-list.svelte.ts`) or a setup page
 shell renders every status but `ok` itself. `loading` marks `main` busy
 and names the wait. A non-admin's `refused` shows the not-found state,
 `signedOut` a link to sign in, and `unreachable` the failure line with a
-control to try again. Only `ok` renders the page's content, beneath the
+control to try again, both in one titled panel when the list has an
+`unreachableTitle`. Only `ok` renders the page's content, beneath the
 heading and, when the read after a write failed, the line saying so.
 
 Once the first read has settled, every change of status moves focus to
@@ -44,6 +45,7 @@ heading it binds through `headingElement`.
     list?: {
       readonly status: AdminPageStatus;
       readonly unreachableMessage: string;
+      readonly unreachableTitle?: string;
       readonly refreshFailed?: boolean;
       load(): Promise<void>;
     };
@@ -111,6 +113,13 @@ heading it binds through `headingElement`.
   {:else if status === 'signedOut'}
     <p>{API_REFUSALS.unauthenticated}</p>
     <a href={resolve('login')} class="btn btn-primary">{SIGN_IN_PAGE_LINK}</a>
+  {:else if list?.unreachableTitle !== undefined && status === 'unreachable'}
+    <Alert tone="error" title={list.unreachableTitle}>
+      <p>{list.unreachableMessage}</p>
+      {#snippet actions()}
+        <button type="button" class="btn" onclick={() => void list.load()}>{RETRY_CONTROL}</button>
+      {/snippet}
+    </Alert>
   {:else if list !== undefined && status === 'unreachable'}
     <Alert tone="warning">{list.unreachableMessage}</Alert>
     <button type="button" class="btn btn-primary" onclick={() => void list.load()}>{RETRY_CONTROL}</button>

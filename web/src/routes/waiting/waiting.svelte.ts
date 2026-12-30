@@ -1,5 +1,5 @@
 import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
-import { announce } from '#lib/announcer.svelte.js';
+import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
 import { listWaiting, type WaitingList } from '#lib/api/queue.js';
 import { isId } from '#lib/api/request.js';
 import { WAITING } from '#lib/copy/waiting.js';
@@ -43,6 +43,7 @@ export function createWaiting(): Waiting {
     reading = false;
     if (result.kind === 'ok') {
       list = result.value;
+      if (stale) clearAnnouncements();
       stale = false;
       status = 'ok';
       return;

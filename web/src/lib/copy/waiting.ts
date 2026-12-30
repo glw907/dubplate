@@ -18,6 +18,8 @@ export const WAITING = {
   none: 'Nothing is waiting on you.',
   count: (n: number): string => `${n.toLocaleString('en-US')}, oldest first`,
 
+  /** The title over why the list could not be read at all. */
+  unread: 'This page didn’t load',
   /** Over the last list read, when reading again fails. */
   stale: 'We couldn’t check for changes, so this list may be out of date. Check your connection and reload the page.',
 

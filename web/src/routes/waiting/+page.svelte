@@ -31,11 +31,9 @@ read that fails keeps the last list and says it may be out of date.
   const waiting = createWaiting();
   const library = servedSiteName();
 
-  let pageHeading = $state<HTMLElement | null>(null);
-
   const rows = $derived(waiting.list === null ? [] : rowsOf(waiting.list, me.name, library, new Date()));
   const settled = $derived.by(() => {
-    const ask = waiting.list?.settled ?? null;
+    const ask = me.answered ? (waiting.list?.settled ?? null) : null;
     return ask === null || rows.some((row) => row.id === waiting.opened) ? '' : settledLine(ask, me.name);
   });
 
@@ -49,6 +47,7 @@ read that fails keeps the last list and says it may be out of date.
     get status() {
       return waiting.status;
     },
+    unreachableTitle: WAITING.unread,
     get unreachableMessage() {
       return waiting.unreachableMessage;
     },
@@ -56,37 +55,41 @@ read that fails keeps the last list and says it may be out of date.
       await waiting.load();
       await tick();
       const row = waiting.opened === null ? null : document.getElementById(rowId(waiting.opened));
-      row?.focus({ preventScroll: true });
-      row?.scrollIntoView({ block: 'center' });
+      if (row === null) return;
+      row.focus({ preventScroll: true });
+      // A row taller than the screen shows its name, not its middle.
+      row.scrollIntoView({ block: row.offsetHeight > window.innerHeight ? 'start' : 'center' });
     }
   };
 
   async function shown(): Promise<void> {
     if (document.visibilityState !== 'visible') return;
+    // With no list up yet, the read that brings one lands on the opened row.
+    if (waiting.status !== 'ok') return shell.load();
     const held = document.activeElement;
-    const onRow = held?.closest('.rows') != null;
+    const inRow = held instanceof HTMLElement && held.closest('.rows') !== null;
     await waiting.refresh();
     await tick();
-    // The row that held focus was decided elsewhere, and its going left focus on the body.
-    if (onRow && document.activeElement === document.body && waiting.status === 'ok') {
-      (document.getElementById(HEADING_ID) ?? pageHeading)?.focus();
-    }
+    if (!inRow || document.activeElement !== document.body || waiting.status !== 'ok') return;
+    // A row that moved lost its focus on the way; one decided elsewhere is gone, and the heading takes its place.
+    if (held.isConnected) held.focus({ preventScroll: true });
+    else document.getElementById(HEADING_ID)?.focus();
   }
 </script>
 
 <svelte:document onvisibilitychange={() => void shown()} />
 
-<PageShell title={WAITING.title} list={shell} bind:headingElement={pageHeading}>
+<PageShell title={WAITING.title} list={shell}>
   {#if waiting.stale}
     <Alert tone="warning">{WAITING.stale}</Alert>
   {/if}
   {#if settled !== ''}
-    <Alert tone="status">{settled}</Alert>
+    <Alert tone="status" class="alert-info"><p class="wrap-anywhere">{settled}</p></Alert>
   {/if}
-  {#if rows.length === 0}
-    <EmptyState message={WAITING.none} />
-  {:else}
-    <Section id={HEADING_ID} title={WAITING.heading} aside={WAITING.count(rows.length)}>
+  <Section id={HEADING_ID} title={WAITING.heading} aside={rows.length === 0 ? '' : WAITING.count(rows.length)}>
+    {#if rows.length === 0}
+      <EmptyState message={WAITING.none} />
+    {:else}
       <ul role="list" class="list rows">
         {#each rows as row (row.id)}
           {@const nameId = `${rowId(row.id)}-name`}
@@ -97,10 +100,10 @@ read that fails keeps the last list and says it may be out of date.
             <p id={nameId} class="leading-snug font-semibold break-words">{row.name}</p>
             {#if row.facts !== ''}<p class="mt-0.5 text-sm break-words opacity-80">{row.facts}</p>{/if}
             <p class="mt-0.5 text-sm break-words">{row.line}</p>
-            {#if row.note !== ''}<p class="mt-1.5 text-sm break-words">{row.note}</p>{/if}
+            {#if row.note !== ''}<p class="mt-1.5 text-sm break-words whitespace-pre-line">{row.note}</p>{/if}
           </ListRow>
         {/each}
       </ul>
-    </Section>
-  {/if}
+    {/if}
+  </Section>
 </PageShell>

@@ -124,7 +124,15 @@ function decodeWaiting(body: unknown): WaitingList | undefined {
   return { asks, reports, stopped, settled };
 }
 
+/** How long a read may take, after which it fails as a dropped connection does. */
+const READ_TIMEOUT_MS = 30_000;
+
 /** Reads what waits on the caller. `named` is an ask to say the outcome of when it no longer waits, or null for none. */
 export function listWaiting(named: string | null): Promise<Result<WaitingList>> {
-  return post('api/v1/list_waiting', named === null ? {} : { submission_id: named }, (body, ok) => (ok ? decodeWaiting(body) : undefined));
+  return post(
+    'api/v1/list_waiting',
+    named === null ? {} : { submission_id: named },
+    (body, ok) => (ok ? decodeWaiting(body) : undefined),
+    AbortSignal.timeout(READ_TIMEOUT_MS)
+  );
 }

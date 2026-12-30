@@ -19,6 +19,7 @@ import {
   captureScene,
   focused,
   guardedRow,
+  held,
   json,
   openAs,
   politeAnnouncement,
@@ -29,6 +30,7 @@ import {
 
 const SCENE_DIR = 'rendered-captures/waiting';
 const TITLE = 'Waiting on you';
+const HEADING = 'For you to decide';
 const NONE = 'Nothing is waiting on you.';
 
 /** The mockup's two scene widths. */
@@ -56,18 +58,29 @@ interface Served {
   viewer: string;
   /** Answers the next reads with this instead: a dropped connection, or an ended session. */
   fail: 'offline' | 'signed-out' | null;
+  /** The settled ask's album, in place of the fixture's. */
+  album?: string;
+  /** Holds back `get_me` until it resolves. */
+  meWaits?: Promise<void>;
 }
 
 /** Answers the page's reads in `context` with the fixture `name`, to an admin called `viewer`. */
 async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): Promise<Served> {
   const served: Served = { reads: [], name, viewer, fail: null };
   await context.clock.setFixedTime(NOW);
-  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: served.viewer, admin: true })));
+  await context.route('**/api/v1/get_me', async (route) => {
+    await served.meWaits;
+    return route.fulfill(json({ display_name: served.viewer, admin: true }));
+  });
   await context.route('**/api/v1/list_waiting', async (route) => {
-    served.reads.push(route.request().postDataJSON());
+    const sent = route.request().postDataJSON() as { submission_id?: string };
+    served.reads.push(sent);
     if (served.fail === 'offline') return route.abort();
     if (served.fail === 'signed-out') return route.fulfill(json({ error: { code: 'unauthenticated', message: '' } }, 401));
-    return route.fulfill({ status: 200, contentType: 'application/json', body: await fixture(served.name) });
+    const { settled, ...rest } = JSON.parse(await fixture(served.name)) as { settled?: { album: string } };
+    // The server says how an ask ended only to a request that names one.
+    if (settled === undefined || sent.submission_id === undefined) return route.fulfill(json(rest));
+    return route.fulfill(json({ ...rest, settled: { ...settled, album: served.album ?? settled.album } }));
   });
   await answerCovers(context);
   return served;
@@ -163,7 +176,8 @@ export async function waitingRows(kit: Kit): Promise<void> {
         const { page, ready } = await openPage(kit, context, { width, height: 1400 });
         await page.emulateMedia({ colorScheme: 'light' });
         const names = await namesOf(page);
-        const none = (await page.getByText(NONE, { exact: true }).count()) === 1;
+        const section = page.getByRole('region', { name: HEADING, exact: true });
+        const none = (await section.getByText(NONE, { exact: true }).count()) === 1;
         await captureScene(page, SCENE_DIR, name);
         if (scene.nightToo) {
           await page.emulateMedia({ colorScheme: 'dark' });
@@ -183,10 +197,11 @@ export async function waitingRows(kit: Kit): Promise<void> {
       const served = await serve(context, 'list');
       served.fail = 'offline';
       const page = await openUntracked(kit, context, { width, height: 1400 });
-      const said = await reported(page, 'We couldn’t reach the server. Check your connection and try again.');
+      const panel = page.locator('main .alert-error').filter({ hasText: 'This page didn’t load' });
+      const said = await appears(panel.getByText('We couldn’t reach the server. Check your connection and try again.', { exact: true }));
       await captureScene(page, SCENE_DIR, `offline-${width}`);
       served.fail = null;
-      await page.getByRole('button', { name: 'Try again', exact: true }).click();
+      await panel.getByRole('button', { name: 'Try again', exact: true }).click();
       const back = await appears(page.locator('main .rows'));
       return { fixture: served.reads.length === 2, property: said && back, detail: `said ${said}; the list after "Try again" ${back}` };
     });
@@ -196,7 +211,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await serve(context, 'order');
     const { page, ready } = await openPage(kit, context, DESKTOP);
     const rows = await rowsOf(page);
-    const section = page.getByRole('region', { name: 'For you to decide', exact: true });
+    const section = page.getByRole('region', { name: HEADING, exact: true });
     const counted = (await section.getByText('3, oldest first', { exact: true }).count()) === 1;
     return {
       fixture: ready,
@@ -262,14 +277,22 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const row = page.locator('main .rows > li').filter({ hasText: 'Heart of the Congos' });
     const lands = await focused(row);
     const { top, bottom } = await row.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
-    const seen = top < 500 && bottom > 0;
+    const seen = top >= 0 && bottom <= 500;
     const tabindex = await row.getAttribute('tabindex');
     const others = await page.locator('main .rows > li[tabindex]').count();
+    // On a screen shorter than the row, its name is what shows.
+    await page.setViewportSize({ width: 390, height: 100 });
+    await page.reload({ waitUntil: 'load' });
+    await row.waitFor();
+    const tall = await row.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return { over: box.height > window.innerHeight, top: box.top };
+    });
     const alerts = await alertText(page);
     return {
-      fixture: ready && same(await namesOf(page), LIST),
-      property: lands && seen && tabindex === '-1' && others === 1 && alerts.length === 0 && same(served.reads, [{ submission_id: askId(3) }, { submission_id: askId(3) }]),
-      detail: `focused ${lands}, from ${top} to ${bottom} px, tabindex ${tabindex} on ${others} row; alerts ${JSON.stringify(alerts)}; sent ${JSON.stringify(served.reads)}`
+      fixture: ready && tall.over && same(await namesOf(page), LIST),
+      property: lands && seen && tall.top >= 0 && tall.top < 100 && tabindex === '-1' && others === 1 && alerts.length === 0 && served.reads.length === 3 && served.reads.every((read) => same(read, { submission_id: askId(3) })),
+      detail: `focused ${lands}, from ${top} to ${bottom} px, or from ${tall.top} px on a short screen, tabindex ${tabindex} on ${others} row; alerts ${JSON.stringify(alerts)}; sent ${JSON.stringify(served.reads)}`
     };
   });
 
@@ -287,28 +310,43 @@ export async function waitingRows(kit: Kit): Promise<void> {
       await page.locator('#name-menu').filter({ hasText: as }).waitFor();
       said.push({ alerts: await alertText(page), spoken: await politeAnnouncement(page), names: await namesOf(page) });
     }
+    const info = await page!.locator('main .alert-info').count();
+
+    // The line waits for the reader's own name, and a long album name wraps on a phone.
+    const me = held();
+    served.meWaits = me.until;
+    served.album = 'Prince_Far_I_-_Cry_Tuff_Dub_Encounter_Chapter_One_1978_Vinyl_Rip_FLAC';
+    await page!.setViewportSize({ width: 390, height: 900 });
+    await page!.reload({ waitUntil: 'load' });
+    await page!.locator('main .rows').waitFor();
+    const early = await alertText(page!);
+    me.release();
+    const late = await reported(page!, `You already asked for a change to “${served.album}”.`);
+    const wide = await page!.evaluate(() => document.documentElement.scrollWidth);
     return {
       fixture: ready && said.every(({ names }) => same(names, ['Dub to Africa'])) && served.reads.every((read) => same(read, { submission_id: askId(1) })),
-      property: same(
-        said.map(({ alerts, spoken }) => [alerts, spoken]),
-        SETTLED.map(([, , line]) => [[line], line])
-      ),
-      detail: JSON.stringify(said)
+      property:
+        same(
+          said.map(({ alerts, spoken }) => [alerts, spoken]),
+          SETTLED.map(([, , line]) => [[line], line])
+        ) &&
+        info === 1 &&
+        early.length === 0 &&
+        late &&
+        wide === 390,
+      detail: `${JSON.stringify(said)}; an info alert ${info}; before the reader's name ${JSON.stringify(early)}, after it ${late}; ${wide} px wide at 390`
     };
   });
 
   await guardedRow(kit, 'waiting/open-bad-id', async (context) => {
-    // The answer to an id sent: it names an ask that no longer waits, so a page that sent the value would show an alert.
+    // An id sent would be answered with how that ask ended, and show an alert.
     const served = await serve(context, 'settled-back');
     const { page, ready } = await openPage(kit, context, DESKTOP, 'waiting?open=../upload');
-    served.name = 'list';
-    const bare = served.reads.slice();
-    await comeBack(page);
-    const listed = await appears(page.getByText(LIST[0], { exact: true }));
+    const names = await namesOf(page);
     const alerts = await alertText(page);
     return {
-      fixture: ready && listed,
-      property: same(bare, [{}]) && same(served.reads, [{}, {}]) && alerts.length === 0,
+      fixture: ready && same(names, ['Dub to Africa']),
+      property: same(served.reads, [{}]) && alerts.length === 0,
       detail: `sent ${JSON.stringify(served.reads)}; alerts ${JSON.stringify(alerts)}`
     };
   });
@@ -317,7 +355,12 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const served = await serve(context, 'list');
     const STALE = 'We couldn’t check for changes, so this list may be out of date. Check your connection and reload the page.';
     const page = await openUntracked(kit, context, DESKTOP);
+    // The first read fails, so coming back is what brings the list, and it lands on the row all the same.
+    served.fail = 'offline';
     await page.goto(new URL(`waiting?open=${askId(3)}`, kit.base).href, { waitUntil: 'load' });
+    await page.locator('main .alert-error').waitFor();
+    served.fail = null;
+    await comeBack(page);
     const row = page.locator('main .rows > li').filter({ hasText: 'Heart of the Congos' });
     await row.waitFor();
     const landed = await focused(row);
@@ -335,16 +378,16 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await row.waitFor({ state: 'detached' });
     const names = await namesOf(page);
     const cleared = (await alertText(page)).length === 0;
-    const heading = await focused(page.getByRole('heading', { name: 'For you to decide', exact: true }));
+    const heading = await focused(page.getByRole('heading', { name: HEADING, exact: true }));
     const reads = served.reads.length - before;
 
     served.fail = 'signed-out';
     await comeBack(page);
     const out = await appears(page.locator('main').getByRole('link', { name: 'Go to the sign-in page', exact: true }));
     return {
-      fixture: landed,
-      property: told && kept && same(names, ['Mile High', 'Live at Fabrik Hamburg', 'Dub to Africa']) && cleared && heading && reads === 2 && out,
-      detail: `failed read told ${told}, list and focus kept ${kept}; then ${JSON.stringify(names)}, alert gone ${cleared}, focus on the heading ${heading}, ${reads} reads; a sign-in offered once the session ends ${out}`
+      fixture: true,
+      property: landed && told && kept && same(names, ['Mile High', 'Live at Fabrik Hamburg', 'Dub to Africa']) && cleared && heading && reads === 2 && out,
+      detail: `landed after a failed first read ${landed}; failed read told ${told}, list and focus kept ${kept}; then ${JSON.stringify(names)}, alert gone ${cleared}, focus on the heading ${heading}, ${reads} reads; a sign-in offered once the session ends ${out}`
     };
   });
 
