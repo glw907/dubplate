@@ -45,7 +45,7 @@ Geoff made every ruling below on 2026-09-24, in order.
     38% label.
 11. dubplate must not read as a generic DaisyUI app, so it adds the component layer described
     below. Its shadows are small, hard-edged, and printed at reduced strength.
-12. Badges are squared outlines.
+12. Badges are squared outlines, except the count of what waits on an admin.
 13. Photos also appear on a credits gallery, the empty library, and error pages.
 14. Photo curation, including flyers and zine covers, is a separate pass with no fixed cap.
 
@@ -158,6 +158,11 @@ The name opens a list of links: App passwords, then an admin's pages under "Run 
 The button says "Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis
 on screen and keeps its whole text for a screen reader. In the menu, daisyUI's active fill marks the page.
 
+For an admin the server counts what waits for, the menu opens with "Waiting on you" under "Music", and App
+passwords stands under "Settings". The count is a solid red mark, `.nav-count`, beside the name and at the end
+of that link. A screen reader hears it after the name, as ", 3 waiting on you". At 0 the marks go and the link
+stays. A member's menu has neither the link nor the two titles.
+
 The place you are on stands on a black rectangle, `--color-bar-current`, with a 5px primary line along its
 foot, in full ink and bold. So does the name when the page is one of its menu's. The black is only 1.23:1 on
 `label`'s bar, so the line, the weight, and `aria-current` say it too. In forced colors the place takes an
@@ -254,7 +259,8 @@ contracts are unchanged):
   primary outline at a 2px offset, on every focusable element outside the header's bar, which
   has a light ring (see "Themes").
 - Badges are squared outlines: IBM Plex Mono, uppercase, letter-spaced, a 2px border in the
-  status color, and a transparent fill. Warning badges on `label` use `--ink-warning`.
+  status color, and a transparent fill. Warning badges on `label` use `--ink-warning`. The count mark,
+  `.nav-count`, is the exception: round, solid primary, in Work Sans figures at 12px and weight 700.
 - Tabs are daisyUI's `tabs-border`, underlined rather than boxed. The tab strip sits on a 2px
   base-content rule, and the active tab carries a 4px primary bar beneath it, the tab's whole
   width. The other tabs take the muted ink, base-content at 80 percent.
@@ -395,7 +401,7 @@ and the depth system. The ledgers and the refined specimen are in
 | One frame | One choice control takes one frame. A group of answers shares one 2px keyline frame with hairlines between the answers. Separate boxed tiles stack into a heavy column. |
 | State recipes | Chosen: the rule turns `--ink-primary` over a 10 percent primary tint, with a check where the answer sits in a group. Disabled: faded, with a not-allowed cursor. A chosen picture keeps its printed frame, which turns primary with its shadow and gains a check in the corner. "Interaction" holds hover, press, and focus. |
 | Surface ladder | In OKLab lightness. By day, the row panel (base-200) sits 0.041 below the page and the field 0.034 above it. At night, the field sits about twice the day step above the page and 0.040 above the night panel, which is lighter than the page. The field fill is base-100 mixed 45 percent into white by day and 91 percent at night: 1.11:1 and 1.23:1 against the page (Geoff chose the second of three steps, 2026-12-09). The 2px rule, not the fill, marks the control. |
-| Alerts | Tinted panels with a border in the tone's ink. Solid red stays reserved for the primary action. |
+| Alerts | Tinted panels with a border in the tone's ink. Solid red stays reserved for the primary action and the count of what waits on an admin. |
 | Setup pages | Every outside service that needs an account gets its own page, "Set up <service>", reached from **Set up** or **Change** on Covers and photos (Geoff, 2026-12-10). It is a page, not a dialog, because the admin leaves dubplate for the service's site mid-task and a credential change may send them through a fresh sign-in. Every page has the same seven parts, in order: a back link to Covers and photos; the title with one sentence on what dubplate does with the service and what it takes; a sign-in check on arrival, a warning alert when the last sign-in is too old to save a credential; the source's license note in a row panel with its terms link; numbered steps in the admin lists' mono number column, one action a step, with the service's own screen labels in bold, links that leave dubplate marked with an icon and "opens in a new tab" for screen readers, a read-only value joined to a **Copy** button, side notes in muted text, and each gotcha as a tinted warning at its step; "Connect it", the fields with their expected shapes as hints, then **Save and check**, which tries the credential with the service before saving, and **Cancel**; and errors at the field when the browser can tell, or as an error alert above the fields when the service refuses. Success returns to Covers and photos with a success alert. Connecting never turns a source on. |
 | List numerals | A numbered or ranked list marks each row with one numeral, the `list-number` utility in the component layer: mono and tabular, semibold at 15px, and start-aligned so every numeral sits on the list's own left edge, flush with the rules and headings above it, not right-aligned in a gutter or set small and light. The step text, side notes, copy field, and warning of a step share one inner edge to its right. A new list takes the utility, and `web/scripts/gates/list-numerals.ts` fails a numeral that hand-rolls its own type (Geoff, 2026-12-12). |
 

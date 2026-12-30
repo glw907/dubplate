@@ -3,7 +3,7 @@
  * behave, what each member's name menu holds, and how a long name fits.
  * Each signs in through a freshly minted link and reads `get_me` from the
  * real server, except where a row answers that one call itself to stand
- * up a failed, refused, or late read. The scene rows write a screenshot
+ * up a failed, refused, or late read, or a count of what waits. The scene rows write a screenshot
  * each, in both palettes, under `rendered-captures/site-header/`.
  */
 import type { BrowserContext, Locator, Page } from 'playwright';
@@ -12,6 +12,7 @@ import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
+import { WAITING } from '../../src/lib/copy/waiting.ts';
 import {
   HEADING_TIMEOUT_MS,
   SESSION_COOKIE,
@@ -20,6 +21,7 @@ import {
   appears,
   captureScene,
   guardedRow,
+  held,
   json,
   openAs,
   openNameMenu,
@@ -40,6 +42,7 @@ const PHONE = { width: 390, height: 900 };
 const REPEATED = [
   [MEMBER_STATE.nav_add, UPLOAD_TITLE],
   [MEMBER_STATE.nav_apps, APP_PASSWORDS_TITLE],
+  [MEMBER_STATE.nav_waiting, WAITING.title],
   [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL]
 ];
 
@@ -70,7 +73,11 @@ const ADMIN_PLACES = [
 
 const ADMIN_LINKS = ADMIN_PLACES.map(([label, path]) => [label, path]);
 const MEMBER_ITEMS = ['App passwords', 'Sign out'];
-const ADMIN_ITEMS = ['App passwords', 'Run the server', ...ADMIN_PLACES.map((p) => p[0]), 'Sign out'];
+/** An admin's items when the server's answer counts nothing for them. */
+const UNCOUNTED_ITEMS = ['App passwords', 'Run the server', ...ADMIN_PLACES.map((p) => p[0]), 'Sign out'];
+/** An admin's items, with `count` after "Waiting on you". */
+const adminItems = (count = '') => ['Music', `Waiting on you${count === '' ? '' : ` ${count}`}`, 'Settings', ...UNCOUNTED_ITEMS];
+const ADMIN_ITEMS = adminItems();
 
 const nameButton = (page: Page) => page.locator('#name-menu');
 const panelOf = (page: Page) => page.locator('#name-menu-panel');
@@ -89,6 +96,31 @@ function attached(locator: Locator): Promise<boolean> {
 
 /** What the header knows of its reader: the button's text, and the menu's items. */
 const reader = async (page: Page) => ({ name: ((await nameButton(page).textContent()) ?? '').trim(), items: await itemsOf(panelOf(page)) });
+
+/** Answers `get_me` in `context` as the server does, with what waits as `waiting` says at each read. */
+const countWaiting = (context: BrowserContext, waiting: () => number | undefined) =>
+  context.route('**/api/v1/get_me', async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...((await response.json()) as object), waiting: waiting() } });
+  });
+
+/** The name button's accessible name with a count. A browser puts the space in where one part of the name's flex row ends. */
+const counted = (name: string, count: number): string => `${name} , ${count} waiting on you`;
+
+/** The count marked on the name, with its fill, its ink, and the solid red pair they must be; null with no mark. */
+async function countMark(page: Page): Promise<{ text: string; solid: boolean } | null> {
+  const mark = nameButton(page).locator('.nav-count');
+  if ((await mark.count()) === 0) return null;
+  const red = await resolvedColor(mark, 'var(--color-primary)');
+  const ink = await resolvedColor(mark, 'var(--color-primary-content)');
+  return mark.evaluate(
+    (el, [red, ink]) => {
+      const s = getComputedStyle(el);
+      return { text: (el.textContent ?? '').trim(), solid: s.backgroundColor === red && s.color === ink };
+    },
+    [red, ink]
+  );
+}
 
 /** A menu's items in order, its group title included, whether it is open or not. */
 const itemsOf = async (panel: Locator) => (await panel.locator('li').allTextContents()).map((t) => t.trim());
@@ -173,9 +205,18 @@ async function capture(page: Page, name: string): Promise<void> {
  *   the page it is on, leads to every admin page, and takes the theme
  *   menu's keys. The three places stand beside it, between the mark and
  *   the theme menu in the Tab order, at both widths.
- * - `site-header/name-width`: a 200-byte name is cut on screen at 320px,
+ * - `site-header/name-width`: a 200-byte name with a count of 128 is cut on screen at 320px,
  *   390px, and 960px, with every header target 44px and no sideways scroll, and
  *   the button's accessible name keeps all of it.
+ * - `site-header/waiting-count`: with 3 things waiting an admin's name
+ *   and "Waiting on you" both show 3, and the name says so to a screen
+ *   reader. At 0 the marks go and the link stays. An admin the server
+ *   counts nothing for has neither, and nor does a member. The scene
+ *   `site-header/waiting` is the header at 3.
+ * - `site-header/waiting-stale`: the page reads the count again after its
+ *   list, so a count the header read earlier gives way. The menu's link
+ *   from an ask's address to the bare page reads the list again, and so
+ *   does going back.
  * - `site-header/admin-page-1280`: on an admin page, a setup page
  *   included, the name carries the bar, and the menu marks the page.
  * - `site-header/item-geometry`: every menu item and every place in the
@@ -208,9 +249,9 @@ export async function headerRows(kit: Kit): Promise<void> {
     // Two bytes a letter, so the limit is in bytes. Its first word alone overruns the bar.
     const long = 'é'.repeat(60) + ' ñandú'.repeat(10);
     const bytes = Buffer.byteLength(long);
-    await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: long, admin: false })));
+    await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: long, admin: true, waiting: 128 })));
     const { page, ready } = await openAs(kit, context, 'member', 'app-passwords', APP_PASSWORDS_TITLE, { width: 320, height: 900 });
-    const named = await appears(page.locator('.site-header').getByRole('button', { name: long, exact: true }));
+    const named = await appears(page.locator('.site-header').getByRole('button', { name: counted(long, 128), exact: true }));
     const problems: string[] = [];
     for (const width of [320, 390, 960]) {
       await page.setViewportSize({ width, height: 900 });
@@ -222,6 +263,7 @@ export async function headerRows(kit: Kit): Promise<void> {
           sideways: document.documentElement.scrollWidth - window.innerWidth,
           cut: label !== null && label.scrollWidth > label.clientWidth && getComputedStyle(label).textOverflow === 'ellipsis',
           shown: label?.clientWidth ?? 0,
+          count: (document.querySelector('#name-menu .nav-count') as HTMLElement | null)?.innerText ?? '',
           targets: targets.map((el) => {
             const box = el.getBoundingClientRect();
             return { width: box.width, height: box.height, inside: box.left >= 0 && box.right <= window.innerWidth };
@@ -231,6 +273,7 @@ export async function headerRows(kit: Kit): Promise<void> {
       if (got.sideways > 0) problems.push(`${width}px scrolls sideways by ${got.sideways}px`);
       if (!got.cut) problems.push(`${width}px does not cut the name`);
       if (got.shown < 24) problems.push(`${width}px shows ${got.shown}px of the name`);
+      if (got.count !== '128') problems.push(`${width}px counts ${JSON.stringify(got.count)}`);
       // The mark, the theme button, the name, and the three places.
       if (got.targets.length !== 6) problems.push(`${width}px shows ${got.targets.length} targets`);
       // A hundredth's allowance for a laid-out 44px that a flex row rounds.
@@ -241,6 +284,92 @@ export async function headerRows(kit: Kit): Promise<void> {
       fixture: ready && bytes === NAME_MAX_BYTES,
       property: named && problems.length === 0,
       detail: `a ${bytes}-byte name, whole in the accessible name ${named}; ${problems.length === 0 ? 'cut, 44px, and no sideways scroll at 320px, 390px, and 960px' : problems.join('; ')}`
+    };
+  });
+
+  await guardedRow(kit, 'site-header/waiting-count', async (context) => {
+    let waiting: number | undefined = 3;
+    await countWaiting(context, () => waiting);
+    const { page, ready } = await openAs(kit, context, 'admin', 'waiting', WAITING.title, DESKTOP);
+    const adminRead = await attached(adminLinks(page));
+    const says = (name: string) => appears(page.locator('.site-header').getByRole('button', { name, exact: true }));
+    const state = async (name: string) => ({ says: await says(name), mark: await countMark(page), items: await itemsOf(panelOf(page)) });
+
+    const three = await state(counted(kit.adminName, 3));
+    for (const size of [DESKTOP, PHONE]) {
+      await page.setViewportSize(size);
+      await afterFrames(page);
+      await capture(page, `waiting-${size.width}`);
+      await openNameMenu(page);
+      await capture(page, `waiting-menu-${size.width}`);
+      await page.keyboard.press('Escape');
+    }
+    const again = async (count: number | undefined) => {
+      waiting = count;
+      await page.reload({ waitUntil: 'load' });
+      await attached(adminLinks(page));
+      return state(kit.adminName);
+    };
+    const none = await again(0);
+    const absent = await again(undefined);
+
+    const other = await kit.browser.newContext();
+    try {
+      await kit.signIn(other, 'member');
+      const answered = other.waitForEvent('response', { predicate: (r) => r.url().endsWith('/api/v1/get_me'), timeout: 10_000 });
+      const { page: theirs } = await kit.visit(other, 'albums');
+      const body = (await (await answered).json()) as Record<string, unknown>;
+      const memberRead = await appears(theirs.locator('.site-header').getByRole('button', { name: String(body.display_name), exact: true }));
+      const member = { mark: await countMark(theirs), items: await itemsOf(panelOf(theirs)) };
+      return {
+        fixture: ready && adminRead && memberRead && body.admin === false,
+        property:
+          same(three, { says: true, mark: { text: '3', solid: true }, items: adminItems('3') }) &&
+          same(none, { says: true, mark: null, items: ADMIN_ITEMS }) &&
+          same(absent, { says: true, mark: null, items: UNCOUNTED_ITEMS }) &&
+          same(member, { mark: null, items: MEMBER_ITEMS }),
+        detail: `at 3 ${JSON.stringify(three)}; at 0 ${JSON.stringify(none)}; absent ${JSON.stringify(absent)}; a member ${JSON.stringify(member)}`
+      };
+    } finally {
+      await other.close();
+    }
+  });
+
+  await guardedRow(kit, 'site-header/waiting-stale', async (context) => {
+    const ask = '0190a000000070008000000000000003';
+    let listed = false;
+    const reads: unknown[] = [];
+    const list = held();
+    await countWaiting(context, () => (listed ? 1 : 3));
+    await context.route('**/api/v1/list_waiting', async (route) => {
+      reads.push(route.request().postDataJSON());
+      await list.until;
+      const response = await route.fetch();
+      listed = true;
+      return route.fulfill({ response });
+    });
+    await kit.signIn(context, 'admin');
+    // The page's heading waits for its list, which this row holds.
+    const { page } = await kit.visit(context, `waiting?open=${ask}`);
+    const marked = (text: string) => appears(nameButton(page).locator('.nav-count').filter({ hasText: new RegExp(`^${text}$`) }));
+    const early = await marked('3');
+    list.release();
+    const ready = await showsHeading(page, WAITING.title);
+    const late = await marked('1');
+
+    const readAgain = async (go: () => Promise<unknown>) => {
+      const answered = page.waitForResponse((r) => r.url().endsWith('/api/v1/list_waiting'), { timeout: 5_000 }).catch(() => null);
+      await go();
+      return (await answered) !== null;
+    };
+    const panel = await openNameMenu(page);
+    const bare = await readAgain(() => panel.getByRole('link', { name: 'Waiting on you 1', exact: true }).click());
+    const atBare = new URL(page.url()).search === '';
+    const back = await readAgain(() => page.goBack());
+    return {
+      fixture: ready && early,
+      property: late && bare && atBare && back && same(reads, [{ submission_id: ask }, {}, { submission_id: ask }]),
+      detail: `the mark read 3 before the list ${early}, and 1 after it ${late}; read again on the bare page ${bare}, and on going back ${back}; sent ${JSON.stringify(reads)}`
     };
   });
 
@@ -286,7 +415,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     });
     const oneLine = (b: { height: number; lines: number }) => Math.abs(b.height - 44) < 0.5 && b.lines === 1;
     return {
-      fixture: ready && adminRead && items.length === 7 && places.length === 3,
+      fixture: ready && adminRead && items.length === 8 && places.length === 3,
       property: items.every((b) => oneLine(b) && Math.abs(b.above - b.below) <= 2) && places.every(oneLine) && panelFits && same(short, { scrolls: true, panel: true, last: true }),
       detail: `320px: items ${JSON.stringify(items)}, places ${JSON.stringify(places)}, fits ${panelFits}; in a 320px-high window ${JSON.stringify(short)}`
     };
@@ -512,16 +641,18 @@ const ringIn = (panel: Locator): Promise<string> =>
 /** `site-header/name-menu` alone, which also runs in Firefox and WebKit. */
 export async function nameMenuRow(kit: Kit): Promise<void> {
   await guardedRow(kit, 'site-header/name-menu', async (context) => {
+    await countWaiting(context, () => 128);
     const { page, ready } = await openAs(kit, context, 'admin', 'app-passwords', APP_PASSWORDS_TITLE, DESKTOP);
     const button = nameButton(page);
     const panel = panelOf(page);
     const adminRead = await attached(adminLinks(page));
-    const { expanded, focused, settles, want, problems } = await menuProbe(kit, context, page, 'name-menu', kit.adminName);
+    const { expanded, focused, settles, want, problems } = await menuProbe(kit, context, page, 'name-menu', counted(kit.adminName, 128));
 
     want('labels a page or control repeats', REPEATED.filter(([label, shown]) => label !== shown), []);
     want('places', await links(page.getByRole('navigation', { name: MEMBER_STATE.nav_label, exact: true }), kit.base), PLACES);
     want('bar order', await page.locator('.site-header .navbar :is(a, button):visible').evaluateAll((all) => all.map((el) => el.id || (el.textContent ?? '').trim())), ['dubplate', ...PLACES.map(([label]) => label), 'theme-menu', 'name-menu']);
-    want('the button', await reader(page), { name: kit.adminName, items: ADMIN_ITEMS });
+    want('the items', await itemsOf(panel), adminItems('128'));
+    want('the mark', await countMark(page), { text: '128', solid: true });
     want('the button aria-current', await button.getAttribute('aria-current'), 'true');
     want('a menu role', await page.locator('.site-header nav [role^="menu"], #name-menu[aria-haspopup]').count(), 0);
     want('the panel role', await panel.getAttribute('role'), 'list');
@@ -535,7 +666,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     want('expanded when open', await expanded(), true);
     want('caret when open', await caret(), [false, true]);
     want('aria-expanded attribute when open', await button.getAttribute('aria-expanded'), null);
-    want('links', await links(panel, kit.base), [...MEMBER_LINKS, ...ADMIN_LINKS]);
+    want('links', await links(panel, kit.base), [['Waiting on you 128', 'waiting'], ...MEMBER_LINKS, ...ADMIN_LINKS]);
     want('current', await currentIn(page.locator('.site-header')), ['App passwords']);
     const mark = await itemMark(panel.locator('[aria-current="page"]'));
     want('current item in daisyUI colors', markOK(mark) ? 'yes' : mark, 'yes');
@@ -549,8 +680,9 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
       ['ArrowDown', 'Members'],
       ['ArrowDown', 'Server settings'],
       ['ArrowUp', 'Members'],
-      ['Home', 'App passwords'],
+      ['Home', 'Waiting on you 128'],
       ['ArrowUp', 'Sign out'],
+      ['ArrowDown', 'Waiting on you 128'],
       ['ArrowDown', 'App passwords'],
       ['End', 'Sign out']
     ];
@@ -567,6 +699,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     want('a link at rest', await itemAnswer(members), { line: 'none', tinted: false });
     want('Sign out focused', await itemAnswer(signOut), { line: 'none', tinted: true });
     await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     want('a link focused', await itemAnswer(members), { line: 'underline', tinted: true });
     await page.keyboard.press('Home');
@@ -586,7 +719,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     await page.keyboard.press('End');
     await page.keyboard.press('Tab');
     want('tabbing out closes', await settles(false), true);
-    want('tabbing out leaves the menu', [...ADMIN_ITEMS, 'name-menu'].includes(await focused()), false);
+    want('tabbing out leaves the menu', [...adminItems('128'), 'name-menu'].includes(await focused()), false);
 
     await button.click();
     want('a click opens', await settles(true), true);
@@ -653,7 +786,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     return {
       fixture: ready && adminRead,
       property: problems.length === 0,
-      detail: problems.length === 0 ? `an admin's items ${JSON.stringify(ADMIN_ITEMS)}, a member's ${JSON.stringify(MEMBER_ITEMS)}; opened, walked, and closed each way` : problems.join('; ')
+      detail: problems.length === 0 ? `an admin's items ${JSON.stringify(adminItems('128'))}, a member's ${JSON.stringify(MEMBER_ITEMS)}; opened, walked, and closed each way` : problems.join('; ')
     };
   });
 }

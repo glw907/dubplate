@@ -99,14 +99,19 @@ export function setAlbumNote(albumId: string, note: string): Promise<Result<null
 export interface Reader {
   name: string;
   admin: boolean;
+  /** How many asks and stopped albums wait on the caller; absent for one who decides nothing. */
+  waiting?: number;
 }
 
 export function readReader(signal?: AbortSignal): Promise<Result<Reader>> {
   return post(
     'api/v1/get_me',
     {},
-    ({ display_name: name, admin }, ok) =>
-      ok && typeof name === 'string' && typeof admin === 'boolean' ? { name, admin } : undefined,
+    ({ display_name: name, admin, waiting }, ok) => {
+      if (!ok || typeof name !== 'string' || typeof admin !== 'boolean') return undefined;
+      if (waiting === undefined) return { name, admin };
+      return typeof waiting === 'number' && Number.isInteger(waiting) && waiting >= 0 ? { name, admin, waiting } : undefined;
+    },
     signal
   );
 }
