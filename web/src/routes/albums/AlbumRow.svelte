@@ -85,7 +85,7 @@ part of the page while the note was on its way.
   />
 {/snippet}
 
-<ListRow {id} tabindex={-1} aria-labelledby={titleId} dense leadWidth="3.5rem" panel={open ? form : undefined} {panelId}>
+<ListRow {id} tabindex={-1} aria-labelledby={titleId} panel={open ? form : undefined} {panelId}>
   {#snippet lead()}
     <Thumb src={album.coverHash === null ? null : pictureURL(album.coverHash)} size="lg" />
   {/snippet}
@@ -98,11 +98,10 @@ part of the page while the note was on its way.
     {/if}
   {/snippet}
   {#snippet action()}
-    <!-- The margins center the button's 45px on the first text line. -->
     <button
       bind:this={button}
       type="button"
-      class="btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
+      class="btn btn-ghost px-3 @max-md:btn-square"
       aria-labelledby={`${actionId} ${titleId}`}
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}

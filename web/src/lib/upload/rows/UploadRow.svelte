@@ -3,9 +3,7 @@
 One row of "Your uploads": the sleeve, the names, one status line, a
 progress bar while there is one, and Cancel while bytes are still to
 send (a × named "Cancel this upload" on a narrow row). Anything the row
-says beyond its status sits in one detail panel under it. The row
-follows its own width by container query: on a wide row the panel lines
-up with the names, and on a narrow one it spans the row.
+says beyond its status sits in one detail panel under it.
 
 A stopped row offers Resume; a paused row (the page closed while it
 sent) asks for the same files again, and names a picked file that is
@@ -50,8 +48,14 @@ apart.
 
   let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
 
-  /** The detail panel a row past its bytes opens, or null: the bytes' own panel speaks while there are bytes to send. */
-  const panel = $derived.by(() => {
+  const found = $derived(isFound(row.state));
+  const missing = $derived(found ? (row.missingTracks ?? []) : []);
+  const multiDisc = $derived(missing.some((track) => track.disc > 1));
+
+  /** What the row says or asks past its status, or null, when it opens no panel. */
+  const outcome = $derived.by(() => {
+    if (row.phase === 'stopped' || row.phase === 'paused') return { kind: row.phase } as const;
+    if (missing.length > 0) return { kind: 'missing' } as const;
     if (row.phase !== 'idle') return null;
     if (row.state === 'check_unfinished') return { kind: 'waiting', more: WAITING.unfinishedMore, again: WAITING.checkAgain } as const;
     if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
@@ -69,10 +73,6 @@ apart.
   const detailId = $derived(`${id}-detail`);
   const missingId = $derived(`${id}-missing`);
 
-  const found = $derived(isFound(row.state));
-  const missing = $derived(found ? (row.missingTracks ?? []) : []);
-  const multiDisc = $derived(missing.some((track) => track.disc > 1));
-
   let input = $state<HTMLInputElement>();
 
   function picked(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -87,12 +87,101 @@ apart.
   }
 </script>
 
+{#snippet cancelling()}
+  <button
+    type="button"
+    class="btn btn-ghost hidden px-3 @md:inline-flex"
+    aria-describedby={nameId}
+    aria-disabled={row.cancelling}
+    onclick={cancel}
+  >
+    {LIST.cancel}
+  </button>
+  <button
+    type="button"
+    class="btn btn-square btn-ghost @md:hidden"
+    aria-label={LIST.cancelNarrow}
+    aria-describedby={nameId}
+    aria-disabled={row.cancelling}
+    onclick={cancel}
+  >
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" />
+    </svg>
+  </button>
+{/snippet}
+
+{#snippet detail()}
+  <div class="flow flow-row text-sm text-pretty">
+    {#if outcome?.kind === 'stopped'}
+      <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
+      </div>
+    {:else if outcome?.kind === 'paused'}
+      {#if row.mismatch !== null}
+        <p id={detailId}>
+          {SENDING.mismatchLead}{row.mismatch}{SENDING.mismatchMiddle}{fileCount}{fileCount === 1
+            ? SENDING.mismatchTailOne
+            : SENDING.mismatchTail}
+        </p>
+      {:else}
+        <p id={detailId}>
+          {megabytes(row.arrived)}{LIST.of}{megabytes(row.total)}{SENDING.pausedMade}{fileCount}{fileCount === 1
+            ? SENDING.pausedTailOne
+            : SENDING.pausedTail}
+        </p>
+      {/if}
+      <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
+          {SENDING.pickAgain}
+        </button>
+      </div>
+    {:else if outcome?.kind === 'missing'}
+      <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
+      <ul role="list" aria-labelledby={missingId}>
+        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
+        {#each missing as track}
+          <li>{missingLine(track, multiDisc)}</li>
+        {/each}
+      </ul>
+    {:else if outcome !== null}
+      {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
+      {#if outcome.kind === 'waiting'}
+        <p>{outcome.more}</p>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
+            {outcome.again}
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            aria-describedby={nameId}
+            aria-disabled={row.cancelling || row.acting}
+            onclick={cancel}
+          >
+            {WAITING.cancelUpload}
+          </button>
+        </div>
+      {:else if outcome.kind === 'slow'}
+        <p>{WAITING.slowMore}</p>
+      {:else if outcome.kind === 'no-match'}
+        <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
+      {:else}
+        <Refused {row} {nameId} {ondismiss} />
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
 <ListRow
   {id}
   tabindex={-1}
   aria-labelledby={nameId}
   tone={view.tone === 'need' || view.tone === 'bad' ? view.tone : undefined}
-  leadWidth="4.85rem"
+  action={canCancel ? cancelling : undefined}
+  panel={outcome === null ? undefined : detail}
 >
   {#snippet lead()}
     <Sleeve size="sm" art={row.art} stage={view.stage} />
@@ -119,103 +208,7 @@ apart.
       <progress class="progress progress-primary mt-2 block h-1" value={view.bar} max="100" aria-labelledby={nameId}></progress>
     {/if}
   {/snippet}
-  {#snippet action()}
-    {#if canCancel}
-      <div class="-mt-2 -mr-2 shrink-0">
-        <button
-          type="button"
-          class="btn btn-ghost hidden px-3 @md:inline-flex"
-          aria-describedby={nameId}
-          aria-disabled={row.cancelling}
-          onclick={cancel}
-        >
-          {LIST.cancel}
-        </button>
-        <button
-          type="button"
-          class="btn btn-square btn-ghost @md:hidden"
-          aria-label={LIST.cancelNarrow}
-          aria-describedby={nameId}
-          aria-disabled={row.cancelling}
-          onclick={cancel}
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" />
-          </svg>
-        </button>
-      </div>
-    {/if}
-  {/snippet}
   {#snippet below()}
-    {#if row.phase === 'stopped' || row.phase === 'paused'}
-      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
-        {#if row.phase === 'stopped'}
-          <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
-          </div>
-        {:else}
-          {#if row.mismatch !== null}
-            <p id={detailId}>
-              {SENDING.mismatchLead}{row.mismatch}{SENDING.mismatchMiddle}{fileCount}{fileCount === 1
-                ? SENDING.mismatchTailOne
-                : SENDING.mismatchTail}
-            </p>
-          {:else}
-            <p id={detailId}>
-              {megabytes(row.arrived)}{LIST.of}{megabytes(row.total)}{SENDING.pausedMade}{fileCount}{fileCount === 1
-                ? SENDING.pausedTailOne
-                : SENDING.pausedTail}
-            </p>
-          {/if}
-          <input bind:this={input} type="file" multiple class="hidden" onchange={picked} />
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" class="btn btn-primary" aria-describedby={`${nameId} ${detailId}`} onclick={() => input?.click()}>
-              {SENDING.pickAgain}
-            </button>
-          </div>
-        {/if}
-      </div>
-    {/if}
-    {#if panel !== null}
-      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
-        {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
-        {#if panel.kind === 'waiting'}
-          <p>{panel.more}</p>
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" class="btn btn-primary" aria-describedby={nameId} aria-disabled={row.acting} onclick={() => onretry(row)}>
-              {panel.again}
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost"
-              aria-describedby={nameId}
-              aria-disabled={row.cancelling || row.acting}
-              onclick={cancel}
-            >
-              {WAITING.cancelUpload}
-            </button>
-          </div>
-        {:else if panel.kind === 'slow'}
-          <p>{WAITING.slowMore}</p>
-        {:else if panel.kind === 'no-match'}
-          <NoMatch {row} {nameId} {onretry} oncancel={cancel} {onfixnames} {onsettled} />
-        {:else}
-          <Refused {row} {nameId} {ondismiss} />
-        {/if}
-      </div>
-    {/if}
-    {#if missing.length > 0}
-      <div class="flow flow-row mx-4 -mt-1 mb-4 rounded-box bg-base-200 p-3 text-sm text-pretty @md:ml-(--row-indent)">
-        <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
-        <ul role="list" aria-labelledby={missingId}>
-          <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
-          {#each missing as track}
-            <li>{missingLine(track, multiDisc)}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
     {#if found}
       <RowPictures submissionId={row.submissionId} />
     {/if}

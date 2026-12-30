@@ -25,7 +25,7 @@ opened.
   let { playlist, access, action, panel, panelId }: Props = $props();
 </script>
 
-<ListRow dense leadWidth="3.5rem" {action} {panel} {panelId}>
+<ListRow {action} {panel} {panelId}>
   {#snippet lead()}
     <Thumb src={playlist.coverHashes.map(pictureURL)} size="lg" />
   {/snippet}

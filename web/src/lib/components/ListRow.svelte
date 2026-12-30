@@ -1,61 +1,68 @@
 <!--
 @component
-One row of a dense list: a leading picture, a text column, at most one
-action at the end, and whatever opens under them. The row sets
-`--row-indent`, the text column's distance from the row's edge, so a panel
-under the row lines up with the names (`@md:ml-(--row-indent)`) without
-restating the sum. The row is a container, so a panel and the action follow
-the row's own width. `panel` is the framed one: on a wide row it lines up
-with the names, and on a narrow one it spans the row. Extra attributes land on the `<li>`.
+One row of a plain list (`<ul role="list" class="list rows">`): a leading
+picture, the words, their actions, and whatever opens under them. The list
+is the size container (`rows.css`), so a control in a row follows the
+list's width, and in a list under 32rem wide the actions sit under the
+words. Extra attributes land on the `<li>`.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLLiAttributes } from 'svelte/elements';
 
   interface Props extends HTMLLiAttributes {
-    /** A colored edge at the row's start, for a row that needs the member. */
+    /** A colored bar at the row's start, for a row that needs the member. */
     tone?: 'need' | 'bad';
-    /** The leading picture. */
-    lead: Snippet;
-    /** The leading picture's width, which the indent counts. */
-    leadWidth: string;
-    /** The 12px padding above and below that a list of short rows takes, in place of 16px. */
-    dense?: boolean;
-    /** The text column. */
+    /** The leading picture. A row without one starts at its words. */
+    lead?: Snippet;
+    /** The 2.75rem picture column, in place of 4rem. */
+    small?: boolean;
+    /** The words. */
     children: Snippet;
     action?: Snippet;
-    /** What the row's action opened, drawn in the row's panel. */
+    /** Keeps the actions under the words in a wide list too. */
+    stack?: boolean;
+    /** What the row says or asks past its words, drawn in a panel as wide as the row. */
     panel?: Snippet;
     /** The panel's id, which the action's `aria-controls` names. */
     panelId?: string;
-    /** Blocks under the row that draw their own frame. */
+    /** A row's pictures, which draw their own `row-panel`. */
     below?: Snippet;
   }
 
-  let { tone, lead, leadWidth, dense = false, children, action, panel, panelId, below, class: classes, ...rest }: Props = $props();
+  let { tone, lead, small = false, children, action, stack = false, panel, panelId, below, class: classes, ...rest }: Props = $props();
 </script>
 
-<li {...rest} class={['@container', tone, classes]} style:--row-indent={`calc(2rem + ${leadWidth})`}>
-  <div class={['flex items-start gap-4 px-4', dense ? 'py-3' : 'py-4']}>
-    {@render lead()}
-    <div class="min-w-0 flex-1">{@render children()}</div>
-    {@render action?.()}
-  </div>
+<li {...rest} class={['list-row', tone, stack && 'row-stack', classes]}>
+  {#if lead}
+    <div class={['row-pic', small && 'row-pic-small']}>{@render lead()}</div>
+  {/if}
+  <div class="list-col-grow">{@render children()}</div>
+  {#if action}
+    <div class="row-do">{@render action()}</div>
+  {/if}
   {#if panel}
-    <div id={panelId} class="mx-4 mb-3 rounded-box bg-base-200 p-3 @md:ml-(--row-indent)">{@render panel()}</div>
+    <div id={panelId} class="row-panel list-col-wrap">{@render panel()}</div>
   {/if}
   {@render below?.()}
 </li>
 
 <style>
-  .need {
-    box-shadow: inset 4px 0 0 0 var(--ink-warning);
-  }
+  .need,
   .bad {
-    box-shadow: inset 4px 0 0 0 var(--ink-error);
+    padding-inline-start: 1rem;
   }
-  li:focus-visible {
-    outline: 2px solid var(--ink-primary);
-    outline-offset: -2px;
+  .need::before,
+  .bad::before {
+    content: '';
+    position: absolute;
+    inset-block: 0.875rem;
+    inset-inline-start: 0;
+    inline-size: 4px;
+    border-radius: 2px;
+    background-color: var(--ink-warning);
+  }
+  .bad::before {
+    background-color: var(--ink-error);
   }
 </style>

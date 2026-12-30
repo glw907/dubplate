@@ -265,6 +265,11 @@ contracts are unchanged):
   identity. Rung 7 fixes its exact format.
 - Tracklists are typeset like a sleeve's back cover: the track number in mono, the title, a
   dotted leader, and the duration in mono. They replace the striped table.
+- A row is `ListRow` in a plain list, `<ul role="list" class="list rows">`: the picture, the
+  words, and the actions at the end. Thin base-300 lines part the rows, with no frame, corner,
+  or shadow. What a row opens is a recessed base-200 panel under it, as wide as the row. In a
+  list under 32rem wide the actions sit under the words. A row that needs the member has a 4px
+  bar at its start in the warning or error ink, with 1rem of space beside it.
 - Icons come from Phosphor in its bold weight (MIT), so their stroke matches the slab type and
   the 2px borders.
 - Touch targets come from `--size-field`, which sizes buttons, inputs, and selects alike. At
@@ -380,8 +385,8 @@ and the depth system. The ledgers and the refined specimen are in
 | Typographic marks | Curly quotes and apostrophes in all product copy. Catalog-line segments keep a non-breaking space inside each segment and before each separator. |
 | Tracklist | Track numbers right-aligned in a `2ch` column; each row carries visually hidden "Track" and duration labels for screen readers. |
 | Film edge | The caption wraps rather than clipping, so the credit is never truncated. Its ink is `color-mix(in oklab, var(--color-secondary) 85%, #0b0a09)`, and the carrier uses the vinyl black `#0b0a09`. The photo's `alt` is empty, and the film-edge caption is its text alternative. |
-| Framed objects | Every framed list takes the printed object rule (2px base-content border, 3px shadow). Three radius values: 2px for printed covers and thumbnails, `.25rem` for controls and cards, 0 for rules and the film edge. |
-| Dark keylines | On `label-night`, base-surface objects (default buttons, cards, lists) take a `#706a5f` keyline (base-content 40% into base-100, 3.26:1); color-filled objects (primary buttons, alerts) take black. |
+| Framed objects | A framed object takes the printed object rule (2px base-content border, 3px shadow). A list of rows takes no frame. Three radius values: 2px for printed covers and thumbnails, `.25rem` for controls and cards, 0 for rules and the film edge. |
+| Dark keylines | On `label-night`, base-surface objects (default buttons, cards, framed lists) take a `#706a5f` keyline (base-content 40% into base-100, 3.26:1); color-filled objects (primary buttons, alerts) take black. |
 | Selection | `::selection` is highlighter gold: `color-mix(in oklab, var(--color-secondary) 45%, var(--color-base-100))` with base-content text. |
 | Placeholders | Placeholder text is base-content at 66 percent in both palettes (5.4:1 on the field), replacing the earlier 62 percent, which measured 4.49:1. |
 | Control tiers | Three tiers, by what a person does. Raised, to press: buttons and the printed card with its hard shadow. Level, to choose: the 2px keyline rule, flat, with no fill and no shadow. Recessed, to type or open: fields, selects, and the file input, with the rule, the inset shadow, and the field fill. |

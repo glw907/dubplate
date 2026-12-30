@@ -85,7 +85,7 @@ is up keeps the old one until the answer lands.
 {:else}
   <section class="mt-8 flow flow-heading" aria-labelledby="album-count" aria-busy={list.reading || undefined}>
     <p id="album-count" class="text-sm opacity-80">{MEMBER_STATE.al_count(list.total)}</p>
-    <ul role="list" class="list divide-y divide-base-300 bg-base-100">
+    <ul role="list" class="list rows">
       {#each list.entries as album (album.albumId)}
         <AlbumRow id={`album-${album.albumId}`} {album} {albums} />
       {/each}

@@ -104,9 +104,10 @@
     overflow: hidden;
   }
 
+  /* Two columns at most: past a third of the width, a third column never fits. */
   :where(.choice-many > .choice-grid) {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(max(11rem, 34%), 100%), 1fr));
     margin: 0 -1px -1px 0;
   }
 

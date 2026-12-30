@@ -71,7 +71,7 @@ action. A member who has moved on meanwhile keeps their place.
       <p class="mt-3">{MEMBER_STATE.pl_empty}</p>
       <p class="text-sm opacity-80">{MEMBER_STATE.pl_empty_next}</p>
     {:else}
-      <ul role="list" class="mt-3 list divide-y divide-base-300 bg-base-100">
+      <ul role="list" class="mt-3 list rows">
         {#each list.yours as playlist (playlist.playlistId)}
           <OwnRow {playlist} members={list.members} setEditors={list.setEditors} />
         {/each}
@@ -84,14 +84,13 @@ action. A member who has moved on meanwhile keeps their place.
     {#if list.shared.length === 0}
       <p class="mt-3 text-sm opacity-80">{MEMBER_STATE.pl_shared_empty}</p>
     {:else}
-      <ul role="list" class="mt-3 list divide-y divide-base-300 bg-base-100">
+      <ul role="list" class="mt-3 list rows">
         {#each list.shared as playlist (playlist.playlistId)}
           <PlaylistRow {playlist} access={MEMBER_STATE.pl_owner(playlist.ownerName)}>
             {#snippet action()}
-              <!-- The margins center the button's 45px on the first text line. -->
               <button
                 type="button"
-                class="btn -mt-3.5 -me-2 btn-ghost px-3 @max-md:btn-square"
+                class="btn btn-ghost px-3 @max-md:btn-square"
                 aria-label={MEMBER_STATE.pl_leave_named(playlist.name)}
                 aria-disabled={leaving || undefined}
                 onclick={(event) => askToLeave(playlist, event)}

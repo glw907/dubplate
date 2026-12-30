@@ -1,9 +1,105 @@
-/* Lists and tables: the corner a bare list takes, and a table's frame. */
+/* Lists and tables: the corner a bare list takes, the plain list and its rows, and a table's frame. */
 
 @layer utilities {
   /* DaisyUI styles a bare list with no corner; the frame (`pages.css`) takes the box radius cards use. */
   :where(.list) {
     border-radius: var(--radius-box);
+  }
+
+  /*
+   * The plain list, `list rows`, whose rows are `ListRow.svelte`: thin lines
+   * and no frame. It is the size container its rows and their controls follow.
+   */
+  .rows {
+    container-type: inline-size;
+    border-width: 1px 0 0;
+    border-color: var(--color-base-300);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /*
+   * Three fixed columns, so a panel spans all of them (DaisyUI leaves the
+   * actions in an implicit column, which `1 / -1` misses). The gaps are the
+   * picture's and the actions' own margins: a row without either loses its
+   * gap with it.
+   */
+  .rows > .list-row {
+    --list-grid-cols: auto minmax(0, 1fr) auto;
+    grid-auto-flow: row;
+    align-items: start;
+    gap: 0;
+    padding-block: 0.875rem;
+    padding-inline: 0;
+    border-block-end: 1px solid var(--color-base-300);
+    border-radius: 0;
+
+    &::after {
+      content: none;
+    }
+
+    > * {
+      grid-row: auto;
+    }
+
+    > .list-col-wrap {
+      grid-column: 1 / -1;
+      margin-block-start: 0.875rem;
+    }
+
+    > .row-pic {
+      grid-column: 1;
+      min-inline-size: 4rem;
+      margin-inline-end: 1rem;
+    }
+
+    > .row-pic-small {
+      min-inline-size: 2.75rem;
+    }
+
+    /* The least height is a button's: one line of words sits level with its button, and longer words start at the top. */
+    > .list-col-grow {
+      display: grid;
+      grid-column: 2;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: center;
+      min-block-size: 2.75rem;
+      font-size: 1rem;
+      overflow-wrap: anywhere;
+    }
+
+    /* The actions sit under the words, and in a wide list beside them unless the row is a `row-stack`. */
+    > .row-do {
+      display: flex;
+      flex-wrap: wrap;
+      grid-column: 2;
+      align-items: center;
+      gap: 0.5rem;
+      margin-block-start: 0.625rem;
+    }
+
+    /* A flat button's fill shows only under the pointer, so its label lines up with the words, not its box. */
+    > .row-do:where(:has(> .btn-ghost:first-child)) {
+      margin-block-start: 0.125rem;
+      margin-inline-start: -0.75rem;
+    }
+  }
+
+  /* A page's reading column is 36rem, so its rows put their actions beside the words. */
+  @container (width >= 32rem) {
+    .rows > .list-row:not(.row-stack) > .row-do {
+      grid-column: 3;
+      justify-content: flex-end;
+      margin-block-start: 0;
+      margin-inline-start: 1rem;
+    }
+  }
+
+  /* What a row opens: the recessed panel, as wide as the row. */
+  .row-panel {
+    padding: 1rem;
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-200);
   }
 
   /* The keyline of a table's scrolling frame, which `.printed` gives its width. */

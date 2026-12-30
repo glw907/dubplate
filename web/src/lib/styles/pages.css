@@ -121,7 +121,8 @@
    * The framed object: a card, an alert, a list, a menu's panel, a
    * dialog's box, or anything marked `printed` (a table's frame, a cover,
    * a thumbnail) takes the keyline width and the 3px printed shadow. The
-   * element keeps its own border color and corner.
+   * element keeps its own border color and corner. A list of rows
+   * (`list rows`, in `rows.css`) takes no frame.
    */
   :where(.card, .alert, .list, .menu-panel, .menu[popover], .modal-box, .printed) {
     box-shadow: 3px 3px 0 0
