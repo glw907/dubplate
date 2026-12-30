@@ -96,6 +96,7 @@ var renderedUploadRows = []renderedRow{
 	{id: "upload/not-kept", consumptions: 1},
 	{id: "upload/route-follows", consumptions: 1},
 	{id: "upload/release-text", consumptions: 1},
+	{id: "upload/earlier-accepted", consumptions: 1},
 	{id: "upload/retry", consumptions: 1},
 	{id: "upload/route-unlisted", consumptions: 1},
 	{id: "upload/route-unlisted-refused", consumptions: 1},

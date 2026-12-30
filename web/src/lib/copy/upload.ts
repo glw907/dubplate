@@ -274,7 +274,7 @@ export const REFUSED = {
 
 /** How a finished upload reads in "Earlier" (deck `e_*`), each line split at its library and its day. */
 export const EARLIER = {
-  accepted: 'In this library',
+  inLibrary: 'In this library',
   addedLead: 'Added to ',
   unlisted: 'Unlisted music',
   on: ' on ',

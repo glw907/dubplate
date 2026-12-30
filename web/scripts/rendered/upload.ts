@@ -2230,6 +2230,25 @@ async function verdictRows(kit: Kit): Promise<void> {
     };
   });
 
+  // An album accepted before the page opened sits in "Earlier" while the
+  // library still takes it in, so its line says it is on its way, with
+  // its count when tracks are missing, and never that it is there.
+  await guardedRow(kit, 'upload/earlier-accepted', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'accepted-earlier' });
+    await openEarlier(page);
+    const lines = await earlierLines(page);
+    const want = [
+      'Ruts, The Crack | Found. It’s being added to this library.',
+      'Gregory Isaacs, Cool Ruler | Found, with 9 of 10 tracks. It’s being added to this library.',
+      'Prince Far I, Dub to Africa | Being added to Unlisted music'
+    ];
+    return {
+      fixture: ok,
+      property: json(lines) === json(want) && unexpected.length === 0,
+      detail: `${detail}; earlier ${json(lines)}, want ${json(want)}; console ${json(unexpected)}`
+    };
+  });
+
   // "Check again" on a check that didn't finish posts `retry_submission`
   // for that submission; the row reads "Checking the files" and takes focus.
   await guardedRow(kit, 'upload/retry', async (context) => {

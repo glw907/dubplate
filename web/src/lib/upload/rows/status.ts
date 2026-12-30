@@ -111,11 +111,17 @@ function heldOf(row: Upload, lead: string, tail: string): string {
   return `${lead}${row.trackCount}${INCOMPLETE.of}${row.trackCount + row.missingCount}${tail}`;
 }
 
+/** How an accepted album reads until the library has taken it in: where it is going, or its count when tracks are missing. */
+function acceptedLine(row: Upload): string {
+  if (row.kind !== 'album') return STATUS_LINES.acceptedUnlisted;
+  return row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;
+}
+
 /** How an album in a library reads: which library it is and, given `at`, since what day, or its count when tracks are missing. */
 function inLibraryLine(row: Upload, at: Date | null = null): string {
   if (row.missingCount > 0) return heldOf(row, INCOMPLETE.inLead, INCOMPLETE.inTail);
   const library = row.kind === 'album' ? servedSiteName() : EARLIER.unlisted;
-  if (library === '') return EARLIER.accepted;
+  if (library === '') return EARLIER.inLibrary;
   return `${EARLIER.addedLead}${library}${at === null ? '' : `${EARLIER.on}${dayOf(at, new Date())}`}`;
 }
 
@@ -205,7 +211,7 @@ export function earlierLine(row: Upload): string {
   const on = (at: Date): string => dayOf(at, new Date());
   switch (row.state) {
     case 'accepted':
-      return row.missingCount > 0 ? inLibraryLine(row) : EARLIER.accepted;
+      return acceptedLine(row);
     case 'admitted': {
       const line = inLibraryLine(row, addedAt ?? updatedAt);
       const who = ask?.outcome === 'unlisted' ? `${ask.by}${EARLIER.addedUnlisted}` : chosenLine(row);
@@ -288,11 +294,8 @@ export function viewOf(row: Upload): RowView {
       return { status: pushedBackLine(row), tone: 'need', bar: null, stage: 2 };
     case 'asked':
       return { status: askedLine(row), tone: '', bar: null, stage: 2 };
-    case 'accepted': {
-      if (row.kind !== 'album') return { status: STATUS_LINES.acceptedUnlisted, tone: 'good', bar: null, stage: 3 };
-      const status = row.missingCount > 0 ? heldOf(row, INCOMPLETE.foundLead, INCOMPLETE.foundTail) : STATUS_LINES.accepted;
-      return { status, tone: 'good', bar: null, stage: 3 };
-    }
+    case 'accepted':
+      return { status: acceptedLine(row), tone: 'good', bar: null, stage: 3 };
     case 'admitted':
       return { status: inLibraryLine(row), tone: 'good', bar: null, stage: 3 };
     case 'rejected': {
