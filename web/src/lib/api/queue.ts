@@ -3,7 +3,7 @@
  * `internal/ops/opshttp/openapi.yaml`): the uploads members asked about,
  * the problems they reported, and an album that stopped partway in.
  */
-import { isRecord, oneOf, post, type Result } from './request.js';
+import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Result } from './request.js';
 
 /** An upload whose member asked an admin to choose for it. */
 export interface WaitingAsk {
@@ -26,14 +26,13 @@ export interface WaitingAsk {
 }
 
 const REPORT_KINDS = ['names', 'audio', 'cover', 'missing', 'other'] as const;
-export type ReportKind = (typeof REPORT_KINDS)[number];
 
 /** A problem a member reported with an album in the library. */
 export interface WaitingReport {
   reportId: string;
   who: string;
   reportedAt: Date;
-  kind: ReportKind;
+  kind: (typeof REPORT_KINDS)[number];
   title: string;
   artist: string;
   coverHash: string | null;
@@ -43,7 +42,6 @@ export interface WaitingReport {
 }
 
 const STOP_CAUSES = ['changed', 'held', 'other'] as const;
-export type StopCause = (typeof STOP_CAUSES)[number];
 
 /** An album that stopped partway into the library, which holds up every later one. */
 export interface StoppedAlbum {
@@ -52,16 +50,15 @@ export interface StoppedAlbum {
   artist: string;
   album: string;
   stoppedAt: Date;
-  cause: StopCause;
+  cause: (typeof STOP_CAUSES)[number];
 }
 
 const OUTCOMES = ['release', 'unlisted', 'back', 'reject', 'cancelled', 'gone'] as const;
-export type SettledOutcome = (typeof OUTCOMES)[number];
 
 /** How an ask stopped waiting. */
 export interface SettledAsk {
   album: string;
-  outcome: SettledOutcome;
+  outcome: (typeof OUTCOMES)[number];
   /** The admin who decided it, or for `cancelled` the member who canceled it. Empty for `gone`. */
   who: string;
 }
@@ -76,27 +73,7 @@ export interface WaitingList {
   settled: SettledAsk | null;
 }
 
-/** Whether `value` has the shape of the server's ids, which is the only shape to send it. */
-export const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
-
 const isText = (value: unknown): value is string => typeof value === 'string';
-
-/** `value` as a list of what `decode` reads, or `undefined` when it is no list or one element is out of shape. */
-function listOf<T>(value: unknown, decode: (element: Record<string, unknown>) => T | undefined): T[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const list: T[] = [];
-  for (const element of value) {
-    const decoded = isRecord(element) ? decode(element) : undefined;
-    if (decoded === undefined) return undefined;
-    list.push(decoded);
-  }
-  return list;
-}
-
-function dateOf(value: unknown): Date | undefined {
-  const date = isText(value) ? new Date(value) : undefined;
-  return date === undefined || Number.isNaN(date.getTime()) ? undefined : date;
-}
 
 function askOf(value: Record<string, unknown>): WaitingAsk | undefined {
   const { submission_id: submissionId, who, note, artist, album, track_count: trackCount = 0 } = value;
@@ -115,7 +92,7 @@ function reportOf(value: Record<string, unknown>): WaitingReport | undefined {
   if (!isRecord(album)) return undefined;
   const { title, artist, cover_hash: coverHash } = album;
   if (!isText(title) || !isText(artist)) return undefined;
-  if (coverHash !== null && !(isText(coverHash) && /^[0-9a-f]{64}$/.test(coverHash))) return undefined;
+  if (coverHash !== null && !isCoverHash(coverHash)) return undefined;
   const report = { reportId, who, reportedAt, kind, title, artist, coverHash, note };
   if (track === null) return { ...report, track };
   if (!isRecord(track) || typeof track.number !== 'number' || !isText(track.title)) return undefined;

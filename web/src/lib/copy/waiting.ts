@@ -51,14 +51,15 @@ export const WAITING = {
 
   /*
    * How an ask that no longer waits ended, by the server's outcome. `who`
-   * is null for the reader and `album` comes from `quoted`.
+   * is a name, `you`, or `someone`, and `album` comes from `quoted`.
    */
   quoted: (album: string): string => (album === '' ? 'an upload with no name' : `“${album}”`),
-  settled_release: (who: string | null, album: string): string => `${who ?? 'You'} already chose a release for ${album}.`,
-  settled_unlisted: (who: string | null, album: string): string => `${who ?? 'You'} already chose Unlisted music for ${album}.`,
-  settled_back: (who: string | null, album: string): string => `${who ?? 'You'} already asked for a change to ${album}.`,
-  settled_reject: (who: string | null, album: string): string => `${who ?? 'You'} already decided not to add ${album}.`,
-  settled_cancelled: (who: string | null, album: string): string => `${who ?? 'You'} canceled ${album}, so there’s nothing left to decide.`,
-  settled_gone: (_who: string | null, album: string): string => `dubplate no longer has the files for ${album}, so there’s nothing left to decide.`,
+  settled_release: (who: string, album: string): string => `${who} already chose a release for ${album}.`,
+  settled_unlisted: (who: string, album: string): string => `${who} already chose Unlisted music for ${album}.`,
+  settled_back: (who: string, album: string): string => `${who} already asked for a change to ${album}.`,
+  settled_reject: (who: string, album: string): string => `${who} already decided not to add ${album}.`,
+  settled_cancelled: (who: string, album: string): string => `${who} canceled ${album}, so there’s nothing left to decide.`,
+  settled_gone: (_who: string, album: string): string => `dubplate no longer has the files for ${album}, so there’s nothing left to decide.`,
+  you: 'You',
   someone: 'Another admin'
 } as const;

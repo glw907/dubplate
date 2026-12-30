@@ -52,15 +52,17 @@ interface Served {
   reads: unknown[];
   /** The fixture the next read answers. */
   name: string;
+  /** The display name `get_me` answers. */
+  viewer: string;
   /** Answers the next reads with this instead: a dropped connection, or an ended session. */
   fail: 'offline' | 'signed-out' | null;
 }
 
 /** Answers the page's reads in `context` with the fixture `name`, to an admin called `viewer`. */
 async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): Promise<Served> {
-  const served: Served = { reads: [], name, fail: null };
+  const served: Served = { reads: [], name, viewer, fail: null };
   await context.clock.setFixedTime(NOW);
-  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: viewer, admin: true })));
+  await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: served.viewer, admin: true })));
   await context.route('**/api/v1/list_waiting', async (route) => {
     served.reads.push(route.request().postDataJSON());
     if (served.fail === 'offline') return route.abort();
@@ -273,14 +275,12 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'waiting/open-settled', async (context) => {
     const served = await serve(context, 'settled-release');
-    let viewer = '';
-    await context.route('**/api/v1/get_me', (route) => route.fulfill(json({ display_name: viewer, admin: true })));
     const said: { alerts: string[]; spoken: string; names: string[] }[] = [];
     let page: Page | undefined;
     let ready = true;
     for (const [name, as] of SETTLED) {
       served.name = name;
-      viewer = as;
+      served.viewer = as;
       if (page === undefined) ({ page, ready } = await openPage(kit, context, DESKTOP, `waiting?open=${askId(1)}`));
       else await page.reload({ waitUntil: 'load' });
       await page.locator('main .alert').waitFor();

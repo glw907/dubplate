@@ -216,12 +216,7 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
   'WAITING.stop_changed(no library name)': () => WAITING.stop_changed('', 'December 17'),
   'WAITING.stop_held(no names)': () => WAITING.stop_held('', ''),
   'WAITING.stop_other(no name)': () => WAITING.stop_other(''),
-  'WAITING.quoted(no name)': () => WAITING.quoted(''),
-  'WAITING.settled_release(the reader)': () => WAITING.settled_release(null, '“Super Ape”'),
-  'WAITING.settled_unlisted(the reader)': () => WAITING.settled_unlisted(null, '“Super Ape”'),
-  'WAITING.settled_back(the reader)': () => WAITING.settled_back(null, '“Super Ape”'),
-  'WAITING.settled_reject(the reader)': () => WAITING.settled_reject(null, '“Super Ape”'),
-  'WAITING.settled_cancelled(the reader)': () => WAITING.settled_cancelled(null, '“Super Ape”')
+  'WAITING.quoted(no name)': () => WAITING.quoted('')
 };
 
 /** The representative line of the function `name`, or a failure when no sample walks it. */

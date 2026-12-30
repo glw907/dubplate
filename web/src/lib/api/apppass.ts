@@ -4,7 +4,7 @@
  * music app. Only {@link createAppPassword}'s answer carries a password;
  * no later call returns it.
  */
-import { isRecord, post, type Result } from './request.js';
+import { dateOf, isRecord, post, type Result } from './request.js';
 
 /**
  * One of the caller's live app passwords. `lastUsedAt` is null until a
@@ -30,13 +30,6 @@ export interface MadeAppPassword {
   appPassword: AppPassword;
   password: string;
   username: string;
-}
-
-/** `value` read as a wire date-time, or `undefined` when it is not one. */
-function dateOf(value: unknown): Date | undefined {
-  if (typeof value !== 'string') return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 function appPasswordOf(value: unknown): AppPassword | undefined {

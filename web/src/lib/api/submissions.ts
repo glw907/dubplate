@@ -7,7 +7,7 @@
  * refusal is read here into `refused_manifest` with every reason the
  * server listed.
  */
-import { isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
+import { isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
 export const SOURCES = ['bought', 'free_download', 'cd', 'vinyl', 'own_recording', 'gift', 'other'] as const;
@@ -68,8 +68,6 @@ export type CreateResult =
   | { kind: 'refused_manifest'; failure: Failure; rejects: Rejects }
   | { kind: 'failure'; failure: Failure; reasons: Reason[] };
 
-const SUBMISSION_ID = /^[0-9a-f]{32}$/;
-
 // A create answers in well under a second; one that hangs past this is
 // read as a network failure, so the page's lock always releases.
 const CREATE_TIMEOUT_MS = 30_000;
@@ -101,11 +99,11 @@ function rejectsOf(value: unknown): Rejects | null {
 }
 
 function createdOf(body: Record<string, unknown>): CreatedSubmission | undefined {
-  if (typeof body.submission_id !== 'string' || !SUBMISSION_ID.test(body.submission_id)) return undefined;
+  if (!isId(body.submission_id)) return undefined;
   if (!Array.isArray(body.files)) return undefined;
   const files: CreatedSubmission['files'] = [];
   for (const f of body.files) {
-    if (!isRecord(f) || typeof f.path !== 'string' || typeof f.file_id !== 'string' || !SUBMISSION_ID.test(f.file_id)) {
+    if (!isRecord(f) || typeof f.path !== 'string' || !isId(f.file_id)) {
       return undefined;
     }
     files.push({ path: f.path, fileId: f.file_id });
@@ -239,7 +237,7 @@ function countOf(value: unknown): number | undefined {
 function summaryOf(v: unknown): SubmissionSummary | undefined {
   if (!isRecord(v)) return undefined;
   const { submission_id: id, state, verdict_unit: unit, artist, album, route } = v;
-  if (typeof id !== 'string' || !SUBMISSION_ID.test(id) || !oneOf(STATES, state)) return undefined;
+  if (!isId(id) || !oneOf(STATES, state)) return undefined;
   if ((unit !== 'album' && unit !== 'track') || typeof artist !== 'string' || typeof album !== 'string') return undefined;
   if (route !== '' && route !== 'unlisted') return undefined;
   const trackCount = countOf(v.track_count);
@@ -263,7 +261,7 @@ function nullableReasonOf(value: unknown): Reason | null | undefined {
 function fileOf(v: unknown): SubmissionFile | undefined {
   if (!isRecord(v)) return undefined;
   const { file_id: fileId, path, size, received } = v;
-  if (typeof fileId !== 'string' || !SUBMISSION_ID.test(fileId) || typeof path !== 'string') return undefined;
+  if (!isId(fileId) || typeof path !== 'string') return undefined;
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0 || typeof received !== 'boolean') return undefined;
   const reason = nullableReasonOf(v.reason);
   if (reason === undefined) return undefined;

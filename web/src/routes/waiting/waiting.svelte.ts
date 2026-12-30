@@ -1,6 +1,7 @@
 import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { announce } from '#lib/announcer.svelte.js';
-import { isId, listWaiting, type WaitingList } from '#lib/api/queue.js';
+import { listWaiting, type WaitingList } from '#lib/api/queue.js';
+import { isId } from '#lib/api/request.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { announceFeedback, failureFeedback } from '#lib/feedback.js';
 

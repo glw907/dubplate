@@ -1,4 +1,4 @@
-import type { ReportKind, SettledAsk, StoppedAlbum, WaitingAsk, WaitingList, WaitingReport } from '#lib/api/queue.js';
+import type { SettledAsk, StoppedAlbum, WaitingAsk, WaitingList, WaitingReport } from '#lib/api/queue.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { dayOf } from '#lib/dates.js';
 
@@ -15,14 +15,6 @@ export interface WaitingRow {
   note: string;
   coverHash: string | null;
 }
-
-const KINDS: Record<ReportKind, string> = {
-  names: WAITING.kind_names,
-  audio: WAITING.kind_audio,
-  cover: WAITING.kind_cover,
-  missing: WAITING.kind_missing,
-  other: WAITING.kind_other
-};
 
 const factsOf = (artist: string, more = ''): string => [artist && WAITING.by(artist), more].filter((fact) => fact !== '').join(', ');
 
@@ -44,7 +36,7 @@ function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
 
 function reportRow(report: WaitingReport, now: Date): WaitingRow {
   const { who, track } = report;
-  const problem = KINDS[report.kind];
+  const problem = WAITING[`kind_${report.kind}`];
   const on = dayOf(report.reportedAt, now);
   return {
     id: report.reportId,
@@ -90,6 +82,6 @@ export function rowsOf(list: WaitingList, reader: string, library: string, now: 
 
 /** How an ask that no longer waits ended. */
 export function settledLine(ask: SettledAsk, reader: string): string {
-  const who = ask.who !== '' && ask.who === reader ? null : ask.who || WAITING.someone;
+  const who = ask.who !== '' && ask.who === reader ? WAITING.you : ask.who || WAITING.someone;
   return WAITING[`settled_${ask.outcome}`](who, WAITING.quoted(ask.album));
 }

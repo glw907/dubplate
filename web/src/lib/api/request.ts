@@ -66,6 +66,35 @@ export function oneOf<T extends string>(set: readonly T[], value: unknown): valu
   return typeof value === 'string' && (set as readonly string[]).includes(value);
 }
 
+/** Whether `value` has the shape of the server's ids, which is the only shape to send it. */
+export function isId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+}
+
+/** Whether `value` is a cover's content hash. */
+export function isCoverHash(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+/** `value` read as a wire date-time, or `undefined` when it is not one. */
+export function dateOf(value: unknown): Date | undefined {
+  if (typeof value !== 'string') return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/** `value` as a list of what `decode` reads, or `undefined` when it is no list or one element is out of shape. */
+export function listOf<T>(value: unknown, decode: (element: Record<string, unknown>) => T | undefined): T[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list: T[] = [];
+  for (const element of value) {
+    const decoded = isRecord(element) ? decode(element) : undefined;
+    if (decoded === undefined) return undefined;
+    list.push(decoded);
+  }
+  return list;
+}
+
 function refusalOf(body: Record<string, unknown> | null): { code: string; detail: string; error: Record<string, unknown> } | null {
   const error = body?.error;
   if (!isRecord(error) || typeof error.code !== 'string') return null;
