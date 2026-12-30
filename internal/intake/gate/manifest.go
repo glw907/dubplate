@@ -53,9 +53,10 @@ var (
 	ErrExtraInTracks = errors.New("separate tracks keep audio files only")
 )
 
-// maxPathBytes caps the bytes, as sent, that one upload's paths may total.
-// Every answer about an upload repeats its paths, and JSON can write one
-// byte in six, so the cap bounds what an answer holds in memory.
+// maxPathBytes caps the bytes, as sent, that a manifest's paths may total,
+// and separately the names in a ZIP. An answer about an upload repeats its
+// paths, and JSON can write one byte in six, so the cap bounds what they add
+// to the answer. The names a member enters for a track are not counted.
 const maxPathBytes = 512 << 10
 
 // sources are the answers to where the music came from, as the

@@ -10,10 +10,11 @@ import (
 	"github.com/glw907/dubplate/internal/intake/gate"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/reject"
+	"github.com/glw907/dubplate/internal/store"
 )
 
-// TestAnswerSizeIsBounded holds the largest answer an upload's paths can
-// make get_submission encode: the most files a group may allow, each
+// TestAnswerSizeIsBounded holds the largest answer an album of loose files
+// can make get_submission encode: the most files a group may allow, each
 // refused, with their paths at the cap. Every filler byte is "<", which
 // JSON writes in six.
 func TestAnswerSizeIsBounded(t *testing.T) {
@@ -49,11 +50,23 @@ func TestAnswerSizeIsBounded(t *testing.T) {
 	}
 
 	created := mustCreateVia(t, seam, m, req)
+	// One statement marks all but one file, because receive counts every
+	// file again on each call. The last goes through receive, which moves
+	// the submission to checking.
+	last := created.Files[0].FileID
+	if err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE submission_files SET received_at = ? WHERE submission_id = ? AND id <> ?`,
+			testNow, created.SubmissionID, last)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := seam.subs.receive(t.Context(), last); err != nil {
+		t.Fatal(err)
+	}
+
 	v := verdict{to: stateRejected}
 	for _, f := range created.Files {
-		if err := seam.subs.receive(t.Context(), f.FileID); err != nil {
-			t.Fatal(err)
-		}
 		v.files = append(v.files, fileVerdict{id: f.FileID, result: gate.FileResult{Code: reject.TagsTooLarge}})
 	}
 	if err := seam.subs.commitVerdict(t.Context(), created.SubmissionID, v); err != nil {
