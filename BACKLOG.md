@@ -1126,6 +1126,10 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#500** A folder with no database row can make an upload stick `#bug` `#upload` *(2026-12-30)*
+  `freeDir` in `internal/catalog` asks the database for a free folder and never the disk. After a restore from an older
+  database, a folder on disk with no row can stop an upload from being placed; nothing is overwritten. PR #211 found it.
+  Placement: unplaced.
 - [ ] **#499** Encode sweep can lose a song that a repair moves mid-encode `#bug` `#pipeline` *(2026-12-30)*
   Two cases in `internal/copies/sweep.go`, both older than PR #212, whose reviews found them. A repair can give one song
   the file name another had: a sweep encoding inside that swap stores the wrong audio, and nothing remakes the copy
