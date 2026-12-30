@@ -87,7 +87,7 @@ func TestAskMail(t *testing.T) {
 			note:    "It’s the Pressure Sounds reissue. MusicBrainz lists it, but with 14 tracks, and my copy has 12.",
 			subject: "Ana needs help with Black Ark Dubplates, Vol. 2",
 			body: opening + "Lee “Scratch” Perry, Black Ark Dubplates, Vol. 2\n12 tracks\n\n" +
-				"Ana’s note: “It’s the Pressure Sounds reissue. MusicBrainz lists it, but with 14 tracks, and my copy has 12.”\n\n" + closing,
+				"Ana’s note:\n\n> It’s the Pressure Sounds reissue. MusicBrainz lists it, but with 14 tracks, and my copy has 12.\n\n" + closing,
 		},
 		{
 			name: "no note", artist: "Lee “Scratch” Perry", album: "Black Ark Dubplates, Vol. 2", tracks: 2,
@@ -114,7 +114,7 @@ func TestAskMail(t *testing.T) {
 			note:    "Please look\r\nBcc: eve@example.invalid",
 			subject: "Ana needs help with King Tubby Meets",
 			body: opening + "King Tubby Meets\n2 tracks\n\n" +
-				"Ana’s note: “Please look\nBcc: eve@example.invalid”\n\n" + closing,
+				"Ana’s note:\n\n> Please look\n> Bcc: eve@example.invalid\n\n" + closing,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

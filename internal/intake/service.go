@@ -248,10 +248,14 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 const notAddedByColumn = `coalesce((SELECT a.display_name FROM submission_events e JOIN users a ON a.id = unhex(e.detail)
 		WHERE e.submission_id = s.id AND e.kind = '` + string(stateRejected) + `'), '')`
 
-// countColumns select a submission's audio files that no check refused,
-// and, for an accepted album, the stored match [missingTracks] reads.
-const countColumns = `(SELECT count(*) FROM submission_files f WHERE f.submission_id = s.id
-		AND f.role = '` + string(roleAudio) + `' AND f.verdict IS NULL),
+// trackCountColumn counts a submission's audio files that no check
+// refused.
+const trackCountColumn = `(SELECT count(*) FROM submission_files f WHERE f.submission_id = s.id
+		AND f.role = '` + string(roleAudio) + `' AND f.verdict IS NULL)`
+
+// countColumns select a submission's track count and, for an accepted
+// album, the stored match [missingTracks] reads.
+const countColumns = trackCountColumn + `,
 	CASE WHEN s.state = '` + string(stateAccepted) + `' THEN s.match_candidate END`
 
 // missingTracks returns the tracks of candidate's stored release that no

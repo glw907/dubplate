@@ -84,9 +84,9 @@ func TestAskMailLink(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			waiting, err := waitingURL(authConfigFor(t, cfg, acc).PublicOrigin, tt.prefix)
+			waiting, err := pageURL(authConfigFor(t, cfg, acc).PublicOrigin, tt.prefix, "waiting")
 			if err != nil {
-				t.Fatalf("waitingURL: %v", err)
+				t.Fatalf("pageURL: %v", err)
 			}
 			in.SetWaitingURL(waiting)
 
@@ -136,4 +136,39 @@ func TestAskMailLink(t *testing.T) {
 			t.Error("the log carries the member's note")
 		}
 	})
+}
+
+// TestHandBackMailLink hands an upload back through the serve build. As in
+// [TestAskMailLink], the uploader's mail fails, and the record of the
+// failure carries the link the mail held.
+func TestHandBackMailLink(t *testing.T) {
+	a := newAPIHarness(t, submissionMembers, func(environ []string) []string {
+		environ = replaceKey(environ, "DUBPLATE_PUBLIC_URL", "https://music.example")
+		environ = replaceKey(environ, "DUBPLATE_SERVE_PREFIX", "/dubplate")
+		environ = replaceKey(environ, "DUBPLATE_SMTP_HOST", "127.0.0.1")
+		return replaceKey(environ, "DUBPLATE_SMTP_PORT", strconv.Itoa(reservedPort()))
+	})
+	writeAdminRows(t, a.h, map[string]string{"DUBPLATE_INTAKE_FREE_SPACE_FLOOR": "1073741824"})
+	uploader, admin := a.session("member@example.com", time.Now()), a.session("admin@example.com", time.Now())
+	sub := a.pushedBackUpload(t, uploader)
+	if rec := a.call("ask_admin", uploader, `{"submission_id":"`+sub.String()+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("ask_admin = %d %s, want 200", rec.Code, rec.Body)
+	}
+	rec := a.call("decide_ask", admin, `{"submission_id":"`+sub.String()+`","move":"back","note":"Tracks 3 and 4 are swapped."}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("decide_ask = %d %s, want 200", rec.Code, rec.Body)
+	}
+
+	var links []any
+	for _, r := range a.logs.records(t) {
+		if r["msg"] == "intake: hand-back mail failed" {
+			links = append(links, r["link"])
+		}
+	}
+	if len(links) != 1 || links[0] != "https://music.example/dubplate/upload" {
+		t.Errorf("the hand-back's links = %q, want https://music.example/dubplate/upload once", links)
+	}
+	if strings.Contains(a.logs.String(), "are swapped") {
+		t.Error("the log carries the admin's note")
+	}
 }

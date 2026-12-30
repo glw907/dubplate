@@ -37,6 +37,9 @@ func (s *Service) DecideAsk(ctx context.Context, actor identity.Actor, req ops.D
 	if err != nil {
 		return ops.DecideAskResponse{}, actionError(err)
 	}
+	if req.Move == string(queue.AskBack) {
+		s.in.mailHandBack(ctx, req.SubmissionID)
+	}
 	return ops.DecideAskResponse{}, nil
 }
 
