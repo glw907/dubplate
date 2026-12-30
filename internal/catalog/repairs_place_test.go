@@ -9,9 +9,9 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// plantRepair records a done repair of the album in the collection at
+// plantDoneRepair records a done repair of the album in the collection at
 // root, whose journal names another directory than the album's row.
-func plantRepair(t *testing.T, h *store.Handle, root string) id.ID {
+func plantDoneRepair(t *testing.T, h *store.Handle, root string) id.ID {
 	t.Helper()
 	repair := id.New()
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
@@ -45,7 +45,7 @@ func TestRepairPlace(t *testing.T) {
 			plantTracks(t, h, "lib", tt.rels...)
 			plantTracks(t, h, "other", "Artist/Album/01 Another.flac")
 
-			got, err := RepairPlace(deadline(t), h, plantRepair(t, h, "lib"))
+			got, err := RepairPlace(deadline(t), h, plantDoneRepair(t, h, "lib"))
 			if err != nil {
 				t.Fatal(err)
 			}
