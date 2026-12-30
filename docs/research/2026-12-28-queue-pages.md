@@ -164,6 +164,9 @@ Each is a pinned value that this work replaces. A reviewer reads this table befo
 | `upload/route-unlisted`, `upload/route-unlisted-refused` | Open the names form from the row | Reach it through `Decide` | `upload-decide` |
 | Scenes `upload-push-back`, `-published`, `-unlisted`, `upload-every-state`, `upload-history` | The shipped panels | The mockup's | both upload tasks |
 | `site-header/name-width` | `get_me` answers no `waiting` | The same six targets with a count of 3 | `waiting-count` |
+| `site-header/name-menu` | No count, and no "Music" or "Settings" title | The count and the two menu titles | `waiting-count` |
+| `site-header/item-geometry` | 7 menu items | 8 menu items | `waiting-count` |
+| `site-header/failed-read`, `site-header/refused-read`, and the other rows that expect the admin menu | The old menu entries | The menu with "Music", "Waiting on you", and "Settings" | `waiting-count` |
 
 No row pins the confirm button's class. `run.ts`, `app-passwords.ts`, `admin-playback.ts`, and `playlists.ts` pin a
 dialog's name as its question and its first button as `Cancel`, and both hold.
