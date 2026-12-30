@@ -114,7 +114,7 @@ heading it binds through `headingElement`.
     <p>{API_REFUSALS.unauthenticated}</p>
     <a href={resolve('login')} class="btn btn-primary">{SIGN_IN_PAGE_LINK}</a>
   {:else if list?.unreachableTitle !== undefined && status === 'unreachable'}
-    <Alert tone="error" title={list.unreachableTitle}>
+    <Alert tone="error" title={list.unreachableTitle} class="mt-8">
       <p>{list.unreachableMessage}</p>
       {#snippet actions()}
         <button type="button" class="btn" onclick={() => void list.load()}>{RETRY_CONTROL}</button>
