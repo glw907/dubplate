@@ -110,8 +110,9 @@ func (e *Encoder) Run(ctx context.Context) {
 	}
 }
 
-// A track is one audio key and the absolute path of a file that holds
-// its audio.
+// A track is one audio key and the absolute path a file that holds its
+// audio had when the library was read. [Encoder.readPath] gives the path
+// it has now.
 type track struct {
 	key  []byte
 	path string
@@ -141,11 +142,13 @@ func readTracks(ctx context.Context, h *store.Handle, libraryRoot string) ([]tra
 }
 
 // readPath returns the path [readTracks] gives for key's track, or "" when
-// the library no longer lists it.
+// the library no longer lists it. SQLite never reorders a CROSS JOIN, and
+// collections must come first: the only index on an audio key leads with
+// the collection.
 func readPath(ctx context.Context, h *store.Handle, libraryRoot string, key []byte) (string, error) {
 	var root, rel []byte
 	err := h.QueryRow(ctx, `SELECT c.root_path, t.rel_path
-		FROM collections c JOIN tracks t ON t.collection_id = c.id
+		FROM collections c CROSS JOIN tracks t ON t.collection_id = c.id
 		WHERE t.audio_key = ? ORDER BY t.rowid LIMIT 1`, key).Scan(&root, &rel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -210,7 +213,6 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 			continue
 		}
 		e.done[name] = true
-		delete(e.missing, name)
 		if err := os.Remove(filepath.Join(dir, failedMarker)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			e.logger.Error("copies: clear a failed mark", "audio_key", name, "error", err)
 		}

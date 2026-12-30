@@ -171,10 +171,10 @@ func (l *songLibrary) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// list makes the library list the song at rel.
-func (l *songLibrary) list(t *testing.T, rel string) {
+// relist makes the library list the song at songMoved.
+func (l *songLibrary) relist(t *testing.T) {
 	t.Helper()
-	l.exec(t, `UPDATE tracks SET rel_path = ?`, []byte(rel))
+	l.exec(t, `UPDATE tracks SET rel_path = ?`, []byte(songMoved))
 }
 
 // put writes the song's file at rel.
@@ -246,7 +246,7 @@ func (l *songLibrary) want(t *testing.T, when, state string, sources ...string) 
 	t.Helper()
 	got := "unmarked"
 	switch files := copyCapFiles(t, l.leaf, l.key); {
-	case slices.Equal(files, []string{"128.mp3", "128.ogg", "192.mp3", "256.mp3", "64.ogg", "96.ogg"}):
+	case slices.Equal(files, allSix):
 		got = "copied"
 	case slices.Equal(files, []string{"failed"}):
 		got = "marked"
@@ -267,6 +267,45 @@ func (l *songLibrary) want(t *testing.T, when, state string, sources ...string) 
 	}
 }
 
+// TestReadPath reads one song's path as two collections list it and then
+// as none does. The first written track is in the collection written
+// last, so the order of the collections can't pick the right one.
+func TestReadPath(t *testing.T) {
+	l := newSongLibrary(t)
+	coll, sub, album := id.New(), id.New(), id.New()
+	l.exec(t, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
+		SELECT ?, 'second', CAST('second' AS BLOB), user_id, visibility, writer FROM collections`, coll)
+	l.exec(t, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
+		source, declared_bytes, reserved_bytes, created_at, updated_at)
+		SELECT ?, user_id, ?, verdict_unit, container, state,
+			source, declared_bytes, reserved_bytes, created_at, updated_at FROM submissions`, sub, coll)
+	l.exec(t, `INSERT INTO albums (id, collection_id, submission_id, unit, user_id, source, album_key,
+		rel_dir, title, artist, title_sort_key, artist_sort_key, disc_total, admitted_at)
+		SELECT ?, ?, ?, unit, user_id, source, album_key,
+			rel_dir, title, artist, title_sort_key, artist_sort_key, disc_total, admitted_at FROM albums`, album, coll, sub)
+	l.exec(t, `INSERT INTO tracks (rowid, id, album_id, collection_id, rel_path, disc, track, title, artist,
+		title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples)
+		SELECT 0, ?, ?, ?, rel_path, disc, track, title, artist,
+			title_sort_key, audio_key, file_hash, size, sample_rate, bits_per_sample, channels, samples FROM tracks`,
+		id.New(), album, coll)
+
+	for _, tt := range []struct {
+		name string
+		key  []byte
+		want string
+	}{
+		{"listed twice", l.key, "/music/second/Artist/Album/01 One.flac"},
+		{"not listed", bytes.Repeat([]byte{0x22}, 16), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := readPath(t.Context(), l.h, "/music", tt.key)
+			if err != nil || got != tt.want {
+				t.Errorf("readPath = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestSweepFollowsAMovedTrack moves a song while a sweep that listed it
 // runs. A repair renames the files before it commits the rows, so a song
 // moves on disk alone, or on disk and in its row.
@@ -275,7 +314,7 @@ func TestSweepFollowsAMovedTrack(t *testing.T) {
 		l := newSongLibrary(t)
 		listed := l.tracks(t)
 		l.put(t, songMoved)
-		l.list(t, songMoved)
+		l.relist(t)
 		l.e.sweepTracks(t.Context(), listed)
 		l.want(t, "after the sweep", "copied", songMoved)
 	})
@@ -286,7 +325,7 @@ func TestSweepFollowsAMovedTrack(t *testing.T) {
 		l.sweepDuring(t, func() {
 			l.remove(t, songAt)
 			l.put(t, songMoved)
-			l.list(t, songMoved)
+			l.relist(t)
 		})
 		l.want(t, "after the sweep", "unmarked", songAt)
 		l.sweep(t)
@@ -301,7 +340,7 @@ func TestSweepFollowsAMovedTrack(t *testing.T) {
 			l.put(t, songMoved)
 		})
 		l.want(t, "after the sweep", "unmarked", songAt)
-		l.list(t, songMoved)
+		l.relist(t)
 		l.sweep(t)
 		l.want(t, "after the next sweep", "copied", songAt, songMoved)
 	})
@@ -311,7 +350,7 @@ func TestSweepFollowsAMovedTrack(t *testing.T) {
 	t.Run("during the encode, in its row alone", func(t *testing.T) {
 		l := newSongLibrary(t)
 		l.sweep(t)
-		l.sweepDuring(t, func() { l.list(t, songMoved) })
+		l.sweepDuring(t, func() { l.relist(t) })
 		l.want(t, "after the second sweep", "unmarked", songAt, songAt)
 		l.put(t, songMoved)
 		l.sweep(t)
@@ -352,7 +391,7 @@ func TestSweepMarksAMissingTrackAtTheSecond(t *testing.T) {
 	t.Run("missing at two paths", func(t *testing.T) {
 		l := newSongLibrary(t)
 		l.sweep(t)
-		l.list(t, songMoved)
+		l.relist(t)
 		l.sweep(t)
 		l.want(t, "after a miss at each path", "unmarked", songAt, songMoved)
 		l.sweep(t)
