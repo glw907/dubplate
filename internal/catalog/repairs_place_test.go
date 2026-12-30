@@ -9,15 +9,15 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// plantRepair records a done repair of the album in the collection at
-// root, whose journal names another directory than the album's row.
-func plantRepair(t *testing.T, h *store.Handle, root string) id.ID {
+// plantDoneRepair records a done repair of the album in the collection at
+// lib, whose journal names another directory than the album's row.
+func plantDoneRepair(t *testing.T, h *store.Handle) id.ID {
 	t.Helper()
 	repair := id.New()
 	err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 		return updateOne(ctx, tx, `INSERT INTO album_repairs (id, album_id, kind, cover_hash, state, from_dir, final_dir, requested_at, at)
 			SELECT ?, a.id, 'cover', zeroblob(32), 'done', CAST('Before' AS BLOB), CAST('Then' AS BLOB), 1, 1
-			FROM albums a JOIN collections c ON c.id = a.collection_id WHERE c.root_path = ?`, repair, []byte(root))
+			FROM albums a JOIN collections c ON c.id = a.collection_id WHERE c.root_path = CAST('lib' AS BLOB)`, repair)
 	})
 	if err != nil {
 		t.Fatalf("plant a repair: %v", err)
@@ -45,7 +45,7 @@ func TestRepairPlace(t *testing.T) {
 			plantTracks(t, h, "lib", tt.rels...)
 			plantTracks(t, h, "other", "Artist/Album/01 Another.flac")
 
-			got, err := RepairPlace(deadline(t), h, plantRepair(t, h, "lib"))
+			got, err := RepairPlace(deadline(t), h, plantDoneRepair(t, h))
 			if err != nil {
 				t.Fatal(err)
 			}
