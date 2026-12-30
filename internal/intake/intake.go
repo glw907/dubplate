@@ -54,6 +54,9 @@ type Config struct {
 	// WaitingURL is the address of the page that lists what waits for an
 	// admin, which an ask's mail and a stopped album's link to.
 	WaitingURL string
+	// UploadURL is the address of Add music, which a hand-back's mail
+	// links to.
+	UploadURL string
 	// SiteName is what the group calls itself, which a stopped album's
 	// mail names.
 	SiteName string

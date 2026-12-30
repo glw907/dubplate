@@ -167,11 +167,16 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	waiting, err := waitingURL(authConfig.PublicOrigin, prefix)
+	waiting, err := pageURL(authConfig.PublicOrigin, prefix, "waiting")
 	if err != nil {
 		return nil, err
 	}
 	in.SetWaitingURL(waiting)
+	upload, err := pageURL(authConfig.PublicOrigin, prefix, "upload")
+	if err != nil {
+		return nil, err
+	}
+	in.SetUploadURL(upload)
 	// The key loads after auth.Open, which makes the leaf it lives in.
 	passwordKey, err := apppass.LoadKey(cfg.StateDir)
 	if err != nil {
@@ -517,12 +522,12 @@ func (w probeWiring) probe() intake.Probe {
 	return intake.Probe{Client: w.client, Tunables: w.tunables, Unavailable: w.unavailable, Deadline: probeDeadline}
 }
 
-// waitingURL is the address of the page that lists the open asks, on the
-// server members reach at publicOrigin with the shell under prefix.
-func waitingURL(publicOrigin string, prefix serve.Prefix) (string, error) {
-	u, err := url.JoinPath(publicOrigin, prefix.String(), "waiting")
+// pageURL is the address of the web app's page, on the server members
+// reach at publicOrigin with the shell under prefix.
+func pageURL(publicOrigin string, prefix serve.Prefix, page string) (string, error) {
+	u, err := url.JoinPath(publicOrigin, prefix.String(), page)
 	if err != nil {
-		return "", fmt.Errorf("address of the waiting page: %w", err)
+		return "", fmt.Errorf("address of the %s page: %w", page, err)
 	}
 	return u, nil
 }
