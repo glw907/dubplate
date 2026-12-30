@@ -1,7 +1,7 @@
 # Spec: keeping people's music safe
 
 Initiative: dubplate-server
-Status: approved. Geoff approved it on 2026-12-29 by answering "approved" to "Do you approve this spec, so that I can
+Status: done 2026-12-30, approved. Geoff approved it on 2026-12-29 by answering "approved" to "Do you approve this spec, so that I can
 mark it approved and push it to dubplate's master with the updated status page?"
 Merge rule: deviation
 
