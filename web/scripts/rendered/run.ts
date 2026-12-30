@@ -7002,7 +7002,7 @@ async function loginAddressOutcomeArrange(
   }
   ok = ok && text === want;
   const detail = `${label} text ${JSON.stringify(text)} (want ${JSON.stringify(want)})`;
-  return { page: visit.page, ok, detail: ok ? detail : `${detail}; ${await loginFormState(visit, requestState())}` };
+  return { page: visit.page, ok, detail: ok ? detail : `${detail}; ${await loginFormState(visit, requestState)}` };
 }
 
 /**
@@ -7028,13 +7028,13 @@ function watchLinkRequest(page: Page): () => string {
 }
 
 /** What a login page that never showed its outcome was doing instead, for the failing row's detail. */
-async function loginFormState(visit: Visit, requestState: string): Promise<string> {
+async function loginFormState(visit: Visit, requestState: () => string): Promise<string> {
   const read = (value: Promise<string | null>): Promise<string> =>
     value.then((text) => JSON.stringify(text), (err: unknown) => `unreadable: ${message(err)}`);
   const timeout = 1_000;
   const busy = await read(visit.page.locator('form button[type="submit"]').getAttribute('aria-disabled', { timeout }));
   const text = await read(visit.page.locator('body').innerText({ timeout }));
-  return `request-link ${requestState}; button aria-disabled ${busy}; page text ${text}; console errors ${JSON.stringify(visit.consoleErrors)}`;
+  return `request-link ${requestState()}; button aria-disabled ${busy}; page text ${text}; console errors ${JSON.stringify(visit.consoleErrors)}`;
 }
 
 const CAPTURE_STATES: CaptureState[] = [
