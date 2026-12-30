@@ -27,6 +27,7 @@ import (
 
 	"github.com/glw907/dubplate/internal/auth"
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/settings"
 )
 
@@ -223,6 +224,7 @@ var renderedBaseManifest = []renderedRow{
 	{id: "auth/interstitial/empty-fragment-token"},
 	{id: "auth/interstitial/both-tokens"},
 	{id: "auth/interstitial/second-link"},
+	{id: "auth/interstitial/late-answer"},
 	{id: "auth/interstitial/signed-in", consumptions: 1},
 	{id: "auth/interstitial/refused-reload"},
 	{id: "auth/interstitial/refused-reload/fragment"},
@@ -298,6 +300,7 @@ var renderedBaseManifest = []renderedRow{
 	{id: "header/sign-out/not-found"},
 	{id: "harness/settle-guard"},
 	{id: "auth/interstitial/continue", consumptions: 1},
+	{id: "auth/open/new-tab", linkRequests: 1, consumptions: 1},
 	{id: "header/wordmark-target"},
 }
 
@@ -678,18 +681,18 @@ func checkRateBudget(t *testing.T, environ []string, manifest []renderedRow) {
 // would accept.
 func mintRenderedLink(t *testing.T, environ []string, address string) string {
 	t.Helper()
-	link, err := mintLinkFor(t.Context(), environ, address)
+	link, err := mintLinkFor(t.Context(), environ, address, id.ID{})
 	if err != nil {
 		t.Fatalf("mintLinkFor: %v", err)
 	}
 	return link
 }
 
-// mintLinkFor mints one magic link for address against environ's own
+// mintLinkFor mints one magic link for address, carrying open, against environ's own
 // link secret and the expiry the shell's seed left in force
 // (`auth.MintLink`): the shared mechanism behind both
 // [mintRenderedLink] and [mintServer].
-func mintLinkFor(ctx context.Context, environ []string, address string) (string, error) {
+func mintLinkFor(ctx context.Context, environ []string, address string, open id.ID) (string, error) {
 	var expiry time.Duration
 	err := withStoreAccessor(ctx, environ, func(acc *settings.Accessor) error {
 		var err error
@@ -700,7 +703,7 @@ func mintLinkFor(ctx context.Context, environ []string, address string) (string,
 		return "", fmt.Errorf("read the link expiry: %w", err)
 	}
 	secret := []byte(environValue(environ, "DUBPLATE_MAGIC_LINK_SECRET"))
-	token, _, err := auth.MintLink(secret, address, time.Now(), expiry)
+	token, _, err := auth.MintLink(secret, address, open, time.Now(), expiry)
 	if err != nil {
 		return "", fmt.Errorf("auth.MintLink: %w", err)
 	}
@@ -713,9 +716,11 @@ func mintLinkFor(ctx context.Context, environ []string, address string) (string,
 }
 
 // mintRequest is the capture matrix's own request shape to [mintServer]:
-// which fixture address to mint a fresh, single-use link for.
+// which fixture address to mint a fresh, single-use link for, and the
+// submission id it carries, if any.
 type mintRequest struct {
 	Kind string `json:"kind"`
+	Open id.ID  `json:"open"`
 }
 
 // mintResponse is [mintServer]'s answer: one freshly minted link.
@@ -754,7 +759,7 @@ func (m *mintServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown address kind "+req.Kind, http.StatusBadRequest)
 		return
 	}
-	link, err := mintLinkFor(r.Context(), m.environ, address)
+	link, err := mintLinkFor(r.Context(), m.environ, address, req.Open)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

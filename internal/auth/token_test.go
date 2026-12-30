@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/glw907/dubplate/internal/id"
 )
 
 // The fixtures below are visibly synthetic and deliberately low
@@ -38,6 +40,12 @@ var (
 	fixtureNonce  = [nonceLength]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
 )
 
+// openText and openFixture are one submission id, as the text a request
+// carries and as the bytes that text spells.
+const openText = "0190a0000000700080000000000000a1"
+
+var openFixture = id.ID{0x01, 0x90, 0xa0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 0xa1}
+
 func fixtureLink(address string) LinkToken {
 	return LinkToken{
 		Address:   address,
@@ -57,28 +65,37 @@ func TestLinkGoldenVectors(t *testing.T) {
 	tests := []struct {
 		name        string
 		address     string
+		open        id.ID
 		wantEncoded string
 	}{
 		{
 			name:        "plain address",
 			address:     "alice@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.cPZ1mJUYsd-kQLh9gcgANtI7xqUS8FcfdVLnVVyJPMY",
 		},
 		{
 			name:        "local part carrying the field separator",
 			address:     "first.last@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0x.Zmlyc3QubGFzdEBleGFtcGxlLnRlc3Q.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.rOmgpcI4NPwkZAOupqWAV7zoKk6mpQRnQ7QKDj-Bizk",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.Zmlyc3QubGFzdEBleGFtcGxlLnRlc3Q.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.WZPG_WcuVQ0MRUv_YDlFj2REozJB-YEvkfkjIeqwaFQ",
 		},
 		{
 			name:        "local part carrying plus and equals",
 			address:     "a+b=c@example.test",
-			wantEncoded: "ZHVicGxhdGUtbGluay0x.YStiPWNAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.LyEZD7p-4N5aSAkl3cxLv6LDQvhcdHrbgskGp5jeZkI",
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.YStiPWNAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.m-nuLUAlqXogV_69DIwRPU8PPUnUVoug9SmTVkcZiX0",
+		},
+		{
+			name:        "an open id",
+			address:     "alice@example.test",
+			open:        openFixture,
+			wantEncoded: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDE5MGEwMDAwMDAwNzAwMDgwMDAwMDAwMDAwMDAwYTE.SBSSOkd2fgXVgk4mx9BvStXBS_dkfwz74CA01rD_cBM",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := encodeLink([]byte(currentFixture), fixtureLink(tt.address))
+			tok := fixtureLink(tt.address)
+			tok.Open = tt.open
+			got := encodeLink([]byte(currentFixture), tok)
 			if got != tt.wantEncoded {
 				t.Errorf("encodeLink(%q) = %q, want %q", tt.address, got, tt.wantEncoded)
 			}
@@ -98,6 +115,9 @@ func TestLinkGoldenVectors(t *testing.T) {
 			if parsed.Nonce != fixtureNonce {
 				t.Errorf("Nonce = %x, want %x", parsed.Nonce, fixtureNonce)
 			}
+			if parsed.Open != tt.open {
+				t.Errorf("Open = %v, want %v", parsed.Open, tt.open)
+			}
 			// base64url spends no character a query would escape,
 			// so an address carrying "+" or "=" reaches the link
 			// as itself rather than as a percent sequence a mail
@@ -113,7 +133,7 @@ func TestLinkGoldenVectors(t *testing.T) {
 // signed with the previous secret alone, and nothing in this package
 // can produce it, because MintLink takes one secret.
 func TestVerifyLinkAcceptsPreviousSecret(t *testing.T) {
-	const rotatedVector = "ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.49wAiyiCUlzUEgQ_aTQIexh29plOX3m493a6-1zJIBM"
+	const rotatedVector = "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA.bMXMXpCB8K2CGQfmJ7i6mDLhw2jLTw45UVw8AP6zHEg"
 
 	parsed, err := VerifyLink([]byte(currentFixture), []byte(previousFixture), rotatedVector, fixtureMint)
 	if err != nil {
@@ -124,6 +144,66 @@ func TestVerifyLinkAcceptsPreviousSecret(t *testing.T) {
 	}
 	if _, err := VerifyLink([]byte(currentFixture), nil, rotatedVector, fixtureMint); !errors.Is(err, errLinkMAC) {
 		t.Errorf("VerifyLink without previous secret error = %v, want ErrLinkMAC", err)
+	}
+}
+
+// TestLinkCarriesOpen proves a link carries one submission id or none,
+// and that the MAC covers which: an id changed, added, or taken out of a
+// signed link is refused.
+func TestLinkCarriesOpen(t *testing.T) {
+	secret := []byte(currentFixture)
+	mint := func(t *testing.T, open id.ID) string {
+		t.Helper()
+		value, minted, err := MintLink(secret, "alice@example.test", open, fixtureMint, fixtureExpiry)
+		if err != nil {
+			t.Fatalf("MintLink: %v", err)
+		}
+		if minted.Open != open {
+			t.Fatalf("minted Open = %v, want %v", minted.Open, open)
+		}
+		return value
+	}
+	withID, without := mint(t, openFixture), mint(t, id.ID{})
+
+	for _, tt := range []struct {
+		name, value string
+		wantField   string
+		want        id.ID
+	}{
+		{name: "an id", value: withID, wantField: openText, want: openFixture},
+		{name: "no id", value: without, wantField: "00000000000000000000000000000000"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if strings.Contains(tt.value, "..") {
+				t.Errorf("link value %q holds \"..\", where a mail client may end the address", tt.value)
+			}
+			if got := string(decodeField(t, strings.Split(tt.value, ".")[5])); got != tt.wantField {
+				t.Errorf("wire field = %q, want %q", got, tt.wantField)
+			}
+			tok, err := VerifyLink(secret, nil, tt.value, fixtureMint)
+			if err != nil {
+				t.Fatalf("VerifyLink: %v", err)
+			}
+			if tok.Open != tt.want {
+				t.Errorf("Open = %v, want %v", tok.Open, tt.want)
+			}
+		})
+	}
+
+	for _, tt := range []struct{ name, value string }{
+		{name: "changed", value: replaceField(withID, 5, []byte("0190a0000000700080000000000000a2"))},
+		{name: "added", value: replaceField(without, 5, []byte(openText))},
+		{name: "removed", value: replaceField(withID, 5, []byte("00000000000000000000000000000000"))},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tok, err := VerifyLink(secret, nil, tt.value, fixtureMint)
+			if !errors.Is(err, errLinkMAC) {
+				t.Errorf("VerifyLink error = %v, want %v", err, errLinkMAC)
+			}
+			if tok != (LinkToken{}) {
+				t.Errorf("LinkToken = %+v on a refused value, want the zero value", tok)
+			}
+		})
 	}
 }
 
@@ -211,6 +291,34 @@ func TestVerifyLinkRefusals(t *testing.T) {
 			want:  errLinkMalformed,
 		},
 		{
+			// A genuine link of the layout before the open id, signed
+			// under the current secret.
+			name:  "a dubplate-link-1 token",
+			value: "ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			now:   fixtureMint,
+			want:  errLinkMalformed,
+		},
+		{
+			// This row and the two after it carry a MAC that verifies,
+			// so only the open field's own parse refuses them.
+			name:  "a signed open field holding a path",
+			value: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.Li4vdXBsb2Fk.Iiup3vbFnCCFfueRakGvnzVn4aGAXaIkctrQa9PEay4",
+			now:   fixtureMint,
+			want:  errLinkMalformed,
+		},
+		{
+			name:  "a signed open field holding nothing",
+			value: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
+			now:   fixtureMint,
+			want:  errLinkMalformed,
+		},
+		{
+			name:  "a signed open field holding an uppercase id",
+			value: "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.MDE5MEEwMDAwMDAwNzAwMDgwMDAwMDAwMDAwMDAwQTE.gyuAUani9WYJ-1_pz_gk2v0wpXKeNo3qGUelUfMGNRE",
+			now:   fixtureMint,
+			want:  errLinkMalformed,
+		},
+		{
 			name:  "an empty value",
 			value: "",
 			now:   fixtureMint,
@@ -270,7 +378,7 @@ func TestMACLengthPrefixesResistFieldShifting(t *testing.T) {
 func TestMintLink(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 890_000_000, time.UTC)
 
-	value, minted, err := MintLink([]byte(currentFixture), "Alice.Smith@Example.TEST", now, fixtureExpiry)
+	value, minted, err := MintLink([]byte(currentFixture), "Alice.Smith@Example.TEST", id.ID{}, now, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink error = %v, want nil", err)
 	}
@@ -297,7 +405,7 @@ func TestMintLink(t *testing.T) {
 		t.Errorf("verified token = %+v, want %+v", parsed, minted)
 	}
 
-	_, second, err := MintLink([]byte(currentFixture), "alice.smith@example.test", now, fixtureExpiry)
+	_, second, err := MintLink([]byte(currentFixture), "alice.smith@example.test", id.ID{}, now, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink error = %v, want nil", err)
 	}
@@ -305,7 +413,7 @@ func TestMintLink(t *testing.T) {
 		t.Error("two mints share a nonce, want a fresh 128-bit value per link")
 	}
 
-	if _, _, err := MintLink([]byte(currentFixture), "not-an-address", now, fixtureExpiry); err == nil || !strings.Contains(err.Error(), "invalid address") {
+	if _, _, err := MintLink([]byte(currentFixture), "not-an-address", id.ID{}, now, fixtureExpiry); err == nil || !strings.Contains(err.Error(), "invalid address") {
 		t.Errorf("MintLink of an unparseable address error = %v, want an invalid address", err)
 	}
 }
@@ -322,7 +430,7 @@ func TestMintLinkRefusesAnUnrevocableAddress(t *testing.T) {
 		`"a,b"@example.com`,
 	} {
 		t.Run(address, func(t *testing.T) {
-			_, _, err := MintLink([]byte(currentFixture), address, fixtureMint, fixtureExpiry)
+			_, _, err := MintLink([]byte(currentFixture), address, id.ID{}, fixtureMint, fixtureExpiry)
 			if err == nil || !strings.Contains(err.Error(), "invalid address") {
 				t.Fatalf("MintLink(%q) error = %v, want an invalid address", address, err)
 			}
@@ -339,7 +447,7 @@ func TestMintLinkRefusesAnUnrevocableAddress(t *testing.T) {
 // there. encoding/base64 skips CR and LF even in strict mode, so the
 // rows that insert one fail unless the parser refuses them itself.
 func TestLinkHasOneEncoding(t *testing.T) {
-	value, _, err := MintLink([]byte(currentFixture), "alice@example.test", fixtureMint, fixtureExpiry)
+	value, _, err := MintLink([]byte(currentFixture), "alice@example.test", id.ID{}, fixtureMint, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink: %v", err)
 	}
@@ -388,7 +496,7 @@ func TestSeparatorFloodAllocatesLittle(t *testing.T) {
 // fragment (record 0082), which a browser never sends, so no request line
 // a front logs can carry it.
 func TestLinkURL(t *testing.T) {
-	const vector = "ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg"
+	const vector = "ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ"
 
 	tests := []struct {
 		name    string
@@ -401,19 +509,19 @@ func TestLinkURL(t *testing.T) {
 			name:   "origin at the root, default prefix",
 			origin: "https://example.test",
 			prefix: "/dubplate",
-			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
 		},
 		{
 			name:   "origin carrying a trailing separator, same prefix, same link",
 			origin: "https://example.test/",
 			prefix: "/dubplate",
-			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://example.test/dubplate/login/link#t=ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
 		},
 		{
 			name:   "a different origin, under a different prefix",
 			origin: "https://listen.example.test",
 			prefix: "/library",
-			want:   "https://listen.example.test/library/login/link#t=ZHVicGxhdGUtbGluay0x.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw.AlrfWVh3uFMLq21CzjH0PEnBk_Ai8FZeiotgxKl0MRg",
+			want:   "https://listen.example.test/library/login/link#t=ZHVicGxhdGUtbGluay0y.YWxpY2VAZXhhbXBsZS50ZXN0.MTc2NzMyMzk0NQ.MTc2NzMyMzA0NQ.AAECAwQFBgcICQoLDA0ODw..Q0zx9hoNr8KqkJF8ttMWJkff7Pmu0Ou3szxjVgakphQ",
 		},
 		{
 			name:    "an origin net/url refuses",
@@ -470,7 +578,7 @@ func TestErrorsCarryNoFixtureValues(t *testing.T) {
 		texts = append(texts, err.Error())
 	}
 
-	_, _, err := MintLink([]byte(currentFixture), "not-an-address", fixtureMint, fixtureExpiry)
+	_, _, err := MintLink([]byte(currentFixture), "not-an-address", id.ID{}, fixtureMint, fixtureExpiry)
 	record(err)
 	_, err = VerifyLink([]byte(currentFixture), []byte(previousFixture), broken, fixtureMint)
 	record(err)

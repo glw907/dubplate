@@ -25,7 +25,7 @@ layout's skip-link target (W3.6), drawn by `PageShell`.
   import Lockup from '#lib/components/Lockup.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import { requestLink, type AuthAnswer, type AuthOutcome } from '#lib/api/auth.js';
-  import type { Result } from '#lib/api/request.js';
+  import { isId, type Result } from '#lib/api/request.js';
   import { clearAnnouncements } from '#lib/announcer.svelte.js';
   import { announceFeedback, authFeedback, type Feedback } from '#lib/feedback.js';
   import { AUTH_OUTCOMES, EMAIL_ADDRESS_LABEL, LOGIN_SUBLINE, SENT_ESCAPE_HATCH, TITLES } from '#lib/copy/deck.js';
@@ -36,7 +36,7 @@ layout's skip-link target (W3.6), drawn by `PageShell`.
   // A sign-out lands here through `goto` with `signedOut` in the page
   // state (`SiteHeader.svelte`), and the page opens on that outcome.
   const signedOut: Result<AuthAnswer> | null = page.state.signedOut
-    ? { kind: 'ok', value: { outcome: 'signed_out', adminContact: null } }
+    ? { kind: 'ok', value: { outcome: 'signed_out', adminContact: null, open: null } }
     : null;
 
   let address = $state('');
@@ -62,6 +62,12 @@ layout's skip-link target (W3.6), drawn by `PageShell`.
 
   if (signedOut) announceFeedback(authFeedback(signedOut));
 
+  /** The submission id the server's redirect put in the address, for the link to carry. */
+  function openedId(): string | null {
+    const open = new URLSearchParams(location.search).get('open');
+    return isId(open) ? open : null;
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (submitting) return;
@@ -72,7 +78,7 @@ layout's skip-link target (W3.6), drawn by `PageShell`.
     addressEdited = false;
     clearAnnouncements();
     try {
-      result = await requestLink(address);
+      result = await requestLink(address, openedId());
       await tick();
       if (isMoment) {
         // The form that held focus just unmounted, so focus moves to the

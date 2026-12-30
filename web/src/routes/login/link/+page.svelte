@@ -15,8 +15,11 @@ or a second link starts it over (W7.16), so neither is also announced.
 Arriving with no token on a first load is not a transition, so the page
 leaves focus where the browser put it.
 
-The `signed_in` state offers one link onward, Continue, to the upload
-page: every member's landing, which any signed-in member may open.
+The `signed_in` state offers one link onward, Continue. When the answer
+names a submission it goes to that item on the waiting page, at an
+address built here from the page's route and the id. Otherwise it goes to
+the upload page: every member's landing, which any signed-in member may
+open.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -33,6 +36,7 @@ page: every member's landing, which any signed-in member may open.
 
   let token = $state<string | null>(null);
   let terminal = $state<Terminal | null>(null);
+  let open = $state<string | null>(null);
   // Never read into; a fresh answer always replaces the whole object.
   let pending = $state.raw<Feedback | null>(null);
   let submitting = $state(false);
@@ -46,6 +50,7 @@ page: every member's landing, which any signed-in member may open.
     attempt += 1;
     token = takeLinkToken();
     terminal = token === null ? 'missing' : null;
+    open = null;
     pending = null;
     submitting = false;
   }
@@ -69,6 +74,8 @@ page: every member's landing, which any signed-in member may open.
     terminal === 'signed_in' ? TITLES.loginLinkSignedIn : terminal === null ? TITLES.loginLink : TITLES.loginLinkRefused
   );
 
+  const onward = $derived(open === null ? resolve('upload') : `${resolve('waiting')}?open=${open}`);
+
   async function confirmSignIn(): Promise<void> {
     if (submitting || token === null) return;
     const mine = attempt;
@@ -77,9 +84,10 @@ page: every member's landing, which any signed-in member may open.
     try {
       const result = await consumeLink(token);
       if (mine !== attempt) return;
-      const outcome = result.kind === 'ok' ? result.value.outcome : null;
-      if (outcome === 'signed_in' || outcome === 'refused') {
-        terminal = outcome;
+      const answer = result.kind === 'ok' ? result.value : null;
+      if (answer?.outcome === 'signed_in' || answer?.outcome === 'refused') {
+        terminal = answer.outcome;
+        open = answer.open;
         clearAnnouncements();
         // W7.16: the answer is the async transition, so focus moves to
         // the terminal heading once it has rendered.
@@ -98,7 +106,7 @@ page: every member's landing, which any signed-in member may open.
 <PageShell title={headingText} header={false} bind:headingElement={heading}>
   {#if terminal === 'signed_in'}
     <p id="outcome">{AUTH_OUTCOMES.signed_in}</p>
-    <a href={resolve('upload')} class="btn btn-primary">{CONTINUE_LINK}</a>
+    <a href={onward} class="btn btn-primary">{CONTINUE_LINK}</a>
   {:else if terminal === 'refused'}
     <p id="outcome">
       {REFUSED_LINK.before}<a href={resolve('login')} class="link link-primary">{REFUSED_LINK.linkText}</a

@@ -86,7 +86,7 @@ func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes
 	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, login, wr.Upload))
 	routes.Register(webapp.AlbumsRouteName, auth.RequireMember(cfg, login, wr.Albums))
 	routes.Register(webapp.PlaylistsRouteName, auth.RequireMember(cfg, login, wr.Playlists))
-	routes.Register(webapp.WaitingRouteName, auth.RequireMember(cfg, login, wr.Waiting))
+	routes.Register(webapp.WaitingRouteName, waitingGate(cfg, login, wr.Waiting))
 	admin := cfg
 	admin.NotFound = wr.NotFound
 	appPasswords := http.NewServeMux()
@@ -94,6 +94,21 @@ func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes
 	appPasswords.Handle("/", auth.RequireMember(cfg, login, wr.AppPasswords))
 	routes.Register(webapp.AppPasswordsRouteName, appPasswords)
 	shell.RedirectRoot(webapp.UploadRouteName)
+}
+
+// waitingGate is [auth.RequireMember] for the waiting page, whose
+// address may name the item to open. A visitor sent to sign in keeps
+// that item: the redirect carries the id, written from the parsed value,
+// so no text a request supplies reaches the Location. A query that names
+// no single good id redirects to login alone.
+func waitingGate(cfg auth.VerifyConfig, login string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		signIn := login
+		if open := auth.ParseOpen(r.URL.Query()["open"]); !open.IsZero() {
+			signIn += "?open=" + open.String()
+		}
+		auth.RequireMember(cfg, signIn, next).ServeHTTP(w, r)
+	})
 }
 
 // registerPictureRoutes mounts the stored pictures behind a member's

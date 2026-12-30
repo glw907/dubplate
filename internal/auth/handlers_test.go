@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/config"
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -348,7 +349,13 @@ func consumeBody(token string) string {
 // under secret, at mintedAt.
 func mintFixtureLink(t *testing.T, secret, address string, mintedAt time.Time) string {
 	t.Helper()
-	token, _, err := MintLink([]byte(secret), address, mintedAt, fixtureExpiry)
+	return mintFixtureLinkTo(t, secret, address, id.ID{}, mintedAt)
+}
+
+// mintFixtureLinkTo is mintFixtureLink for a link carrying open.
+func mintFixtureLinkTo(t *testing.T, secret, address string, open id.ID, mintedAt time.Time) string {
+	t.Helper()
+	token, _, err := MintLink([]byte(secret), address, open, mintedAt, fixtureExpiry)
 	if err != nil {
 		t.Fatalf("MintLink: %v", err)
 	}
@@ -696,6 +703,132 @@ func TestRequestLink_GenericAnswersAlike(t *testing.T) {
 	}
 }
 
+// TestRequestLink_Open posts one address with each kind of open field
+// and none, under both answers. Every whole response equals the one sent
+// with no field, a refused value reaches no log record, and only a good
+// id is in the mailed token. The body cap is its registered ceiling, so
+// the long value reaches the parse that refuses it.
+func TestRequestLink_Open(t *testing.T) {
+	opens := []struct {
+		name   string
+		values []string
+		want   id.ID
+	}{
+		{name: "a good id", values: []string{openText}, want: openFixture},
+		{name: "a path", values: []string{"../upload"}},
+		{name: "an address", values: []string{"https://evil.example"}},
+		{name: "10,000 characters", values: []string{strings.Repeat("a", 10_000)}},
+		{name: "two fields", values: []string{openText, openText}},
+		{name: "an empty field", values: []string{""}},
+		{name: "the all-zero id", values: []string{"00000000000000000000000000000000"}},
+	}
+	for _, answer := range []struct {
+		name    string
+		generic bool
+	}{{"kind", false}, {"generic", true}} {
+		for _, address := range []string{"member@example.com", "stranger@example.com"} {
+			known := address == "member@example.com"
+			send := func(t *testing.T, open []string) (response, LinkToken, string) {
+				t.Helper()
+				fx := newHandlerFixture(t, fixtureOptions{generic: answer.generic, bodyCap: requestBodyCapCeiling})
+				form := url.Values{addressField: {address}}
+				if open != nil {
+					form["open"] = open
+				}
+				w := serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, form.Encode()))
+				if w.Code != http.StatusOK {
+					t.Fatalf("status = %d %s, want 200", w.Code, w.Body)
+				}
+				var tok LinkToken
+				if known {
+					var err error
+					tok, err = VerifyLink([]byte(currentFixture), nil, tokenFromMail(t, fx.mail.waitCall(t)), handlerNow)
+					if err != nil {
+						t.Fatalf("VerifyLink of the mailed token: %v", err)
+					}
+				}
+				return responseOf(w), tok, fx.logs.text()
+			}
+			bare, bareTok, _ := send(t, nil)
+			if !bareTok.Open.IsZero() {
+				t.Errorf("the token of a request with no open field carries %v", bareTok.Open)
+			}
+			for _, tt := range opens {
+				t.Run(answer.name+"/"+address+"/"+tt.name, func(t *testing.T) {
+					got, tok, logs := send(t, tt.values)
+					if !reflect.DeepEqual(got, bare) {
+						t.Errorf("answer = %+v, want the answer with no open field, %+v", got, bare)
+					}
+					if known && tok.Open != tt.want {
+						t.Errorf("mailed Open = %v, want %v", tok.Open, tt.want)
+					}
+					for _, v := range tt.values {
+						if v != "" && strings.Contains(logs, v) {
+							t.Errorf("a log record carries the open value:\n%.400s", logs)
+						}
+					}
+				})
+			}
+		}
+	}
+
+	// A query is no form field: an id there reaches no token.
+	fx := newHandlerFixture(t, fixtureOptions{})
+	serveOne(fx.handlers.RequestLink, post("/login?open="+openText, peerIPPort, requestLinkBody("member@example.com")))
+	tok, err := VerifyLink([]byte(currentFixture), nil, tokenFromMail(t, fx.mail.waitCall(t)), handlerNow)
+	if err != nil {
+		t.Fatalf("VerifyLink of the mailed token: %v", err)
+	}
+	if !tok.Open.IsZero() {
+		t.Errorf("a query's open reached the token: %v", tok.Open)
+	}
+}
+
+// TestConsumeLink_Open proves the answer names the link's id only when
+// the sign-in succeeds. Each refused link carries the id under a MAC or
+// a state that refuses it, and answers the bytes written out here.
+func TestConsumeLink_Open(t *testing.T) {
+	const refused = `{"outcome":"refused"}` + "\n"
+	consume := func(fx handlerFixture, token string) *httptest.ResponseRecorder {
+		return serveOne(fx.handlers.ConsumeLink, post("/login/link", peerIPPort, consumeBody(token)))
+	}
+
+	t.Run("signed in, then used", func(t *testing.T) {
+		fx := newHandlerFixture(t, fixtureOptions{})
+		token := mintFixtureLinkTo(t, currentFixture, "member@example.com", openFixture, handlerNow)
+		w := consume(fx, token)
+		if want := `{"outcome":"signed_in","open":"0190a0000000700080000000000000a1"}` + "\n"; w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("answer = %d %s, want 200 %s", w.Code, w.Body, want)
+		}
+		if w := consume(fx, token); w.Code != http.StatusBadRequest || w.Body.String() != refused {
+			t.Errorf("second use = %d %s, want 400 %s", w.Code, w.Body, refused)
+		}
+	})
+	t.Run("signed in with no id", func(t *testing.T) {
+		fx := newHandlerFixture(t, fixtureOptions{})
+		w := consume(fx, mintFixtureLink(t, currentFixture, "member@example.com", handlerNow))
+		if want := `{"outcome":"signed_in"}` + "\n"; w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("answer = %d %s, want 200 %s", w.Code, w.Body, want)
+		}
+	})
+	for _, tt := range []struct {
+		name, secret, address string
+		mintedAt              time.Time
+	}{
+		{"expired", currentFixture, "member@example.com", handlerNow.Add(-2 * fixtureExpiry)},
+		{"forged", foreignFixture, "member@example.com", handlerNow},
+		{"a removed member's", currentFixture, "removed@example.com", handlerNow},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newHandlerFixture(t, fixtureOptions{})
+			w := consume(fx, mintFixtureLinkTo(t, tt.secret, tt.address, openFixture, tt.mintedAt))
+			if w.Code != http.StatusBadRequest || w.Body.String() != refused {
+				t.Errorf("answer = %d %s, want 400 %s", w.Code, w.Body, refused)
+			}
+		})
+	}
+}
+
 // TestRequestLink_RefusalLogsTheNormalizerReason proves a refused
 // address logs the rule it broke, by code point, and never the address.
 func TestRequestLink_RefusalLogsTheNormalizerReason(t *testing.T) {
@@ -1022,11 +1155,11 @@ func TestRequestLink_ClientIPIsTheShells(t *testing.T) {
 // TestLogsCarryNoCredential runs a link through request and consumption,
 // posting the consumption with the token in the query string as a
 // mailed link carries it, then presents it again. No log record may
-// carry the token or the session cookie's value, and the consumption
-// records name the path.
+// carry the token, the session cookie's value, or the id the request
+// asked the link to open, and the consumption records name the path.
 func TestLogsCarryNoCredential(t *testing.T) {
 	fx := newHandlerFixture(t, fixtureOptions{})
-	serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, requestLinkBody("member@example.com")))
+	serveOne(fx.handlers.RequestLink, post("/login", peerIPPort, url.Values{addressField: {"member@example.com"}, "open": {openText}}.Encode()))
 	token := tokenFromMail(t, fx.mail.waitCall(t))
 
 	target := "/login/link?" + url.Values{"t": {token}}.Encode()
@@ -1043,6 +1176,12 @@ func TestLogsCarryNoCredential(t *testing.T) {
 	}
 	if strings.Contains(logs, cookies[0].Value) {
 		t.Errorf("a log record carries the session cookie value:\n%s", logs)
+	}
+	if !strings.Contains(w.Body.String(), openText) {
+		t.Errorf("consumption answered %s, want the id the link carries", w.Body)
+	}
+	if strings.Contains(logs, openText) {
+		t.Errorf("a log record carries the open id:\n%s", logs)
 	}
 	for _, msg := range []string{"auth link consumed", "auth link consumption failed"} {
 		if got := fx.logs.waitFor(t, msg)["path"]; got != "/login/link" {
