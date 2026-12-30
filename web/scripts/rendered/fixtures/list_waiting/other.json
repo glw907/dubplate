@@ -1,0 +1,15 @@
+{
+  "hold_days": 30,
+  "asks": [],
+  "reports": [],
+  "stopped": [
+    {
+      "submission_id": "0190a000000070008000000000000015",
+      "who": "Rob",
+      "artist": "Millie Small",
+      "album": "Mile High",
+      "stopped_at": "2026-12-17T18:00:00Z",
+      "cause": "other"
+    }
+  ]
+}

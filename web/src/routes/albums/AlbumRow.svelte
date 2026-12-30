@@ -22,7 +22,7 @@ part of the page while the note was on its way.
   import ListRow from '#lib/components/ListRow.svelte';
   import Thumb from '#lib/components/Thumb.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
-  import { addedOn } from './added.js';
+  import { dayOf } from '#lib/dates.js';
   import type { Albums } from './albums.svelte.js';
   import NoteForm from './NoteForm.svelte';
 
@@ -46,7 +46,7 @@ part of the page while the note was on its way.
   let button = $state<HTMLButtonElement>();
 
   const added = $derived(
-    MEMBER_STATE.al_meta(addedOn(album.addedAt, new Date()), album.source, album.yours ? null : album.adder, album.adder !== null)
+    MEMBER_STATE.al_meta(dayOf(album.addedAt, new Date()), album.source, album.yours ? null : album.adder, album.adder !== null)
   );
 
   async function close(): Promise<void> {

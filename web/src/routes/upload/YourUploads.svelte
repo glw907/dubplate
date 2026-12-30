@@ -19,6 +19,7 @@ takes away the control in focus; any other refresh leaves focus alone.
   import { tick } from 'svelte';
   import { announce } from '#lib/announcer.svelte.js';
   import Alert from '#lib/components/Alert.svelte';
+  import Section from '#lib/components/Section.svelte';
   import { LIST } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import Earlier from '#lib/upload/rows/Earlier.svelte';
@@ -150,11 +151,7 @@ takes away the control in focus; any other refresh leaves focus alone.
 
 <svelte:document onvisibilitychange={() => void wake.visible()} />
 
-<section class="flow flow-1rem mt-8" aria-labelledby="uploads-heading">
-  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-    <h2 id="uploads-heading" tabindex="-1" class="display text-2xl">{LIST.heading}</h2>
-    {#if overall}<p class="text-sm tabular-nums">{overall}</p>{/if}
-  </div>
+<Section id="uploads-heading" title={LIST.heading} aside={overall}>
   {#if showNeed}
     <Alert tone="warning" title={need.length === 1 ? LIST.needOne : `${need.length}${LIST.needMany}`}>
       <ul class="list-disc pl-5 text-sm">
@@ -189,4 +186,4 @@ takes away the control in focus; any other refresh leaves focus alone.
       {LIST.wake}
     </label>
   {/if}
-</section>
+</Section>

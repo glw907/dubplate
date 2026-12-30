@@ -74,10 +74,10 @@ func registerAdminRoutes(routes registrar, wr webapp.Routes, admin auth.VerifyCo
 	routes.Register(webapp.ListeningVolumeRouteName, auth.RequireAdmin(admin, wr.ListeningVolume))
 }
 
-// registerMemberRoutes mounts the upload, albums, playlists, and app
-// passwords documents behind [auth.RequireMember], which sends a visitor with no
-// session to the sign-in page, and makes the prefix root land on the
-// upload page.
+// registerMemberRoutes mounts the upload, albums, playlists, waiting, and
+// app passwords documents behind [auth.RequireMember], which sends a
+// visitor with no session to the sign-in page, and makes the prefix root
+// land on the upload page.
 // The admin's app passwords list shares the app passwords subtree, so
 // its one path goes behind [auth.RequireAdmin] instead, and a
 // non-admin meets the gate's 404 there as on every admin document.
@@ -86,6 +86,7 @@ func registerMemberRoutes(shell *serve.Shell, routes registrar, wr webapp.Routes
 	routes.Register(webapp.UploadRouteName, auth.RequireMember(cfg, login, wr.Upload))
 	routes.Register(webapp.AlbumsRouteName, auth.RequireMember(cfg, login, wr.Albums))
 	routes.Register(webapp.PlaylistsRouteName, auth.RequireMember(cfg, login, wr.Playlists))
+	routes.Register(webapp.WaitingRouteName, auth.RequireMember(cfg, login, wr.Waiting))
 	admin := cfg
 	admin.NotFound = wr.NotFound
 	appPasswords := http.NewServeMux()

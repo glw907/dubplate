@@ -60,6 +60,7 @@ func documents() []document {
 	setUp := func(r *Routes) *http.Handler { return &r.SetUp }
 	albums := func(r *Routes) *http.Handler { return &r.Albums }
 	playlists := func(r *Routes) *http.Handler { return &r.Playlists }
+	waiting := func(r *Routes) *http.Handler { return &r.Waiting }
 	appPasswords := func(r *Routes) *http.Handler { return &r.AppPasswords }
 	appPasswordsAdmin := func(r *Routes) *http.Handler { return &r.AppPasswordsAdmin }
 	listeningVolume := func(r *Routes) *http.Handler { return &r.ListeningVolume }
@@ -74,6 +75,7 @@ func documents() []document {
 		{name: "set-up.html", route: "/" + SetUpRouteName, cacheControl: "no-store", dest: setUp},
 		{name: "albums.html", route: "/" + AlbumsRouteName, cacheControl: "no-store", dest: albums},
 		{name: "playlists.html", route: "/" + PlaylistsRouteName, cacheControl: "no-store", dest: playlists},
+		{name: "waiting.html", route: "/" + WaitingRouteName, cacheControl: "no-store", dest: waiting},
 		{name: "app-passwords.html", route: "/" + AppPasswordsRouteName, cacheControl: "no-store", dest: appPasswords},
 		{name: "app-passwords/admin.html", route: AdminAppPasswordsPath, cacheControl: "no-store", dest: appPasswordsAdmin},
 		{name: "listening-volume.html", route: "/" + ListeningVolumeRouteName, cacheControl: "no-store", dest: listeningVolume},

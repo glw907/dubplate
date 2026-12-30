@@ -1,0 +1,64 @@
+/**
+ * The strings of "Waiting on you", from the library mockup
+ * (`docs/research/2026-12-24-library-mockup/`). A line that names an
+ * album, a member, a date, or a count is a function, and one about an
+ * upload reads without an album or library name that is empty. It follows
+ * `deck.ts`'s rules, imports nothing, and `deck-coverage.ts` checks every
+ * export.
+ */
+
+const plural = (n: number, one: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+
+/** The rule every line about a stopped album ends on. */
+const HOLDS_UP = 'No other uploads can be added until you settle this one.';
+
+export const WAITING = {
+  title: 'Waiting on you',
+  heading: 'For you to decide',
+  none: 'Nothing is waiting on you.',
+  count: (n: number): string => `${n.toLocaleString('en-US')}, oldest first`,
+
+  /** Over the last list read, when reading again fails. */
+  stale: 'We couldn’t check for changes, so this list may be out of date. Check your connection and reload the page.',
+
+  /* A row's name and the facts under it. */
+  no_name: 'An upload with no name',
+  by: (artist: string): string => `by ${artist}`,
+  tracks: (n: number): string => plural(n, 'track'),
+  uploaded_by: (who: string): string => `uploaded by ${who}`,
+  note: (note: string): string => `“${note}”`,
+
+  /* What waits. `on` is the day it was sent. */
+  ask: (who: string, on: string): string => `${who} uploaded this, and MusicBrainz doesn’t have a match. Sent ${on}.`,
+  /** An ask that came back since the album did not fit the release `by` chose; null is the reader. */
+  dropped: (who: string, by: string | null, on: string): string =>
+    `${who} uploaded this, and dubplate couldn’t add it under the release ${by ?? 'you'} chose. Try another release, or choose something else. Sent ${on}.`,
+  kind_names: 'wrong names',
+  kind_audio: 'bad audio',
+  kind_cover: 'a wrong cover',
+  kind_missing: 'missing or misplaced tracks',
+  kind_other: 'another problem',
+  report: (who: string, problem: string, on: string): string => `${who} reported ${problem}. Sent ${on}.`,
+  report_track: (who: string, problem: string, track: number, title: string, on: string): string =>
+    `${who} reported ${problem} on track ${track}, “${title}”. Sent ${on}.`,
+
+  /* Why an album stopped partway in, by the server's cause. */
+  stop_changed: (library: string, on: string): string =>
+    `This album stopped partway into ${library || 'the library'} on ${on} because one of its files changed on the server. ${HOLDS_UP}`,
+  stop_held: (library: string, album: string): string =>
+    `${library || 'The library'} already has ${album || 'this album'} or one of its tracks, so dubplate stopped adding the album. ${HOLDS_UP}`,
+  stop_other: (album: string): string => `dubplate couldn’t finish adding ${album || 'this album'}, and the server’s log has the error. ${HOLDS_UP}`,
+
+  /*
+   * How an ask that no longer waits ended, by the server's outcome. `who`
+   * is null for the reader and `album` comes from `quoted`.
+   */
+  quoted: (album: string): string => (album === '' ? 'an upload with no name' : `“${album}”`),
+  settled_release: (who: string | null, album: string): string => `${who ?? 'You'} already chose a release for ${album}.`,
+  settled_unlisted: (who: string | null, album: string): string => `${who ?? 'You'} already chose Unlisted music for ${album}.`,
+  settled_back: (who: string | null, album: string): string => `${who ?? 'You'} already asked for a change to ${album}.`,
+  settled_reject: (who: string | null, album: string): string => `${who ?? 'You'} already decided not to add ${album}.`,
+  settled_cancelled: (who: string | null, album: string): string => `${who ?? 'You'} canceled ${album}, so there’s nothing left to decide.`,
+  settled_gone: (_who: string | null, album: string): string => `dubplate no longer has the files for ${album}, so there’s nothing left to decide.`,
+  someone: 'Another admin'
+} as const;

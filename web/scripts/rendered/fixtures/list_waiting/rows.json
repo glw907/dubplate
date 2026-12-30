@@ -1,0 +1,115 @@
+{
+  "hold_days": 30,
+  "asks": [
+    {
+      "submission_id": "0190a000000070008000000000000029",
+      "who": "Rob",
+      "asked_at": "2026-12-10T18:00:00Z",
+      "note": "",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "track_count": 1,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": [],
+      "dropped_by": "Ana"
+    },
+    {
+      "submission_id": "0190a00000007000800000000000002a",
+      "who": "Rob",
+      "asked_at": "2026-12-11T18:00:00Z",
+      "note": "",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "track_count": 10,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": [],
+      "dropped_by": "Lucia"
+    },
+    {
+      "submission_id": "0190a00000007000800000000000002b",
+      "who": "Tomas",
+      "asked_at": "2026-12-12T18:00:00Z",
+      "note": "",
+      "artist": "",
+      "album": "",
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": []
+    },
+    {
+      "submission_id": "0190a00000007000800000000000002c",
+      "who": "Tomas",
+      "asked_at": "2026-12-13T18:00:00Z",
+      "note": "",
+      "artist": "",
+      "album": "",
+      "track_count": 3,
+      "entered_artist": "The Congos",
+      "entered_album": "Heart of the Congos",
+      "closest": []
+    }
+  ],
+  "reports": [
+    {
+      "report_id": "0190a000000070008000000000000033",
+      "who": "Mara",
+      "reported_at": "2026-12-14T18:00:00Z",
+      "kind": "names",
+      "album": {
+        "album_id": "0190a000000070008000000000000097",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": null
+      },
+      "note": ""
+    },
+    {
+      "report_id": "0190a000000070008000000000000034",
+      "who": "Mara",
+      "reported_at": "2026-12-15T18:00:00Z",
+      "kind": "missing",
+      "album": {
+        "album_id": "0190a000000070008000000000000098",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": null
+      },
+      "note": ""
+    },
+    {
+      "report_id": "0190a000000070008000000000000035",
+      "who": "Mara",
+      "reported_at": "2026-12-16T18:00:00Z",
+      "kind": "other",
+      "album": {
+        "album_id": "0190a000000070008000000000000099",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": null
+      },
+      "track": {
+        "track_id": "0190a0000000700080000000000000fd",
+        "disc": 1,
+        "number": 4,
+        "title": "Latin Goes Ska"
+      },
+      "note": ""
+    },
+    {
+      "report_id": "0190a000000070008000000000000036",
+      "who": "Mara",
+      "reported_at": "2026-12-17T18:00:00Z",
+      "kind": "audio",
+      "album": {
+        "album_id": "0190a00000007000800000000000009a",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": null
+      },
+      "note": ""
+    }
+  ],
+  "stopped": []
+}

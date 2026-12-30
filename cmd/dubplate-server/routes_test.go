@@ -76,6 +76,7 @@ var routeInventory = map[string]routeRow{
 	webapp.AppPasswordsRouteName: {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AppPasswordsRouteName},
 	webapp.AlbumsRouteName:       {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AlbumsRouteName},
 	webapp.PlaylistsRouteName:    {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.PlaylistsRouteName},
+	webapp.WaitingRouteName:      {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.WaitingRouteName},
 
 	// A share's link is the credential, so the subtree is public; a
 	// token that names no standing share answers 404 (TestShareRoute).
@@ -317,10 +318,11 @@ func TestAdminPlaybackRoutes_ServeAdminsOnly(t *testing.T) {
 	}
 }
 
-// TestMemberStateRoutes_ServeMembers proves "Your albums" and
-// "Playlists" each answer any signed-in member with the page, never
-// cached, send a visitor with no session or a forged one to the sign-in
-// page, and answer a deeper path the not-found document.
+// TestMemberStateRoutes_ServeMembers proves "Your albums", "Playlists",
+// and "Waiting on you" each answer any signed-in member with the page,
+// send a visitor with no session or a forged one to the sign-in page,
+// and answer a deeper path the not-found document. Neither the page nor
+// the redirect is ever cached.
 func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	shell, err := buildServeShell(t, environ)
@@ -336,7 +338,7 @@ func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
 	admin := mintServeSession(t, environ, rosterAdminAddress, time.Now())
 	unclaimed := get("/dubplate/no-such-route", "")
-	for _, page := range []string{"/dubplate/albums", "/dubplate/playlists"} {
+	for _, page := range []string{"/dubplate/albums", "/dubplate/playlists", "/dubplate/waiting"} {
 		for who, session := range map[string]string{"a member": member, "an admin": admin} {
 			rec := get(page, session)
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
@@ -350,6 +352,9 @@ func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 			rec := get(page, session)
 			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/dubplate/login" {
 				t.Errorf("%s: GET %s = %d to %q, want 303 to the sign-in page", who, page, rec.Code, rec.Header().Get("Location"))
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s: GET %s Cache-Control = %q, want no-store", who, page, got)
 			}
 		}
 		if rec := get(page+"/1", member); rec.Code != http.StatusNotFound || rec.Body.String() != unclaimed.Body.String() {

@@ -1,0 +1,42 @@
+{
+  "hold_days": 30,
+  "asks": [
+    {
+      "submission_id": "0190a00000007000800000000000001f",
+      "who": "Tomas",
+      "asked_at": "2026-12-20T18:00:00Z",
+      "note": "",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "track_count": 10,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": []
+    }
+  ],
+  "reports": [
+    {
+      "report_id": "0190a000000070008000000000000020",
+      "who": "Rob",
+      "reported_at": "2026-12-18T18:00:00Z",
+      "kind": "names",
+      "album": {
+        "album_id": "0190a000000070008000000000000084",
+        "title": "Live at Fabrik Hamburg",
+        "artist": "The Skatalites",
+        "cover_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "note": ""
+    }
+  ],
+  "stopped": [
+    {
+      "submission_id": "0190a000000070008000000000000021",
+      "who": "Rob",
+      "artist": "Millie Small",
+      "album": "Mile High",
+      "stopped_at": "2026-12-22T18:00:00Z",
+      "cause": "changed"
+    }
+  ]
+}
