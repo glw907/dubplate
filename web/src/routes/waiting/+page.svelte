@@ -12,6 +12,7 @@ read that fails keeps the last list and says it may be out of date.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import { announce } from '#lib/announcer.svelte.js';
   import { me } from '#lib/api/me.svelte.js';
   import { pictureURL } from '#lib/api/pictures.js';
@@ -61,6 +62,11 @@ read that fails keeps the last list and says it may be out of date.
       row.scrollIntoView({ block: row.offsetHeight > window.innerHeight ? 'start' : 'center' });
     }
   };
+
+  // A link to this page from its own header menu changes the address and mounts nothing.
+  afterNavigate(() => {
+    if (waiting.moved) void shell.load();
+  });
 
   async function shown(): Promise<void> {
     if (document.visibilityState !== 'visible') return;

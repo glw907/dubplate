@@ -1,6 +1,7 @@
 import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
 import { listWaiting, type WaitingList } from '#lib/api/queue.js';
+import { readMe } from '#lib/api/me.svelte.js';
 import { isId } from '#lib/api/request.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { announceFeedback, failureFeedback } from '#lib/feedback.js';
@@ -15,7 +16,12 @@ export interface Waiting {
   readonly opened: string | null;
   /** Whether the last read failed, so that `list` may be out of date. */
   readonly stale: boolean;
-  /** Reads the list, with the page showing that it is loading. */
+  /** Whether the address names another ask than `opened`, as after a link from this page to itself. */
+  readonly moved: boolean;
+  /**
+   * Reads the list for the ask the address names, with the page showing
+   * that it is loading. It overtakes a read sent for another ask.
+   */
   load(): Promise<void>;
   /** Reads the list again with the last one in place, which a failed read keeps. */
   refresh(): Promise<void>;
@@ -34,15 +40,19 @@ export function createWaiting(): Waiting {
   let opened = $state<string | null>(null);
   let stale = $state(false);
   let reading = false;
+  let latest = 0;
 
   async function read(quiet: boolean): Promise<void> {
-    if (reading) return;
+    const turn = ++latest;
     reading = true;
     if (!quiet) status = 'loading';
     const result = await listWaiting(opened);
+    if (turn !== latest) return;
     reading = false;
     if (result.kind === 'ok') {
       list = result.value;
+      // The header's count was read before this list, or on an earlier page.
+      readMe();
       if (stale) clearAnnouncements();
       stale = false;
       status = 'ok';
@@ -78,12 +88,17 @@ export function createWaiting(): Waiting {
     get stale() {
       return stale;
     },
-    load() {
-      opened = openedAsk();
-      return read(false);
+    get moved() {
+      return openedAsk() !== opened;
     },
-    refresh() {
-      return read(status === 'ok');
+    async load() {
+      const asked = openedAsk();
+      if (reading && asked === opened) return;
+      opened = asked;
+      await read(false);
+    },
+    async refresh() {
+      if (!reading) await read(status === 'ok');
     }
   };
 }

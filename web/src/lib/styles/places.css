@@ -136,6 +136,25 @@
   }
 
   /*
+   * How many things wait on an admin, beside the name and in its menu: a
+   * small daisyUI badge that is solid and round, where every other badge
+   * is a squared outline of a status.
+   */
+  :where(.nav-count) {
+    --badge-bg: var(--color-primary);
+    min-width: var(--size);
+    padding-inline: calc(var(--size) / 4 - var(--border));
+    border-color: var(--color-primary);
+    border-radius: calc(var(--size) / 2);
+    color: var(--color-primary-content);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+  }
+
+  /*
    * The current place, which `aria-current` names: on a link the page,
    * and on the name the menu that holds the page. The black ground is
    * 1.23:1 on `label`'s bar, too faint to mark it alone, so the red line

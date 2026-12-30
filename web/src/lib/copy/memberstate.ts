@@ -27,11 +27,18 @@ export const MEMBER_STATE = {
   nav_all_apps: 'Members’ app passwords',
   nav_sign_out: 'Sign out',
 
+  nav_waiting: 'Waiting on you',
+
   /*
-   * The name menu: its button until the member's name is read, and the
-   * title over an admin's pages, which is the library mockup's (`nav.js`).
+   * The name menu: its button until the member's name is read, what a
+   * screen reader hears after the name when something waits, and the
+   * titles over an admin's links, which are the library mockup's
+   * (`nav.js`).
    */
   nav_account: 'Account',
+  nav_name_count: (n: number): string => `, ${n.toLocaleString('en-US')} waiting on you`,
+  nav_music: 'Music',
+  nav_own_settings: 'Settings',
   nav_run: 'Run the server',
 
   /* The header's theme menu, from the library mockup (`docs/research/2026-12-24-library-mockup/nav.js`). */

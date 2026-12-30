@@ -33,6 +33,14 @@ export const me = {
   /** Whether the reader is an admin; false until a read says so. */
   get admin(): boolean {
     return reader.admin;
+  },
+  /** Whether what waits is the reader's to decide, which the server says by counting it for them. */
+  get decides(): boolean {
+    return reader.waiting !== undefined;
+  },
+  /** How many things wait on the reader; 0 for one who decides nothing. */
+  get waiting(): number {
+    return reader.waiting ?? 0;
   }
 };
 

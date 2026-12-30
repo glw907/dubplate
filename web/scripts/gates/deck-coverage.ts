@@ -155,6 +155,7 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   capSavedLine: () => playback.capSavedLine('New Member'),
   weekStreamsLine: () => playback.weekStreamsLine(1200),
   removedAppPasswordLine: () => playback.removedAppPasswordLine('Amperfy on my phone', 'New Member'),
+  'MEMBER_STATE.nav_name_count': () => MEMBER_STATE.nav_name_count(3),
   'MEMBER_STATE.al_count': () => MEMBER_STATE.al_count(1214),
   'MEMBER_STATE.al_shown': () => MEMBER_STATE.al_shown(50, 1214),
   'MEMBER_STATE.al_meta': () => MEMBER_STATE.al_meta('December 14', 'vinyl', null),

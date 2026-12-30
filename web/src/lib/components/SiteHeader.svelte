@@ -6,7 +6,9 @@ page, every member's landing, then the three pages a member works in, the
 theme menu, and the member's name. From the `bar` breakpoint (60rem) that is
 one row. Below it the three pages take a second row, in the same place in the
 Tab order. The name opens a list of links: the member's app passwords, the
-admin pages under a title for an admin, and Sign out.
+admin pages under a title for an admin, and Sign out. For an admin the server
+counts what waits for, "Waiting on you" leads the list with the count beside
+it, and the name carries the count too. At 0 both counts go and the link stays.
 
 The current page's place stands on black over a red line, and so does the
 name when the page is one of its menu's. The setup pages count as the admin's,
@@ -58,6 +60,7 @@ live region.
     { href: resolve('playlists'), label: MEMBER_STATE.nav_playlists }
   ];
 
+  const WAITING_ON_YOU: Place = { href: resolve('waiting'), label: MEMBER_STATE.nav_waiting };
   const APP_PASSWORDS: Place = { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps };
 
   const ADMIN_PLACES: Place[] = [
@@ -77,10 +80,13 @@ live region.
   const theme = createTheme();
 
   const isCurrent = (href: string): boolean => page.url.pathname === href;
+  const seesWaiting = $derived(me.admin && me.decides);
   const inNameMenu = $derived(
     isCurrent(APP_PASSWORDS.href) ||
+      (seesWaiting && isCurrent(WAITING_ON_YOU.href)) ||
       (me.admin && [resolve('set-up'), ...ADMIN_PLACES.map(({ href }) => href)].some(isCurrent))
   );
+  const count = $derived(seesWaiting && me.waiting > 0 ? me.waiting.toLocaleString('en-US') : '');
 
   onMount(readMe);
 
@@ -104,8 +110,12 @@ live region.
   }
 </script>
 
-{#snippet menuPlace({ href, label }: Place)}
-  <li role="listitem"><a {href} aria-current={isCurrent(href) ? 'page' : undefined}>{label}</a></li>
+{#snippet menuPlace({ href, label }: Place, mark = '')}
+  <li role="listitem">
+    <a {href} aria-current={isCurrent(href) ? 'page' : undefined}>
+      {label}{#if mark !== ''}{' '}<span class="badge badge-sm nav-count ms-auto">{mark}</span>{/if}
+    </a>
+  </li>
 {/snippet}
 
 <header class="site-header bg-neutral text-neutral-content">
@@ -152,10 +162,19 @@ live region.
         <PopoverMenu id="name-menu" kind="links" current={inNameMenu} triggerClass="nav-place group max-w-64 min-w-0 gap-1.5" panelClass="supports-[position-area:bottom]:me-3 supports-[position-area:bottom]:mt-1.5">
           {#snippet trigger()}
             <span class="truncate">{me.name || MEMBER_STATE.nav_account}</span>
+            {#if count !== ''}
+              <span class="badge badge-sm nav-count" aria-hidden="true">{count}</span>
+              <span class="sr-only">{MEMBER_STATE.nav_name_count(me.waiting)}</span>
+            {/if}
             <span class="shrink-0 group-has-[+:popover-open]:hidden"><Icon name="caret-down" size={16} /></span>
             <span class="hidden shrink-0 group-has-[+:popover-open]:inline"><Icon name="caret-up" size={16} /></span>
           {/snippet}
           {#snippet items()}
+            {#if seesWaiting}
+              <li role="listitem" class="menu-title">{MEMBER_STATE.nav_music}</li>
+              {@render menuPlace(WAITING_ON_YOU, count)}
+              <li role="listitem" class="menu-title">{MEMBER_STATE.nav_own_settings}</li>
+            {/if}
             {@render menuPlace(APP_PASSWORDS)}
             {#if me.admin}
               <li role="listitem" class="menu-title">{MEMBER_STATE.nav_run}</li>
