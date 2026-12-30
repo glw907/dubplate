@@ -791,18 +791,18 @@ func checkSpendReconciliation(t *testing.T, log *requestLog, manifest []rendered
 	loggedRequests := countLogged(records, "/request-link")
 	loggedConsumptions := countLogged(records, "/consume-link")
 	if declaredRequests == 0 {
-		t.Fatalf("the manifest declares 0 link requests; the live rows always spend at least one")
+		t.Errorf("the manifest declares 0 link requests; the live rows always spend at least one")
 	}
 	if declaredConsumptions == 0 {
-		t.Fatalf("the manifest declares 0 consumptions; the live rows always spend at least one")
+		t.Errorf("the manifest declares 0 consumptions; the live rows always spend at least one")
 	}
 	if declaredRequests != loggedRequests {
-		t.Fatalf("the manifest declares %d request-link POSTs, the log shows %d", declaredRequests, loggedRequests)
+		t.Errorf("the manifest declares %d request-link POSTs, the log shows %d", declaredRequests, loggedRequests)
 	}
 	if declaredConsumptions != loggedConsumptions {
-		t.Fatalf("the manifest declares %d consume-link POSTs, the log shows %d", declaredConsumptions, loggedConsumptions)
+		t.Errorf("the manifest declares %d consume-link POSTs, the log shows %d", declaredConsumptions, loggedConsumptions)
 	}
-	t.Logf("spend reconciliation: %d request-link POSTs, %d consume-link POSTs, both declared and logged", loggedRequests, loggedConsumptions)
+	t.Logf("spend reconciliation: the log shows %d request-link POSTs and %d consume-link POSTs", loggedRequests, loggedConsumptions)
 }
 
 // checkServedVersion fails t unless the server's _app/version.json is
@@ -1091,16 +1091,14 @@ func startRenderedHalf(t *testing.T, part string, manifest []renderedRow) *rende
 	return half
 }
 
-// judgeHalf runs the browser script over half, holds every row and the
-// spend to manifest, and returns the script's stderr.
+// judgeHalf runs the browser script over half, holds the spend and every
+// row to manifest, and returns the script's stderr.
 func judgeHalf(t *testing.T, half *renderedRun, manifest []renderedRow) []byte {
 	t.Helper()
 	stdout, stderr := half.script(t)
-	t.Logf("manifest: %d rows", len(manifest))
-	// The rows come first: a spend that is off ends the test, and a failed
-	// row's detail is what says why.
-	judgeRows(t, stdout, manifest)
 	checkSpendReconciliation(t, half.log, manifest)
+	t.Logf("manifest: %d rows", len(manifest))
+	judgeRows(t, stdout, manifest)
 	return stderr
 }
 

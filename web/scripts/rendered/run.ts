@@ -7108,7 +7108,7 @@ const CAPTURE_STATES: CaptureState[] = [
       if (!arranged.ok) return arranged;
       const cls = (await arranged.page.locator('#outcome').getAttribute('class')) ?? '';
       const warning = cls.split(/\s+/).includes('alert-warning');
-      return { ...arranged, ok: arranged.ok && warning, detail: `${arranged.detail}; #outcome class ${JSON.stringify(cls)} (want alert-warning)` };
+      return { ...arranged, ok: warning, detail: `${arranged.detail}; #outcome class ${JSON.stringify(cls)} (want alert-warning)` };
     }
   },
   {
