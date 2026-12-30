@@ -209,8 +209,7 @@ export const STATUS_LINES = {
   check_unfinished: 'The check didn’t finish',
   matching: 'Looking up the album',
   match_unavailable: 'Can’t look up albums right now',
-  pushed_back: 'Not found on MusicBrainz',
-  asked: 'Waiting for an admin',
+  pushed_back: 'MusicBrainz doesn’t have a match',
   accepted: 'Found. It’s being added to this library.',
   acceptedUnlisted: 'Being added to Unlisted music',
   slow: 'Taking longer than usual'
@@ -273,11 +272,57 @@ export const REFUSED = {
   duplicateMore: 'You don’t need to upload it again.'
 };
 
-/** How a finished upload reads in "Earlier" (deck `e_*`); an admitted album's row reads `accepted` too. */
+/** How a finished upload reads in "Earlier" (deck `e_*`), each line split at its library and its day. */
 export const EARLIER = {
   accepted: 'In this library',
-  cancelled: 'Cancelled',
-  expired: 'Expired. The upload didn’t finish in time, so dubplate deleted its files.'
+  addedLead: 'Added to ',
+  unlisted: 'Unlisted music',
+  on: ' on ',
+  notAddedLead: 'Not added on ',
+  decidedLead: 'Not added. ',
+  decided: ' decided on ',
+  cancelledLead: 'You canceled this on ',
+  expiredLead: 'Expired on ',
+  expiredTail: '. The upload didn’t finish in time, so dubplate deleted its files.',
+  addedUnlisted: ' added it as music that wasn’t published, under these names.'
+};
+
+/**
+ * What a row says once a person has a part in it: a release the member
+ * or an admin chose, a question to the admins, or an admin's answer. A
+ * line that holds a name or a date is split at it.
+ */
+export const DECIDED = {
+  askedLead: 'Waiting for an admin. You asked on ',
+  askedTail: ', and the upload doesn’t expire while it waits.',
+  you: 'You',
+  whose: ': ',
+  quoteOpen: '“',
+  quoteClose: '”',
+  checkingYours: 'Checking the release you chose',
+  checkingLead: 'Checking the release ',
+  checkingTail: ' chose',
+  yourRelease: 'It’s the release you chose: ',
+  theirRelease: ' matched it to ',
+  leftNote: ' left you a note',
+  noMatchMore:
+    'MusicBrainz is the music database dubplate gets album names from. If the names in your files are wrong, fix them and upload the album again.',
+  dropped: 'dubplate couldn’t add this album under the release you chose.',
+  droppedMore: 'Try another release, or ask an admin.',
+  expiresLead: 'If nothing changes by ',
+  expiresTail: ', dubplate deletes the upload.',
+  decide: 'Decide',
+  notAdded: ' didn’t add this',
+  deleted: 'dubplate deleted the uploaded files.'
+};
+
+/** The files an album was sent with that the library did not keep. The counted lines are split at their counts. */
+export const NOT_KEPT = {
+  one: ' file wasn’t kept',
+  many: ' files weren’t kept',
+  moreLead: 'and ',
+  moreTail: ' more',
+  keeps: 'The library keeps music, pictures, rip logs, and PDF booklets.'
 };
 
 /**

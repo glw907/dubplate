@@ -7,7 +7,8 @@
  * refusal is read here into `refused_manifest` with every reason the
  * server listed.
  */
-import { isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
+import type { Release } from '../release.js';
+import { dateOf, isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
 export const SOURCES = ['bought', 'free_download', 'cd', 'vinyl', 'own_recording', 'gift', 'other'] as const;
@@ -170,13 +171,49 @@ export const STATES = [
 
 export type State = (typeof STATES)[number];
 
+const OUTCOMES = ['release', 'unlisted', 'back', 'reject', 'cancelled', 'gone'] as const;
+
+/** The member's question to the admins about one upload, and what became of it. */
+export interface Ask {
+  askedAt: Date;
+  /** The member's note, empty when they left none. */
+  note: string;
+  /** Empty while the question waits. */
+  outcome: '' | (typeof OUTCOMES)[number];
+  /** The admin who decided, empty until one does. */
+  by: string;
+  /** The admin's note back, empty when they left none. */
+  answer: string;
+  /** Null while the question waits. */
+  decidedAt: Date | null;
+}
+
+/** What people and the library decided about an upload, and when. */
+export interface Afterwards {
+  /** The release a person chose for the album, or null when dubplate matched it by itself. */
+  namedRelease: Release | null;
+  /** Whether dubplate dropped the chosen release because the album could not be added under it. */
+  namedDropped: boolean;
+  ask: Ask | null;
+  /** The admin who turned the upload away, empty when none did. */
+  notAddedBy: string;
+  /** The files the library did not keep. The server stops the list early, and `droppedCount` is the whole number. */
+  droppedExtras: string[];
+  droppedCount: number;
+  /** When dubplate deletes the upload if nothing changes, or null when it does not expire. */
+  expiresAt: Date | null;
+  /** When the library took the album in, or null until it does. */
+  addedAt: Date | null;
+  updatedAt: Date;
+}
+
 /**
  * One row of `list_submissions`: the member's own submission, newest
  * first. An album with tracks missing holds `trackCount` of
  * `trackCount + missingCount` tracks; either count is 0 when the server
  * leaves it out.
  */
-export interface SubmissionSummary {
+export interface SubmissionSummary extends Afterwards {
   submissionId: string;
   state: State;
   verdictUnit: 'album' | 'track';
@@ -234,6 +271,58 @@ function countOf(value: unknown): number | undefined {
   return isPositive(value) ? value : undefined;
 }
 
+/** A field the server leaves out when it has none: `absent` then, or undefined when `decode` cannot read it. */
+function optional<T, A>(value: unknown, absent: A, decode: (value: unknown) => T | undefined): T | A | undefined {
+  return value === undefined ? absent : decode(value);
+}
+
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+function releaseOf(v: unknown): Release | undefined {
+  if (!isRecord(v)) return undefined;
+  const title = optional(v.title, '', textOf);
+  const year = countOf(v.year);
+  const country = optional(v.country, '', textOf);
+  const label = optional(v.label, '', textOf);
+  if (title === undefined || year === undefined || country === undefined || label === undefined) return undefined;
+  return { title, year, country, label };
+}
+
+function askOf(v: unknown): Ask | undefined {
+  if (!isRecord(v)) return undefined;
+  const askedAt = dateOf(v.asked_at);
+  const note = optional(v.note, '', textOf);
+  const outcome = optional(v.outcome, '' as const, (value) => (oneOf(OUTCOMES, value) ? value : undefined));
+  const by = optional(v.by, '', textOf);
+  const answer = optional(v.answer, '', textOf);
+  const decidedAt = optional(v.decided_at, null, dateOf);
+  if (askedAt === undefined || note === undefined || outcome === undefined) return undefined;
+  if (by === undefined || answer === undefined || decidedAt === undefined) return undefined;
+  return { askedAt, note, outcome, by, answer, decidedAt };
+}
+
+function pathsOf(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((path) => typeof path === 'string') ? value : undefined;
+}
+
+function afterwardsOf(v: Record<string, unknown>): Afterwards | undefined {
+  const namedRelease = optional(v.named_release, null, releaseOf);
+  const namedDropped = v.named_dropped ?? false;
+  const ask = optional(v.ask, null, askOf);
+  const notAddedBy = optional(v.not_added_by, '', textOf);
+  const droppedExtras = optional(v.dropped_extras, [], pathsOf);
+  const droppedCount = countOf(v.dropped_count);
+  const expiresAt = optional(v.expires_at, null, dateOf);
+  const addedAt = optional(v.added, null, (added) => (isRecord(added) ? dateOf(added.added_at) : undefined));
+  const updatedAt = dateOf(v.updated_at);
+  if (namedRelease === undefined || typeof namedDropped !== 'boolean' || ask === undefined || notAddedBy === undefined) return undefined;
+  if (droppedExtras === undefined || droppedCount === undefined) return undefined;
+  if (expiresAt === undefined || addedAt === undefined || updatedAt === undefined) return undefined;
+  return { namedRelease, namedDropped, ask, notAddedBy, droppedExtras, droppedCount, expiresAt, addedAt, updatedAt };
+}
+
 function summaryOf(v: unknown): SubmissionSummary | undefined {
   if (!isRecord(v)) return undefined;
   const { submission_id: id, state, verdict_unit: unit, artist, album, route } = v;
@@ -242,8 +331,9 @@ function summaryOf(v: unknown): SubmissionSummary | undefined {
   if (route !== '' && route !== 'unlisted') return undefined;
   const trackCount = countOf(v.track_count);
   const missingCount = countOf(v.missing_count);
-  if (trackCount === undefined || missingCount === undefined) return undefined;
-  return { submissionId: id, state, verdictUnit: unit, artist, album, route, trackCount, missingCount };
+  const afterwards = afterwardsOf(v);
+  if (trackCount === undefined || missingCount === undefined || afterwards === undefined) return undefined;
+  return { submissionId: id, state, verdictUnit: unit, artist, album, route, trackCount, missingCount, ...afterwards };
 }
 
 function missingTrackOf(v: unknown): MissingTrack | undefined {

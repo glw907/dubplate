@@ -11,6 +11,84 @@
       "updated_at": "2026-12-11T20:31:47Z"
     },
     {
+      "submission_id": "5d0c000000000000000000000000002a",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "Gorillaz",
+      "album": "Plastic Beach",
+      "route": "",
+      "created_at": "2026-12-20T18:14:03Z",
+      "updated_at": "2026-12-20T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-20T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "dropped_extras": [
+        "Thumbs.db",
+        "playlist.m3u",
+        "folder.nfo"
+      ],
+      "dropped_count": 3
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000002b",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "The Clash",
+      "album": "London Calling",
+      "route": "",
+      "created_at": "2026-12-14T18:14:03Z",
+      "updated_at": "2026-12-14T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-14T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000001",
+          "name": "Library"
+        }
+      },
+      "named_release": {
+        "release_id": "c0ffee00-0000-4000-8000-00000000002b",
+        "title": "London Calling",
+        "year": 1979,
+        "country": "GB",
+        "label": "CBS"
+      },
+      "ask": {
+        "asked_at": "2026-12-13T20:36:12Z",
+        "note": "",
+        "outcome": "release",
+        "by": "Ana",
+        "decided_at": "2026-12-13T21:36:12Z"
+      }
+    },
+    {
+      "submission_id": "5d0c000000000000000000000000002c",
+      "state": "admitted",
+      "verdict_unit": "album",
+      "artist": "Prince Far I",
+      "album": "Dub to Africa",
+      "route": "unlisted",
+      "created_at": "2026-12-12T18:14:03Z",
+      "updated_at": "2026-12-12T20:31:47Z",
+      "added": {
+        "added_at": "2026-12-12T20:31:47Z",
+        "library": {
+          "collection_id": "5d0d0000000000000000000000000002",
+          "name": "Unlisted music"
+        }
+      },
+      "ask": {
+        "asked_at": "2026-12-12T20:36:12Z",
+        "note": "",
+        "outcome": "unlisted",
+        "by": "Ana",
+        "decided_at": "2026-12-12T21:36:12Z"
+      }
+    },
+    {
       "submission_id": "5d0c0000000000000000000000000007",
       "state": "accepted",
       "verdict_unit": "album",

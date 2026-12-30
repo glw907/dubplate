@@ -637,7 +637,7 @@ async function realServerSteps(kit: Kit, page: Page, unexpected: string[], trace
   // Earlier rows leave uploads open; the member needs a free slot.
   const listed = await op(page, kit, 'list_submissions', {});
   for (const s of (listed.body.submissions ?? []) as { submission_id: string; state: string }[]) {
-    if (['uploading', 'check_unfinished', 'pushed_back', 'match_unavailable'].includes(s.state)) {
+    if (['uploading', 'check_unfinished', 'pushed_back', 'asked', 'match_unavailable'].includes(s.state)) {
       await op(page, kit, 'cancel_submission', { submission_id: s.submission_id });
     }
   }

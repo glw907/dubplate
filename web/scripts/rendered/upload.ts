@@ -14,7 +14,7 @@
  * `fLaC` marker, a STREAMINFO block, and a Vorbis comment block when the
  * row names tags, which is all the page's tag reader reads.
  */
-import type { BrowserContext, Page, Request, Route } from 'playwright';
+import type { BrowserContext, Locator, Page, Request, Route } from 'playwright';
 import { API_DETAILS } from '../../src/lib/copy/deck.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -1049,7 +1049,7 @@ async function skatalitesCover(): Promise<Payload> {
 }
 
 /** The open states a member may cancel. */
-const CANCELLABLE = ['uploading', 'check_unfinished', 'pushed_back', 'match_unavailable'];
+const CANCELLABLE = ['uploading', 'check_unfinished', 'pushed_back', 'asked', 'match_unavailable'];
 
 /**
  * Cancels every upload the member still has open, so the next real
@@ -1431,6 +1431,7 @@ async function sendingRows(kit: Kit): Promise<void> {
     });
     states[FIXTURE.pushedBack] = 'pushed_back';
     const notFound = rowOf(page, FIXTURE.pushedBack);
+    await decide(notFound);
     await notFound.getByRole('button', { name: NO_MATCH.otherWays, exact: true }).click({ timeout: SEND_MS });
     const fixNames = notFound.getByRole('button', { name: NO_MATCH.fixNames, exact: true });
     await fixNames.focus();
@@ -1844,9 +1845,22 @@ async function openEarlier(page: Page): Promise<void> {
   await page.locator('details.earlier > summary').click();
 }
 
+/** A text with each run of whitespace, a date's fixed space included, as one plain space. */
+const plain = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** A fixture's day as the page writes it: with its year once that is not the current one. */
+function onDay(day: string, year = 2026): string {
+  return new Date().getFullYear() === year ? day : `${day}, ${year}`;
+}
+
+/** Opens the choices of a row that waits on the member. */
+async function decide(row: Locator): Promise<void> {
+  await row.getByRole('button', { name: 'Decide', exact: true }).click({ timeout: SEND_MS });
+}
+
 /** The "Earlier" fold's lines, each its names and how it ended. */
 async function earlierLines(page: Page): Promise<string[]> {
-  return page.locator('details.earlier li').evaluateAll((items) => items.map((li) => Array.from(li.children, (c) => c.textContent?.trim() ?? '').join(' | ')));
+  return page.locator('details.earlier li').evaluateAll((items) => items.map((li) => Array.from(li.children, (c) => c.textContent?.trim() ?? '').join(' | '))).then((lines) => lines.map(plain));
 }
 
 /** The counted line of the misty fixture: 2 of its 8 tracks are below CD quality. */
@@ -1894,16 +1908,20 @@ const verdictCaptures: PageCapture[] = [
     await openEarlier(page);
     return { reached: found && unlisted, detail: `two albums accepted while the page watched, and three earlier; found ${found}; unlisted ${unlisted}` };
   }),
-  journeyScene('upload-push-back', { list: 'push-back' }, async (page) => {
-    const more = await shows(page, NO_MATCH.more);
-    return { reached: more, detail: `an album MusicBrainz didn't find; panel shown ${more}` };
+  journeyScene('upload-push-back', { list: 'decided', moveOn: 'read' }, async (page) => {
+    const found = await shows(page, 'It’s the release you chose: London Calling, 1979, UK, CBS.', SEND_MS);
+    const note = await shows(rowOf(page, DECIDED_ROWS.handedBack), 'Ana left you a note');
+    await holdBars(page);
+    return { reached: found && note, detail: `uploads asked about, handed back, turned away, and under a chosen release; release line ${found}; note ${note}` };
   }),
   journeyScene('upload-push-back-published', { list: 'push-back' }, async (page) => {
+    await decide(rowOf(page, FIXTURE.pushedBack));
     await page.getByRole('button', { name: NO_MATCH.otherWays }).click();
     const more = await shows(page, NO_MATCH.publishedMore);
     return { reached: more, detail: `"It's a published album" unfolded; other fixes shown ${more}` };
   }),
   journeyScene('upload-push-back-unlisted', { list: 'push-back' }, async (page) => {
+    await decide(rowOf(page, FIXTURE.pushedBack));
     await rowOf(page, FIXTURE.pushedBack).getByRole('button', { name: NO_MATCH.addUnlisted }).click();
     const form = await shows(page, NO_MATCH.formWhat);
     return { reached: form, detail: `the unlisted form open; shown ${form}` };
@@ -1927,6 +1945,19 @@ const verdictCaptures: PageCapture[] = [
   })
 ];
 
+interface StateRow {
+  state: string;
+  id: string;
+  name: string;
+  line: string;
+  stage: number;
+  /** Every button the row shows, checked whole where `words` is given. */
+  actions: string[];
+  /** What the row says under its status line, in order. */
+  words?: string[];
+  earlier?: string;
+}
+
 /**
  * One row a state of the journey (`STATES` in `submissions.ts`), each
  * over the `states` fixture, which holds a submission in every state;
@@ -1934,18 +1965,90 @@ const verdictCaptures: PageCapture[] = [
  * no bytes for the uploading one, so it reads as paused, and the
  * cancelled and expired ones fold into "Earlier".
  */
-const STATE_ROWS: { state: string; id: string; name: string; line: string; stage: number; actions: string[]; earlier?: string }[] = [
+const STATE_ROWS: StateRow[] = [
   { state: 'uploading', id: FIXTURE.uploading, name: 'Prince Far I / Under Heavy Manners', line: 'Paused because the page was closed', stage: 0, actions: ['Choose the files again'] },
   { state: 'checking', id: FIXTURE.checking, name: 'Junior Murvin / Police and Thieves', line: 'Checking the files', stage: 1, actions: [] },
   { state: 'check_unfinished', id: FIXTURE.unfinished, name: 'Junior Murvin / Police and Thieves', line: 'The check didn’t finish', stage: 1, actions: ['Check again', 'Cancel the upload'] },
   { state: 'matching', id: FIXTURE.matching, name: '01 Fisherman', line: 'Looking up the album', stage: 2, actions: [] },
-  { state: 'pushed_back', id: FIXTURE.pushedBack, name: 'Lee “Scratch” Perry / Black Ark Dubplates, Vol. 2', line: 'Not found on MusicBrainz', stage: 2, actions: ['Add as unlisted music', 'It’s a published album'] },
-  { state: 'asked', id: FIXTURE.asked, name: 'Augustus Pablo / Rockers Dubplates', line: 'Waiting for an admin', stage: 2, actions: [] },
+  { state: 'pushed_back', id: FIXTURE.pushedBack, name: 'Lee “Scratch” Perry / Black Ark Dubplates, Vol. 2', line: 'MusicBrainz doesn’t have a match', stage: 2, actions: ['Decide', 'Look it up again'],
+    words: [`MusicBrainz is the music database dubplate gets album names from. If the names in your files are wrong, fix them and upload the album again. If nothing changes by ${onDay('December 31')}, dubplate deletes the upload.`] },
+  { state: 'asked', id: FIXTURE.asked, name: 'Augustus Pablo / Rockers Dubplates', line: `Waiting for an admin. You asked on ${onDay('December 11')}, and the upload doesn’t expire while it waits.`, stage: 2, actions: ['Cancel'],
+    words: ['You: “The label says <b>Vol. 2</b>, 1979.”'] },
   { state: 'match_unavailable', id: FIXTURE.unavailable, name: '01 War Ina Babylon', line: 'Can’t look up albums right now', stage: 2, actions: ['Look it up again', 'Cancel the upload'] },
   { state: 'accepted', id: FIXTURE.millie, name: 'Millie Small / My Boy Lollipop', line: 'Found. It’s being added to this library.', stage: 3, actions: [] },
   { state: 'rejected', id: FIXTURE.misty, name: MISTY_NAME, line: MISTY_LINE, stage: 1, actions: ['Show the 8 tracks', 'Dismiss'] },
-  { state: 'cancelled', id: '', name: '', line: 'Cancelled', stage: 0, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
-  { state: 'expired', id: '', name: '', line: 'Expired. The upload didn’t finish in time, so dubplate deleted its files.', stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+  { state: 'cancelled', id: '', name: '', line: `You canceled this on ${onDay('December 11')}.`, stage: 0, actions: [], earlier: 'Burning Spear, Marcus Garvey' },
+  { state: 'expired', id: '', name: '', line: `Expired on ${onDay('December 11')}. The upload didn’t finish in time, so dubplate deleted its files.`, stage: 0, actions: [], earlier: 'The Abyssinians, Satta Massagana' }
+];
+
+/** The `decided` fixtures' submissions: uploads a person has had a part in. */
+const DECIDED_ROWS = {
+  notAdded: fixtureId(0x18),
+  /** Turned away by an admin whom the member never asked. */
+  notAddedUnasked: fixtureId(0x19),
+  handedBack: fixtureId(0x1a),
+  namedDropped: fixtureId(0x1b),
+  checkingYours: fixtureId(0x1d),
+  checkingTheirs: fixtureId(0x1e),
+  londonCalling: fixtureId(0x1f)
+};
+
+/** A row's words under its names, each paragraph with its whitespace made plain, and the buttons it shows. */
+async function rowReads(page: Page, id: string): Promise<{ words: string[]; buttons: string[] }> {
+  const row = rowOf(page, id);
+  const words = await row.locator('[id$="-name"] ~ p').allTextContents();
+  const buttons = await row.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent ?? ''));
+  return { words: words.map(plain), buttons: buttons.map(plain) };
+}
+
+/** What each row a person decided on says, and its buttons, over the `decided` list. */
+const DECIDED_WANT: { row: string; reads: [id: string, words: string[], buttons: string[]][] }[] = [
+  {
+    row: 'not_added',
+    reads: [
+      [
+        DECIDED_ROWS.notAdded,
+        ['Ana didn’t add this', '“This is a recording of a radio broadcast, which the group agreed not to keep.” dubplate deleted the uploaded files.'],
+        ['Dismiss']
+      ],
+      [DECIDED_ROWS.notAddedUnasked, ['Ana didn’t add this', 'dubplate deleted the uploaded files.'], ['Dismiss']]
+    ]
+  },
+  {
+    row: 'handed_back',
+    reads: [
+      [
+        DECIDED_ROWS.handedBack,
+        [
+          'Ana left you a note',
+          'Ana: “MusicBrainz is right: the reissue has 14 tracks. Tracks 13 and 14 are on a bonus 7-inch. Rip that too and upload all 14.”',
+          `If nothing changes by ${onDay('January 4', 2027)}, dubplate deletes the upload.`
+        ],
+        ['Decide', 'Look it up again']
+      ]
+    ]
+  },
+  {
+    row: 'named_dropped',
+    reads: [
+      [
+        DECIDED_ROWS.namedDropped,
+        [
+          'dubplate couldn’t add this album under the release you chose.',
+          `Try another release, or ask an admin. If nothing changes by ${onDay('December 31')}, dubplate deletes the upload.`
+        ],
+        ['Decide', 'Look it up again']
+      ]
+    ]
+  },
+  {
+    row: 'checking_named',
+    reads: [
+      [DECIDED_ROWS.checkingYours, ['Checking the release you chose'], []],
+      [DECIDED_ROWS.checkingTheirs, ['Checking the release Ana chose'], []],
+      [DECIDED_ROWS.londonCalling, ['Found. It’s being added to this library.', 'It’s the release you chose: London Calling, 1979, UK, CBS.'], []]
+    ]
+  }
 ];
 
 /** The verdicts' rows: a row a state, then the actions a row past its bytes offers. */
@@ -1967,7 +2070,8 @@ async function verdictRows(kit: Kit): Promise<void> {
       const shown = await shows(row, want.line, want.state === 'accepted' ? SEND_MS : WAIT_MS);
       const found: string[] = [];
       for (const name of want.actions) if ((await row.getByRole('button', { name, exact: true }).count()) === 1) found.push(name);
-      const buttons = await row.getByRole('button').allTextContents();
+      const reads = await rowReads(page, want.id);
+      const whole = want.words === undefined || (json(reads.words) === json([want.line, ...want.words]) && json(reads.buttons) === json(want.actions));
       const name = (await row.locator('[id$="-name"] p').allTextContents()).map((t) => t.trim()).join(' / ');
       // The asked upload shares its list with every other state, and each open one's row still shows.
       const missing: string[] = [];
@@ -1991,11 +2095,94 @@ async function verdictRows(kit: Kit): Promise<void> {
       }
       return {
         fixture: ok,
-        property: shown && name === want.name && staged && refusal && found.length === want.actions.length && missing.length === 0 && (want.state !== 'asked' || buttons.length === 0) && unexpected.length === 0,
-        detail: `${detail}; name ${json(name)}, want ${json(want.name)}; line ${json(want.line)} shown ${shown}; sleeve ${json(stage)}, want stage-${want.stage}${refusalDetail}; actions found ${json(found)} of ${json(want.actions)}; buttons ${json(buttons.map((b) => b.trim()))}; rows missing ${json(missing)}; console ${json(unexpected)}`
+        property: shown && name === want.name && staged && refusal && found.length === want.actions.length && missing.length === 0 && whole && unexpected.length === 0,
+        detail: `${detail}; name ${json(name)}, want ${json(want.name)}; line ${json(want.line)} shown ${shown}; sleeve ${json(stage)}, want stage-${want.stage}${refusalDetail}; actions found ${json(found)} of ${json(want.actions)}; reads ${json(reads)}; rows missing ${json(missing)}; console ${json(unexpected)}`
       };
     });
   }
+
+  // Each upload a person has had a part in, over one list: its words and
+  // its buttons whole, so a quotation mark or a button too many fails.
+  for (const want of DECIDED_WANT) {
+    await guardedRow(kit, `upload/state/${want.row}`, async (context) => {
+      const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'decided', moveOn: 'read' });
+      const got: { words: string[]; buttons: string[] }[] = [];
+      for (const [id, words] of want.reads) {
+        await shows(rowOf(page, id), words[0], SEND_MS);
+        got.push(await rowReads(page, id));
+      }
+      const wanted = want.reads.map(([, words, buttons]) => ({ words, buttons }));
+      return {
+        fixture: ok,
+        property: json(got) === json(wanted) && unexpected.length === 0,
+        detail: `${detail}; rows ${json(got)}, want ${json(wanted)}; console ${json(unexpected)}`
+      };
+    });
+  }
+
+  // The files an album lost read as a count that opens their names, a
+  // name holding markup drawn as its text; past the server's hundred names
+  // a last line counts the rest.
+  await guardedRow(kit, 'upload/not-kept', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'not-kept' });
+    await openEarlier(page);
+    const read = async (album: string) => {
+      const kept = page.locator('details.earlier li', { hasText: album }).locator('details');
+      const closed = !(await kept.locator('ul').isVisible());
+      await kept.locator('summary').click();
+      const items = (await kept.locator('li').allTextContents()).map(plain);
+      return {
+        closed,
+        summary: plain((await kept.locator('summary').textContent()) ?? ''),
+        names: items.length,
+        last: items.slice(-2),
+        keeps: plain((await kept.locator('p').textContent()) ?? ''),
+        markup: await kept.locator('b').count()
+      };
+    };
+    const got = [await read('Plastic Beach'), await read('CB 200')];
+    const keeps = 'The library keeps music, pictures, rip logs, and PDF booklets.';
+    const want = [
+      { closed: true, summary: '112 files weren’t kept', names: 101, last: ['Thumbs <b>small</b>.db', 'and 12 more'], keeps, markup: 0 },
+      { closed: true, summary: '1 file wasn’t kept', names: 1, last: ['playlist.m3u'], keeps, markup: 0 }
+    ];
+    return {
+      fixture: ok,
+      property: json(got) === json(want) && unexpected.length === 0,
+      detail: `${detail}; got ${json(got)}, want ${json(want)}; console ${json(unexpected)}`
+    };
+  });
+
+  // The page's second list read says the album now goes to Unlisted
+  // music; the row follows it with no reload.
+  await guardedRow(kit, 'upload/route-follows', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'reroute', moveOn: 'read' });
+    const loads = await page.evaluate(() => performance.timeOrigin);
+    const shown = await shows(rowOf(page, fixtureId(0x12)), 'Being added to Unlisted music', SEND_MS);
+    const reads = await rowReads(page, fixtureId(0x12));
+    const reloaded = (await page.evaluate(() => performance.timeOrigin)) !== loads;
+    return {
+      fixture: ok,
+      property: shown && !reloaded && unexpected.length === 0,
+      detail: `${detail}; unlisted line ${shown}; row ${json(reads)}; reloaded ${reloaded}; console ${json(unexpected)}`
+    };
+  });
+
+  // A chosen release's country reads as the page's short name for it: the
+  // two regions no country list holds by their words, an unknown one left out.
+  await guardedRow(kit, 'upload/release-text', async (context) => {
+    const { page, ok, detail, unexpected } = await openJourney(kit, context, { list: 'releases' });
+    await openEarlier(page);
+    const lines = await earlierLines(page);
+    const want = ['1977, UK, CBS', '1977, Jamaica, Studio One', '1977, worldwide, Island', '1977, Europe, Trojan', '1977, Greensleeves', '1977, UK'].map(
+      (tail, i) => `The Heptones, Release ${i + 1} | Added to ${kit.siteName} on ${onDay('December 11')}. It’s the release you chose: Party Time, ${tail}.`
+    );
+    return {
+      fixture: ok,
+      property: json(lines) === json(want) && unexpected.length === 0,
+      detail: `${detail}; earlier ${json(lines)}, want ${json(want)}; console ${json(unexpected)}`
+    };
+  });
 
   // "Check again" on a check that didn't finish posts `retry_submission`
   // for that submission; the row reads "Checking the files" and takes focus.
@@ -2034,6 +2221,7 @@ async function verdictRows(kit: Kit): Promise<void> {
       answers: { route_unlisted: 'to-unlisted' }
     });
     const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     const artist = row.getByLabel(NAMES.artist, { exact: true });
     const filledArtist = await artist.inputValue();
@@ -2062,6 +2250,7 @@ async function verdictRows(kit: Kit): Promise<void> {
       REFUSED_ROUTE
     );
     const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
     const line = await shows(row, API_DETAILS.invalid_entered_artist);
@@ -2103,7 +2292,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     const back = await rowOf(page, FIXTURE.misty).count();
     await openEarlier(page);
     const lines = await earlierLines(page);
-    const want = `${MISTY_NAME} | ${MISTY_LINE}`;
+    const want = `${MISTY_NAME} | Not added on ${onDay('December 11')}. ${MISTY_LINE}.`;
     return {
       fixture: ok,
       property: left && focused === 'uploads-heading' && back === 0 && lines.includes(want) && unexpected.length === 0,
@@ -2124,7 +2313,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     const links = await summary.locator('a').evaluateAll((as) => as.map((a) => ({ href: a.getAttribute('href'), text: a.textContent?.trim() })));
     const want = [
       { href: `#upload-${FIXTURE.misty}`, text: `${MISTY_NAME}: ${MISTY_LINE}` },
-      { href: `#upload-${FIXTURE.pushedBack}`, text: 'Black Ark Dubplates, Vol. 2: Not found on MusicBrainz' }
+      { href: `#upload-${FIXTURE.pushedBack}`, text: 'Black Ark Dubplates, Vol. 2: MusicBrainz doesn’t have a match' }
     ];
     await summary.locator(`a[href="#upload-${FIXTURE.pushedBack}"]`).click();
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
@@ -2187,28 +2376,37 @@ async function listedRow(page: Page, id: string, line: string): Promise<Awaited<
  * and asserts each line whole, with its curly apostrophe.
  */
 async function catalogRows(kit: Kit): Promise<void> {
-  // An album the page watched go in reads "In this library" in the good
+  // An album the page watched go in names the library in the good
   // ink at the last stage and stays above "Earlier"; one already in when
-  // the page opened sits in "Earlier" with the same line.
+  // the page opened sits in "Earlier" with the same line and its day.
+  // Once every upload is in, the section says the page can close.
   await guardedRow(kit, 'upload/admitted', async (context) => {
     const { page, ok, detail, unexpected } = await openJourney(kit, context, CATALOG_JOURNEY);
-    const seen = await rowShows(page, CATALOG.funkyKingston, 'In this library');
+    const line = `Added to ${kit.siteName}`;
+    const seen = await rowShows(page, CATALOG.funkyKingston, line);
     const onTop = await uploadRowsOf(page).filter({ has: page.locator(`#upload-${CATALOG.funkyKingston}-name`) }).count();
     await openEarlier(page);
     const earlier = await earlierLines(page);
-    const wantEarlier = 'Dennis Brown, Visions of Dennis Brown | In this library';
+    const wantEarlier = `Dennis Brown, Visions of Dennis Brown | ${line} on ${onDay('December 14')}`;
+    const doneEarly = await page.getByText('All done. You can close this page.', { exact: true }).count();
+    await interceptJourney(context, { list: 'done', moveOn: 'read' });
+    await page.reload({ waitUntil: 'load' });
+    await rowShows(page, CATALOG.funkyKingston, line);
+    const done = await shows(page, 'All done. You can close this page.');
     return {
       fixture: ok,
       property:
         seen.shown &&
-        seen.status === 'In this library' &&
+        seen.status === line &&
+        doneEarly === 0 &&
+        done &&
         seen.ink === 'text-ink-success' &&
         seen.stage === 'stage-3' &&
         seen.missing.length === 0 &&
         onTop === 1 &&
         earlier.includes(wantEarlier) &&
         unexpected.length === 0,
-      detail: `${detail}; row ${json(seen)}; above Earlier ${onTop}; earlier ${json(earlier)}, want ${json(wantEarlier)}; console ${json(unexpected)}`
+      detail: `${detail}; row ${json(seen)}; above Earlier ${onTop}; all done ${doneEarly} before, ${done} once it is the only upload; earlier ${json(earlier)}, want ${json(wantEarlier)}; console ${json(unexpected)}`
     };
   });
 
@@ -2289,10 +2487,9 @@ async function catalogRows(kit: Kit): Promise<void> {
 
 /** The catalog's capture states, one a row, each over the catalog journey once it has moved on. */
 const catalogCaptures: PageCapture[] = [
-  journeyScene('upload-admitted', CATALOG_JOURNEY, async (page) => {
-    const seen = await rowShows(page, CATALOG.funkyKingston, 'In this library');
-    await openEarlier(page);
-    return { reached: seen.shown, detail: `an album gone into this library while the page watched, and two earlier; ${json(seen)}` };
+  journeyScene('upload-admitted', { list: 'done', moveOn: 'read' }, async (page) => {
+    const done = await shows(page, LIST.allDone, SEND_MS);
+    return { reached: done, detail: `the only upload gone into this library while the page watched; all done ${done}` };
   }),
   journeyScene('upload-accepted-incomplete', CATALOG_JOURNEY, async (page) => {
     await rowShows(page, CATALOG.tightenUp, 'Found, with 20 of 24 tracks. It’s being added to this library.');

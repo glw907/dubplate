@@ -1,13 +1,14 @@
 <!--
 @component
 "Earlier": the member's finished uploads, folded under the list, each
-its names and how it ended (in the library, cancelled, expired, or the
-refusal's line). The fold starts closed.
+its names, how it ended and when, the note of an admin who turned it
+away, and the files the library did not keep. The fold starts closed.
 -->
 <script lang="ts">
   import { LIST } from '#lib/copy/upload.js';
   import type { Upload } from '../store.svelte.js';
-  import { earlierLine } from './status.js';
+  import NotKept from './NotKept.svelte';
+  import { earlierLine, earlierNote } from './status.js';
 
   interface Props {
     rows: Upload[];
@@ -25,9 +26,12 @@ refusal's line). The fold starts closed.
   </summary>
   <ul class="divide-y divide-base-300">
     {#each rows as row (row.submissionId)}
+      {@const note = earlierNote(row)}
       <li class="flex flex-wrap justify-between gap-x-3 py-2">
         <span class="min-w-0 break-words">{[row.artist, row.album || row.name].filter(Boolean).join(', ')}</span>
         <span class="opacity-80">{earlierLine(row)}</span>
+        {#if note !== ''}<p class="w-full break-words whitespace-pre-line">{note}</p>{/if}
+        {#if row.state === 'admitted'}<NotKept {row} />{/if}
       </li>
     {/each}
   </ul>

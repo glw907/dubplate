@@ -9,9 +9,11 @@ A stopped row offers Resume; a paused row (the page closed while it
 sent) asks for the same files again, and names a picked file that is
 none of them. Past the bytes, a check that didn't finish and a lookup
 that couldn't run each offer one try again and Cancel the upload; a
-stalled step says nothing needs doing; an album MusicBrainz didn't find
-opens its fixes (`NoMatch`); and a refusal gives its reasons
-(`Refused`). An accepted or admitted row holds its pictures, and an
+stalled step says nothing needs doing; and a refusal gives its reasons
+(`Refused`). An album that waits on the member says why under its names,
+and Decide opens its fixes (`NoMatch`). One that waits on an admin can
+be cancelled, and one an admin turned away can be dismissed. A person's
+note is drawn as text. An accepted or admitted row holds its pictures, and an
 album that went in with tracks missing lists them in its panel, each
 title drawn as text. The row itself takes focus (the
 "need you" links and an action that ends its panel land there), and
@@ -19,14 +21,15 @@ each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
-  import { INCOMPLETE, LIST, SENDING, WAITING } from '#lib/copy/upload.js';
+  import { DECIDED, INCOMPLETE, LIST, REFUSED, SENDING, WAITING } from '#lib/copy/upload.js';
   import RowPictures from '../RowPictures.svelte';
   import { isFound, type Upload } from '../store.svelte.js';
   import ListRow from '#lib/components/ListRow.svelte';
   import NoMatch from './NoMatch.svelte';
+  import NotKept from './NotKept.svelte';
   import Refused from './Refused.svelte';
   import Sleeve from '#lib/components/Sleeve.svelte';
-  import { megabytes, missingLine, viewOf } from './status.js';
+  import { megabytes, missingLine, viewOf, wordsOf } from './status.js';
 
   interface Props {
     row: Upload;
@@ -48,6 +51,11 @@ apart.
 
   let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
 
+  /** Whether the member opened the choices of an album that waits on them. */
+  let deciding = $state(false);
+  /** An upload an admin turned away says so in its words, with no panel of reasons. */
+  const turnedAway = $derived(row.state === 'rejected' && !!row.afterwards?.notAddedBy);
+
   const found = $derived(isFound(row.state));
   const missing = $derived(found ? (row.missingTracks ?? []) : []);
   const multiDisc = $derived(missing.some((track) => track.disc > 1));
@@ -60,17 +68,24 @@ apart.
     if (row.state === 'check_unfinished') return { kind: 'waiting', more: WAITING.unfinishedMore, again: WAITING.checkAgain } as const;
     if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
     if (row.stalled && (row.state === 'checking' || row.state === 'matching')) return { kind: 'slow' } as const;
-    if (row.state === 'pushed_back') return { kind: 'no-match' } as const;
-    if (row.state === 'rejected') return { kind: 'refused' } as const;
+    if (row.state === 'pushed_back') return deciding ? ({ kind: 'no-match' } as const) : null;
+    if (row.state === 'rejected') return turnedAway ? null : ({ kind: 'refused' } as const);
     return null;
   });
 
   const view = $derived(viewOf(row));
-  const canCancel = $derived(row.state === 'uploading' && row.phase !== 'idle');
+  const words = $derived(wordsOf(row));
+  /** The row's actions beside its words, or none when they sit in its panel. */
+  const action = $derived.by(() => {
+    if (row.state === 'asked' || (row.state === 'uploading' && row.phase !== 'idle')) return cancelling;
+    if (row.state === 'pushed_back') return choosing;
+    return turnedAway ? dismissing : undefined;
+  });
   const fileCount = $derived(row.files.length);
   const id = $derived(`upload-${row.submissionId}`);
   const nameId = $derived(`${id}-name`);
   const detailId = $derived(`${id}-detail`);
+  const panelId = $derived(`${id}-panel`);
   const missingId = $derived(`${id}-missing`);
 
   let input = $state<HTMLInputElement>();
@@ -111,6 +126,28 @@ apart.
   </button>
 {/snippet}
 
+{#snippet choosing()}
+  <div class="flex flex-wrap items-center gap-2 @lg:flex-col @lg:items-end">
+    <button
+      type="button"
+      class="btn"
+      aria-describedby={nameId}
+      aria-expanded={deciding}
+      aria-controls={deciding ? panelId : undefined}
+      onclick={() => (deciding = !deciding)}
+    >
+      {DECIDED.decide}
+    </button>
+    <button type="button" class="btn btn-ghost px-3" aria-describedby={nameId} aria-disabled={row.acting || row.cancelling} onclick={() => onretry(row)}>
+      {WAITING.lookAgain}
+    </button>
+  </div>
+{/snippet}
+
+{#snippet dismissing()}
+  <button type="button" class="btn btn-ghost px-3" aria-describedby={nameId} onclick={() => ondismiss(row)}>{REFUSED.dismiss}</button>
+{/snippet}
+
 {#snippet detail()}
   <div class="flow flow-row text-sm text-pretty">
     {#if outcome?.kind === 'stopped'}
@@ -147,7 +184,7 @@ apart.
         {/each}
       </ul>
     {:else if outcome !== null}
-      {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
+      {#if row.error && outcome.kind !== 'no-match'}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
       {#if outcome.kind === 'waiting'}
         <p>{outcome.more}</p>
         <div class="flex flex-wrap gap-2 pt-1">
@@ -180,8 +217,9 @@ apart.
   tabindex={-1}
   aria-labelledby={nameId}
   tone={view.tone === 'need' || view.tone === 'bad' ? view.tone : undefined}
-  action={canCancel ? cancelling : undefined}
+  {action}
   panel={outcome === null ? undefined : detail}
+  {panelId}
 >
   {#snippet lead()}
     <Sleeve size="sm" art={row.art} stage={view.stage} />
@@ -202,6 +240,12 @@ apart.
     >
       {view.status}
     </p>
+    {#if words.note !== ''}<p class="mt-1.5 text-sm break-words whitespace-pre-line">{words.note}</p>{/if}
+    {#if words.more !== ''}<p class="mt-1.5 text-sm text-pretty break-words whitespace-pre-line">{words.more}</p>{/if}
+    {#if row.error && (row.state === 'pushed_back' || row.state === 'asked')}
+      <p class="mt-1.5 text-sm font-semibold text-ink-error">{row.error}</p>
+    {/if}
+    {#if row.state === 'admitted'}<NotKept {row} />{/if}
     {#if view.bar === 'busy'}
       <progress class="progress progress-primary mt-2 block h-1" aria-labelledby={nameId}></progress>
     {:else if view.bar !== null}
