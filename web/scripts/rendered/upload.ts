@@ -1373,8 +1373,10 @@ async function sendingRows(kit: Kit): Promise<void> {
   // top past the focused Cancel; the last takes the focused row's own
   // Cancel away, and then the row itself, and focus goes to the row and
   // then to the heading, never the page. Then, with two uploads listed, a
-  // refusal of the second keeps focus on the first's Cancel. Every answer
-  // is a fixture, and the page's own 3-second refresh reads it.
+  // refusal of the second keeps focus on the first's Cancel. Last, "Fix the
+  // names and upload again" takes its own row away with others still listed,
+  // and focus goes to the picker button. Every answer is a fixture, and the
+  // page's own 3-second refresh reads it.
   await guardedRow(kit, 'upload/refresh-keeps-focus', async (context) => {
     await interceptList(context, 'resume');
     const states = { ...REFRESHED };
@@ -1422,10 +1424,27 @@ async function sendingRows(kit: Kit): Promise<void> {
     pair.push(await order());
     const swapped = same(pair, [[middle, last], [last, middle]].map((ids) => ids.map((id) => `upload-${id}`)));
     const keptOfTwo = await again.evaluate((el) => document.activeElement === el);
+    const cancelled = (await submissionFixtures()).get(FIXTURE.pushedBack);
+    await context.route('**/api/v1/cancel_submission', async (route) => {
+      delete states[FIXTURE.pushedBack];
+      await route.fulfill({ status: 200, contentType: 'application/json', body: cancelled });
+    });
+    states[FIXTURE.pushedBack] = 'pushed_back';
+    const notFound = rowOf(page, FIXTURE.pushedBack);
+    await notFound.getByRole('button', { name: NO_MATCH.otherWays, exact: true }).click({ timeout: SEND_MS });
+    const fixNames = notFound.getByRole('button', { name: NO_MATCH.fixNames, exact: true });
+    await fixNames.focus();
+    await page.keyboard.press('Enter');
+    const fixed = await notFound.waitFor({ state: 'detached', timeout: SEND_MS }).then(() => true, () => false);
+    await page.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: WAIT_MS }).catch(() => undefined);
+    // Long enough for a late move of focus to show.
+    await page.waitForTimeout(250);
+    const remaining = await uploadRowsOf(page).count();
+    const picker = await focusOn();
     return {
-      fixture: ok && moved && swapped,
-      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && keptOfTwo && unexpected.length === 0,
-      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; of two rows ${json(pair)}, Cancel focused ${keptOfTwo}; console ${json(unexpected)}`
+      fixture: ok && moved && swapped && fixed && remaining === 2,
+      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && keptOfTwo && picker === 'upload-choose' && unexpected.length === 0,
+      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; of two rows ${json(pair)}, Cancel focused ${keptOfTwo}; names to fix, row gone ${fixed} of ${remaining} left, focus on ${json(picker)}; console ${json(unexpected)}`
     };
   });
 

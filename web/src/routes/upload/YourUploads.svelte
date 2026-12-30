@@ -8,7 +8,7 @@ fold of finished uploads; and the screen switch while any row has
 bytes to send, paused ones included, where the browser can hold the
 screen on.
 
-Focus never drops to the page. A cancelled or dismissed row leaves the
+Focus never drops to the page while an upload is listed. A cancelled or dismissed row leaves the
 rows and focus moves to the heading, or to the picker button when the
 list is gone, as it is after "Fix the names and upload again"; a refused
 action and one that ends a row's panel (Resume, a good re-pick, a retry,
@@ -68,9 +68,20 @@ takes away the control in focus; any other refresh leaves focus alone.
   async function keepFocus(control: HTMLElement, rowId: string): Promise<void> {
     await tick();
     if (document.activeElement !== document.body) return;
-    const left = control.isConnected ? control : document.getElementById(rowId);
-    if (left) left.focus();
-    else await focusAfterLeaving();
+    if (control.isConnected) {
+      // The member may have scrolled away from it, and nothing they did calls them back.
+      control.focus({ preventScroll: true });
+      return;
+    }
+    const row = document.getElementById(rowId);
+    if (row) {
+      row.focus();
+      return;
+    }
+    // The member's own action may be what took the row away, and its handler picks
+    // where focus goes. A timer runs after every promise the handler waits on.
+    await new Promise((resolve) => setTimeout(resolve));
+    if (document.activeElement === document.body) await focusAfterLeaving();
   }
 
   // A refresh can take away the control that holds focus, or its whole row, and a row
