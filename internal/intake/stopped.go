@@ -147,11 +147,6 @@ func (in *Intake) takeBack(lib *os.Root, sub id.ID, home string, rename renameFu
 			}
 		}
 	}
-	// The plan made the artist's directory. Remove refuses one that holds
-	// anything, which then stays, but it would unlink a file or a symlink.
-	artist := path.Dir(home)
-	if info, err := lib.Lstat(artist); err == nil && info.IsDir() {
-		_ = lib.Remove(artist)
-	}
+	removeEmptyParent(lib, home)
 	return nil
 }

@@ -59,7 +59,7 @@ var interruptions = []interruption{
 		}
 		// What admitPlanned runs after a failed admit: with the build
 		// gone, the entry stays open for recovery.
-		if err := f.in.abandon(deadline(t), p); err != nil {
+		if err := f.in.abandon(deadline(t), lib, p); err != nil {
 			t.Fatalf("abandon: %v", err)
 		}
 		if got := openEntries(t, f); got != 1 {
@@ -636,4 +636,202 @@ func TestAdmissionRecoveryChecksTheBuild(t *testing.T) {
 			t.Errorf("%d track rows, want none over a changed file", tracks)
 		}
 	})
+}
+
+// TestArtistFolderIsSynced: each directory from the library's root down to
+// an album's parent is synced, a parent before its child, whether or not
+// this call made it, since a crash may have come between an earlier call's
+// mkdir and its sync. A failed sync is returned, and nothing below it is
+// synced. Fixture state: a library whose collection unlisted has Portishead
+// and no other artist.
+//
+// Mutation: direct-parent-only, only the album's parent is synced.
+func TestArtistFolderIsSynced(t *testing.T) {
+	broken := errors.New("injected: the sync failed")
+	for _, tc := range []struct {
+		name, home string
+		// fail is the directory whose sync fails, or empty.
+		fail string
+		want []string
+	}{
+		{"a new artist", "Portishead/Dummy", "", []string{".", "Portishead"}},
+		{"a new artist in a collection with its own folder", "unlisted/Beth Gibbons/Dummy", "",
+			[]string{".", "unlisted", "unlisted/Beth Gibbons"}},
+		{"an artist already there", "unlisted/Portishead/Dummy", "",
+			[]string{".", "unlisted", "unlisted/Portishead"}},
+		{"a failed sync", "unlisted/Beth Gibbons/Dummy", "unlisted", []string{".", "unlisted"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, "unlisted", "Portishead"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			lib, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = lib.Close() }()
+
+			var synced []string
+			err = makeParent(lib, tc.home, func(root *os.Root, name string) error {
+				if info, err := root.Stat(name); err != nil || !info.IsDir() {
+					t.Errorf("synced %s, which is no directory: %v", name, err)
+				}
+				synced = append(synced, name)
+				if name == tc.fail {
+					return broken
+				}
+				return nil
+			})
+			if tc.fail == "" && err != nil {
+				t.Errorf("makeParent: %v", err)
+			}
+			if tc.fail != "" && !errors.Is(err, broken) {
+				t.Errorf("makeParent = %v, want the failed sync", err)
+			}
+			if !slices.Equal(synced, tc.want) {
+				t.Errorf("synced %q, want %q", synced, tc.want)
+			}
+		})
+	}
+}
+
+// TestRefusedAddLeavesNoArtistFolder: an add or a repair that moves nothing
+// into the library removes the artist's directory made for it, and leaves
+// one that holds another album. Each case runs once with no other album
+// there and once with one, and checks that the directory was there before
+// the refusal. Fixture states: an upload planned under an artist the library
+// doesn't hold, whose audio another artist's album has, or whose submission
+// left accepted; a move to a collection without the artist; and a repair cut
+// short after its build's artist changed, its build unfit or lost.
+//
+// Mutation: no-remove, the empty directory stays.
+func TestRefusedAddLeavesNoArtistFolder(t *testing.T) {
+	titles := []string{"Mysterons", "Sour Times"}
+	isDir := func(t *testing.T, dir string) {
+		t.Helper()
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("%s is no directory before the refusal: %v", dir, err)
+		}
+	}
+	// undone cuts a repair short with the album's old directory set aside,
+	// has spoil lose or damage its build, and recovers it.
+	undone := func(spoil func(t *testing.T, f *admitFixture, c *cutRepair)) func(*testing.T, func(string)) string {
+		return func(t *testing.T, before func(string)) string {
+			f, shelf, m := coverFixture(t)
+			cover, _ := keptPicture(t, 40)
+			c := cutShort(t, f, shelf, f.admittedWith(t, shelf, m, 1, cover), true)
+			artist := filepath.Dir(c.final)
+			before(artist)
+			rename(t, c.from, c.old)
+			spoil(t, f, c)
+			f.pass(t)
+			assertRepairs(t, f, c.sub, repairLine("cover", "refused", c.cover.Hash))
+			return artist
+		}
+	}
+	const other = "Out of Season/01 Mysteries.flac"
+	for _, tc := range []struct {
+		name string
+		// refuse runs the add or repair to its refusal. It returns the
+		// artist's directory, and calls before with it first.
+		refuse func(t *testing.T, before func(artist string)) (artist string)
+	}{
+		{"an album already held", func(t *testing.T, before func(string)) string {
+			f := newAdmitFixture(t)
+			m := member(t, f.h)
+			tracks := meteredAlbum(t)
+			first := f.acceptedUnlisted(t, m, titles, tracks...)
+			twin := enteredAlbum(titles, tracks...)
+			twin.entered.artist = "Beth Gibbons"
+			var second id.ID
+			f.hold(t, first.id, func() { second = f.accepted(t, m, twin, tracks...).id })
+			artist := filepath.Join(f.rootOf(t, second), "Beth Gibbons")
+			before(artist)
+			f.hold(t, second, func() { f.admitAll(t) })
+			if got := stateOf(t, f.h, first.id); got != "admitted" {
+				t.Fatalf("the first upload = %q, want admitted", got)
+			}
+			lib, p := f.planned(t, second)
+			isDir(t, artist)
+			if err := f.in.admitPlanned(deadline(t), lib, p); err != nil {
+				t.Fatalf("admit: %v", err)
+			}
+			if kind, reason := lastEvent(t, f.h, second); kind != "rejected" || reason != "already_in_library" {
+				t.Fatalf("the last event = %s %q, want rejected already_in_library", kind, reason)
+			}
+			return artist
+		}},
+		{"an admission that failed", func(t *testing.T, before func(string)) string {
+			f := newAdmitFixture(t)
+			sub := f.acceptedUnlisted(t, member(t, f.h), titles, meteredAlbum(t)...).id
+			artist := filepath.Join(f.rootOf(t, sub), "Portishead")
+			before(artist)
+			lib, p := f.planned(t, sub)
+			isDir(t, artist)
+			f.exec(t, `UPDATE submissions SET state = 'matching' WHERE id = ?`, sub)
+			if err := f.in.admitPlanned(deadline(t), lib, p); !errors.Is(err, errWrongState) {
+				t.Fatalf("admit = %v, want errWrongState", err)
+			}
+			if got := openEntries(t, f); got != 0 {
+				t.Fatalf("%d journal entries open, want none", got)
+			}
+			return artist
+		}},
+		{"a repair that moved nothing", func(t *testing.T, before func(string)) string {
+			m := newMoving(t)
+			sub, album := m.album(t, 1, dummyRelease)
+			m.mustMove(t, album, m.main)
+			artist := filepath.Join(m.collectionRoot(t, m.main), "Portishead")
+			before(artist)
+			m.in.repairPass(deadline(t), func(*os.File, string, *os.File, string) error {
+				isDir(t, artist)
+				return errors.New("the disk is away")
+			})
+			assertRepairs(t, m.admitFixture, sub, repairLine("move", "refused", nil))
+			return artist
+		}},
+		{"a repair undone with its build in the library", undone(func(t *testing.T, f *admitFixture, c *cutRepair) {
+			rename(t, c.build, c.final)
+			f.damage(t, c.final)
+		})},
+		{"a repair undone with its build lost", undone(func(t *testing.T, _ *admitFixture, c *cutRepair) {
+			removeAll(t, c.build)
+			if err := os.MkdirAll(filepath.Dir(c.final), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			artist := tc.refuse(t, func(artist string) {
+				if _, err := os.Stat(artist); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("the fixture's library has %s, want no such artist: %v", artist, err)
+				}
+			})
+			if _, err := os.Stat(artist); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s is still there, empty: %v", artist, err)
+			}
+			if _, err := os.Stat(filepath.Dir(artist)); err != nil {
+				t.Errorf("the collection's directory: %v", err)
+			}
+		})
+		t.Run(tc.name+", beside another album", func(t *testing.T) {
+			artist := tc.refuse(t, func(artist string) {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(artist, other)), 0o750); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(artist, other), []byte("another album"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			})
+			data, err := os.ReadFile(filepath.Join(artist, other)) //nolint:gosec // The path is the test's file.
+			if err != nil || string(data) != "another album" {
+				t.Errorf("the other album's file holds %q, %v, want it untouched", data, err)
+			}
+			entries, err := os.ReadDir(artist)
+			if err != nil || len(entries) != 1 {
+				t.Errorf("the artist's directory holds %v, %v, want the other album alone", entries, err)
+			}
+		})
+	}
 }

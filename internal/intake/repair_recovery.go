@@ -198,8 +198,8 @@ func (in *Intake) settleRepair(ctx context.Context, r catalog.UnfinishedRepair) 
 
 	// Dropping the artist's only other album removes the artist's directory
 	// (see takeBack), and both ways to settle r open it.
-	if err := lib.MkdirAll(path.Join(r.Root, path.Dir(r.Dir)), 0o750); err != nil {
-		return fmt.Errorf("make the album's parent: %w", err)
+	if err := makeParent(lib, path.Join(r.Root, r.Dir), syncDir); err != nil {
+		return err
 	}
 	staged, err := present(in.root, repairBuildDir(r.ID))
 	if err != nil {
@@ -309,7 +309,7 @@ func (in *Intake) finishRepair(ctx context.Context, lib *os.Root, r catalog.Unfi
 	}
 	var err error
 	if staged {
-		err = makeParent(lib, b)
+		err = makeParent(lib, b.home(), syncDir)
 	} else {
 		err = syncMoved(in.root, repairBuildDir(r.ID), lib, b.home())
 	}
@@ -340,10 +340,11 @@ func (in *Intake) finishRepair(ctx context.Context, lib *os.Root, r catalog.Unfi
 
 // undoRepair puts the old directory of r's album back and closes r
 // refused for cause. With removeNew set, the directory at the build's
-// place is r's, and goes first.
+// place is r's, and goes first. An artist's directory left empty there
+// goes too.
 func (in *Intake) undoRepair(ctx context.Context, lib *os.Root, r catalog.UnfinishedRepair, removeNew bool, cause error) error {
+	place := path.Join(r.FinalRoot, r.Final)
 	if removeNew {
-		place := path.Join(r.FinalRoot, r.Final)
 		if err := lib.RemoveAll(place); err != nil {
 			return fmt.Errorf("remove the unfit build: %w", err)
 		}
@@ -354,5 +355,6 @@ func (in *Intake) undoRepair(ctx context.Context, lib *os.Root, r catalog.Unfini
 	if _, err := moveDir(fsys.RenameNoReplace, in.root, repairOldDir(r.ID), lib, path.Join(r.Root, r.Dir)); err != nil {
 		return errors.Join(cause, fmt.Errorf("put the album back: %w", err))
 	}
+	removeEmptyParent(lib, place)
 	return in.refuseRepair(ctx, r.Repair, cause)
 }
