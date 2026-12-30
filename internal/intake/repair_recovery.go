@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/fsys"
@@ -18,7 +19,8 @@ import (
 // building moved nothing, so it waits again. The open one is finished or
 // undone. A failure is logged and holds up no admission, so it returns
 // none, and an entry left open keeps other repairs from starting until a
-// later pass settles it. Last, it removes the folders of closed repairs.
+// later pass settles it. Last, it removes the folders of closed repairs
+// whose albums are in the library.
 func (in *Intake) recoverRepairs(ctx context.Context) {
 	if err := in.requeueBuilding(ctx); err != nil && ctx.Err() == nil {
 		in.cfg.Log.Error("intake: a repair stopped while building can't be queued again", "cause", err.Error())
@@ -61,10 +63,8 @@ func (in *Intake) requeueBuilding(ctx context.Context) error {
 	})
 }
 
-// cleanRepairs removes the folder of each closed repair. Any other may
-// hold an album's only copy, as when a database restored from before the
-// repair doesn't know that the album moved, so it is kept and logged.
-// unsettled is the open repair's, which the pass has logged already.
+// cleanRepairs clears the folder of each closed repair. unsettled is the
+// open repair's, which the pass has logged already.
 func (in *Intake) cleanRepairs(ctx context.Context, unsettled string) error {
 	entries, err := fs.ReadDir(in.root.FS(), repairsDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -75,24 +75,64 @@ func (in *Intake) cleanRepairs(ctx context.Context, unsettled string) error {
 	}
 	var errs []error
 	for _, e := range entries {
-		if e.Name() == unsettled {
-			continue
+		if e.Name() != unsettled {
+			errs = append(errs, in.cleanRepair(ctx, e.Name()))
 		}
-		folder := path.Join(repairsDir, e.Name())
-		closed := false
-		if repair, err := id.Parse(e.Name()); err == nil {
-			if closed, err = catalog.RepairClosed(ctx, in.cfg.Store, repair); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		if closed {
-			errs = append(errs, in.root.RemoveAll(folder))
-			continue
-		}
-		in.cfg.Log.Warn("intake: kept the folder of a repair that never finished", "folder", folder)
 	}
 	return errors.Join(errs...)
+}
+
+// cleanRepair removes the folder called name when its repair is closed and
+// the repair's album is in the library. Any other may hold an album's only
+// copy, since a restored database can be older or newer than the files
+// beside it, so it is kept and logged.
+func (in *Intake) cleanRepair(ctx context.Context, name string) error {
+	folder := path.Join(repairsDir, name)
+	closed := false
+	repair, err := id.Parse(name)
+	if err == nil {
+		if closed, err = catalog.RepairClosed(ctx, in.cfg.Store, repair); err != nil {
+			return err
+		}
+	}
+	if !closed {
+		in.cfg.Log.Warn("intake: kept the folder of a repair that never finished", "folder", folder)
+		return nil
+	}
+	dir, tracks, err := catalog.RepairPlace(ctx, in.cfg.Store, repair)
+	if err != nil {
+		return err
+	}
+	if err := in.checkPlaced(tracks); err != nil {
+		in.cfg.Log.Warn("intake: kept the folder of a closed repair, whose album isn't whole in the library",
+			"folder", folder, "place", filepath.Join(in.cfg.Library, dir), "cause", err.Error())
+		return nil
+	}
+	return in.root.RemoveAll(folder)
+}
+
+// checkPlaced confirms that the library holds a regular file at each of
+// tracks, an album's paths under it. An album without a track has nothing
+// to confirm it by, and fails.
+func (in *Intake) checkPlaced(tracks []string) error {
+	if len(tracks) == 0 {
+		return errors.New("the database lists no track of the album")
+	}
+	lib, err := os.OpenRoot(in.cfg.Library)
+	if err != nil {
+		return fmt.Errorf("open the library: %w", err)
+	}
+	defer func() { _ = lib.Close() }()
+	for _, track := range tracks {
+		info, err := lib.Lstat(track)
+		if err != nil {
+			return fmt.Errorf("look for a track: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s isn't a regular file", track)
+		}
+	}
+	return nil
 }
 
 // settleRepair finishes or undoes open repair r by where its album's old

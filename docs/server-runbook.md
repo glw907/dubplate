@@ -986,6 +986,33 @@ back, and an admin flag a demotion cleared is set again. Re-run any removal or
 demotion made since the snapshot with `member remove` or `member demote`, and
 re-run any `settings reset` the same way. Then check `member list`.
 
+A database restored without its library can name an album the library doesn't
+hold. When a repair of that album left its files in staging, the server keeps
+them and logs `kept the folder of a closed repair` on each pass. The record's
+`folder` is the repair's folder under staging, `repair/<id>`. Its `place` is
+the album's folder in the library, and its `cause` is what the check found.
+Staging is in no backup, so that folder can be the only copy of the album. If
+the cause is that the server couldn't open or read the library, fix that first,
+since the album may be in place. Otherwise, put the album back:
+
+1. Stop the server: `sudo systemctl stop dubplate-server-serve.service`.
+2. Copy the whole `repair/<id>` folder to a directory outside staging and the
+   library. The server deletes the folder once every song is in place, and it
+   checks the songs by name only.
+3. If a folder is already at `place`, move it out of the library too. A move
+   onto a folder that exists would put the album inside it. If the parent folder
+   of `place` is missing, make it, owned by `music`.
+4. If `repair/<id>/new` exists, move it to `place`. Otherwise, copy the album's
+   folder from the backup's `library/` to `place`. Use `repair/<id>/old` only
+   when the backup lacks the album. That keeps the music, but its names and tags
+   may differ from the database, and a later repair may refuse it.
+5. Make `music` the owner of the album's folder and everything in it.
+6. Start the server: `sudo systemctl start dubplate-server-serve.service`. Its
+   next pass removes the rest of `repair/<id>`. If the log names the folder
+   again, a song the database lists is still missing, and `cause` names it.
+
+Keep the copy from step 2 until the album plays.
+
 ## Deploy
 
 `scripts/deploy.sh` deploys the maintainers' own estate, and a stranger
