@@ -31,9 +31,10 @@ func guardLibrary(ctx context.Context, h *store.Handle, root string, fraction fl
 // synced over a catalog of tracks tracks, and returns the sync's
 // --max-delete bound. With tracks in the catalog, the bound is the
 // larger of the two counts, because a repair can move every file of an
-// album, and an album holds files that are not tracks. With none, the bound is 0: a move into the archive
-// counts as a delete, so no file on the remote can be archived. The
-// refusal names fraction, the share of tracks files must reach.
+// album, and an album holds files that are not tracks. With none, the
+// bound is 0: a move into the archive counts as a delete, so no file on
+// the remote can be archived. The refusal names fraction, the share of
+// tracks files must reach.
 func guard(root string, files, tracks int, fraction float64) (int, error) {
 	if tracks == 0 {
 		if files == 0 {

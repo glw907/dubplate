@@ -41,7 +41,6 @@ exit $code
 type heldRun struct {
 	standin   standin
 	job       backup.Job
-	stateDir  string
 	remoteDir string
 
 	synced  chan struct{}
@@ -55,11 +54,11 @@ const runStamp = "20261230T120000.000000Z"
 
 var runTime = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 
-// newHeldRun prepares a run of h, the store in dir, over the library
-// tree lib. The run's clock is stopped at runTime. It holds the
-// production body without a runner, because a runner's progress report is
-// itself a store write, which waits for an open one.
-func newHeldRun(t *testing.T, h *store.Handle, dir, lib string) *heldRun {
+// newHeldRun prepares a run of h over the library tree lib. The run's
+// clock is stopped at runTime. It holds the production body without a
+// runner, because a runner's progress report is itself a store write,
+// which waits for an open one.
+func newHeldRun(t *testing.T, h *store.Handle, lib string) *heldRun {
 	t.Helper()
 	remote, remoteDir := localRemote(t)
 	real, err := exec.LookPath("rclone")
@@ -84,7 +83,6 @@ func newHeldRun(t *testing.T, h *store.Handle, dir, lib string) *heldRun {
 	synced := openPipe(t, "DUBPLATE_HOLD_SYNCED")
 	r := &heldRun{
 		standin:   s,
-		stateDir:  dir,
 		remoteDir: remoteDir,
 		job: backup.Job{
 			Store: h, Lease: kl, Instance: id.New().String(), RunID: id.New().String(),
@@ -173,12 +171,23 @@ func (r *heldRun) finish(t *testing.T) error {
 func (r *heldRun) libraryStamps(t *testing.T) []string {
 	t.Helper()
 	var stamps []string
-	for _, argv := range r.standin.invocations(t) {
-		if argv[0] == "sync" && strings.HasSuffix(argv[2], "/library") {
-			stamps = append(stamps, filepath.Base(argv[slices.Index(argv, "--backup-dir")+1]))
-		}
+	for _, argv := range r.syncs(t, "library") {
+		stamps = append(stamps, filepath.Base(argv[slices.Index(argv, "--backup-dir")+1]))
 	}
 	return stamps
+}
+
+// syncs returns the arguments of each sync into the remote's leaf, in
+// order.
+func (r *heldRun) syncs(t *testing.T, leaf string) [][]string {
+	t.Helper()
+	var argvs [][]string
+	for _, argv := range r.standin.invocations(t) {
+		if argv[0] == "sync" && strings.HasSuffix(argv[2], "/"+leaf) {
+			argvs = append(argvs, argv)
+		}
+	}
+	return argvs
 }
 
 // snapshot opens the one snapshot the remote holds, which must carry the
@@ -292,7 +301,7 @@ func trackFiles(t *testing.T, db *sql.DB) []string {
 // the rows never changed. The remote holds an older copy of one track, so
 // both syncs archive a file at the same path.
 func TestBackup_RepairMidway(t *testing.T) {
-	picture := "ab/" + strings.Repeat("ab", 32) + ".jpg"
+	_, picture := pictureHash(0xab)
 	for _, tt := range []struct {
 		state    string
 		from, to string
@@ -301,10 +310,10 @@ func TestBackup_RepairMidway(t *testing.T) {
 		{state: "refused", from: "main/New", to: "main/Old"},
 	} {
 		t.Run(tt.state, func(t *testing.T) {
-			h, dir, lib := plantLibrary(t)
+			h, _, lib := plantLibrary(t)
 			writeTree(t, lib, tt.from+"/t0.flac", tt.from+"/t1.flac")
 			plantOpenRepair(t, h)
-			r := newHeldRun(t, h, dir, lib)
+			r := newHeldRun(t, h, lib)
 			writeTree(t, r.job.PicturesDir, picture)
 			older := filepath.Join(r.remoteDir, "library", tt.from, "t0.flac")
 			writeTree(t, filepath.Join(r.remoteDir, "library"), tt.from+"/t0.flac")
@@ -338,14 +347,8 @@ func TestBackup_RepairMidway(t *testing.T) {
 			if got := treeFiles(t, filepath.Join(r.remoteDir, "pictures")); !slices.Equal(got, []string{picture}) {
 				t.Errorf("remote pictures/ holds %q, want %q", got, picture)
 			}
-			pictures := 0
-			for _, argv := range r.standin.invocations(t) {
-				if argv[0] == "sync" && strings.HasSuffix(argv[2], "/pictures") {
-					pictures++
-				}
-			}
-			if pictures != 1 {
-				t.Errorf("the run synced the pictures %d times, want once", pictures)
+			if got := len(r.syncs(t, "pictures")); got != 1 {
+				t.Errorf("the run synced the pictures %d times, want once", got)
 			}
 
 			stamps := r.libraryStamps(t)
@@ -378,7 +381,7 @@ func TestBackup_RepairMidway(t *testing.T) {
 func TestBackup_RepairEveryTime(t *testing.T) {
 	h, dir, lib := plantLibrary(t)
 	writeTree(t, lib, "main/Old/t0.flac", "main/Old/t1.flac")
-	r := newHeldRun(t, h, dir, lib)
+	r := newHeldRun(t, h, lib)
 
 	r.start(t)
 	for range 3 {
@@ -438,9 +441,9 @@ func TestBackup_OpenRepairAndAddition(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			h, dir, lib := plantLibrary(t)
+			h, _, lib := plantLibrary(t)
 			writeTree(t, lib, "main/Old/t0.flac", "main/Old/t1.flac")
-			r := newHeldRun(t, h, dir, lib)
+			r := newHeldRun(t, h, lib)
 
 			r.start(t)
 			r.duringSync(t, func() { tt.act(t, h, lib) })
@@ -457,10 +460,10 @@ func TestBackup_OpenRepairAndAddition(t *testing.T) {
 // committed when the library's sync ends is closed in the rows the run
 // copies, and the library syncs again.
 func TestBackup_WaitsForAWrite(t *testing.T) {
-	h, dir, lib := plantLibrary(t)
+	h, _, lib := plantLibrary(t)
 	writeTree(t, lib, "main/Old/t0.flac", "main/Old/t1.flac")
 	plantOpenRepair(t, h)
-	r := newHeldRun(t, h, dir, lib)
+	r := newHeldRun(t, h, lib)
 
 	moved, commit, committed := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	ctx := deadline(t)
@@ -532,7 +535,7 @@ func TestBackup_WriteNeverEnds(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = h.Close() })
 	other := openWrite(t, dir)
-	r := newHeldRun(t, h, dir, lib)
+	r := newHeldRun(t, h, lib)
 
 	r.start(t)
 	r.duringSync(t, func() {
@@ -562,10 +565,10 @@ func TestBackup_WriteNeverEnds(t *testing.T) {
 // guard again, so a library that was lost during the first sync never
 // moves the remote's files into the archive.
 func TestBackup_RepeatChecksTheLibrary(t *testing.T) {
-	h, dir, lib := plantLibrary(t)
+	h, _, lib := plantLibrary(t)
 	writeTree(t, lib, "main/Old/t0.flac", "main/Old/t1.flac")
 	plantOpenRepair(t, h)
-	r := newHeldRun(t, h, dir, lib)
+	r := newHeldRun(t, h, lib)
 
 	r.start(t)
 	r.duringSync(t, func() {
