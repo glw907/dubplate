@@ -2,9 +2,7 @@ package catalog
 
 import (
 	"context"
-	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"path"
 	"strconv"
@@ -92,45 +90,66 @@ func TrackName(disc, track, discTotal int, title string) string {
 	return prefix + component(title, maxComponent-len(prefix)-len(ext)) + ext
 }
 
-// PlaceAlbum returns dir, or, when another album of collection coll
-// already lies there, dir with a suffix from album's id, as in
-// "Album [1a2b3c4d]". An album already in coll doesn't stand in its own
-// way, so one that keeps its name keeps its directory.
+// PlaceAlbum returns dir, or, when another album of collection coll has
+// taken it, dir with a suffix from album's id, as in "Album [1a2b3c4d]",
+// and then a number when that is taken too, as in "Album [1a2b3c4d] (2)".
+// An album already in coll doesn't stand in its own way, so one that
+// keeps its name keeps its directory.
 // It reads in tx, and the unique index on (collection_id, rel_dir)
 // refuses a directory another admission took since.
 func PlaceAlbum(ctx context.Context, tx *store.Tx, coll id.ID, dir string, album id.ID) (string, error) {
-	var taken int
-	// Any unit counts: a separate-tracks directory is taken as surely as
-	// an album's, though only an album's has a unique index.
-	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND id != ? LIMIT 1`,
-		coll, []byte(dir), album).Scan(&taken)
-	if errors.Is(err, sql.ErrNoRows) {
-		return dir, nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read album directories: %w", err)
-	}
 	parent, last, _ := strings.Cut(dir, "/")
 	suffix := " [" + hex.EncodeToString(album[:4]) + "]"
-	return parent + "/" + truncate(last, maxComponent-len(suffix)) + suffix, nil
+	return freeDir(ctx, tx, coll, album, dir, parent, truncate(last, maxComponent-len(suffix))+suffix)
 }
 
 // PlaceTracks returns the directory the one-track albums of
 // separate-tracks upload sub share under collection coll's root:
 // Tracks/ and the first 8 hex digits of sub's id, or all 32 when an
-// album of coll already lies at the shorter one. It reads in tx.
+// album has taken the shorter one, then numbered as PlaceAlbum numbers
+// one. It reads in tx.
 func PlaceTracks(ctx context.Context, tx *store.Tx, coll, sub id.ID) (string, error) {
-	dir := "Tracks/" + hex.EncodeToString(sub[:4])
-	var taken int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? LIMIT 1`,
-		coll, []byte(dir)).Scan(&taken)
-	if errors.Is(err, sql.ErrNoRows) {
-		return dir, nil
+	// No album has the zero id, so every album counts.
+	return freeDir(ctx, tx, coll, id.ID{}, "Tracks/"+hex.EncodeToString(sub[:4]), "Tracks", sub.String())
+}
+
+// freeDir returns the first directory of collection coll that no album
+// but album has taken: first, then fallback under parent, then fallback
+// numbered from 2 up.
+func freeDir(ctx context.Context, tx *store.Tx, coll, album id.ID, first, parent, fallback string) (string, error) {
+	dir := first
+	for n := 1; ; n++ {
+		taken, err := dirTaken(ctx, tx, coll, album, dir)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return dir, nil
+		}
+		name := fallback
+		if n > 1 {
+			name = NumberedName(fallback, "", n)
+		}
+		dir = parent + "/" + name
 	}
+}
+
+// dirTaken reports whether an album other than album lies at dir in
+// collection coll, or will once the open repair is done. Only an open
+// repair has settled where its album goes.
+func dirTaken(ctx context.Context, tx *store.Tx, coll, album id.ID, dir string) (bool, error) {
+	var taken bool
+	// Any unit counts: a separate-tracks directory is taken as surely as
+	// an album's, though only an album's has a unique index.
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM albums WHERE collection_id = ? AND rel_dir = ? AND id != ?)
+		OR EXISTS (SELECT 1 FROM album_repairs r JOIN albums a ON a.id = r.album_id
+			WHERE r.state = 'open' AND r.final_dir = ? AND a.id != ?
+				AND coalesce(r.to_collection_id, a.collection_id) = ?)`,
+		coll, []byte(dir), album, []byte(dir), album, coll).Scan(&taken)
 	if err != nil {
-		return "", fmt.Errorf("read track directories: %w", err)
+		return false, fmt.Errorf("read whether %s is taken: %w", dir, err)
 	}
-	return "Tracks/" + sub.String(), nil
+	return taken, nil
 }
 
 // ExtraPlace is where record 0095 keeps an extra file a member sent at
