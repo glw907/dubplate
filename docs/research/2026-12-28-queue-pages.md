@@ -167,6 +167,12 @@ Each is a pinned value that this work replaces. A reviewer reads this table befo
 | `site-header/name-menu` | No count, and no "Music" or "Settings" title | The count and the two menu titles | `waiting-count` |
 | `site-header/item-geometry` | 7 menu items | 8 menu items | `waiting-count` |
 | `site-header/failed-read`, `site-header/refused-read`, and the other rows that expect the admin menu | The old menu entries | The menu with "Music", "Waiting on you", and "Settings" | `waiting-count` |
+| `upload/summary-links` | "Not found on MusicBrainz" | "MusicBrainz doesn’t have a match" | `upload-states` |
+| `upload/admitted` | "In this library"; no check for "All done" | "Added to" the site's name, with its day under Earlier; "All done. You can close this page." when it is the only upload | `upload-states` |
+| `upload/dismiss-persists` | The undated line under Earlier; no track count in the fixtures | "Not added on December 11. 2 of 8 tracks are below CD quality.", and no "6 tracks" | `upload-states` |
+| `upload/refresh-keeps-focus` | Uses the not-found row's choices directly | Presses `Decide` first; the same claims | `upload-states` |
+| Scene `upload-admitted` | The catalog uploads, with Earlier open | The only upload, added, with "All done" | `upload-states` |
+| Scene `upload-matched` | Earlier reads "In this library", "Cancelled", and "Expired. …" | Earlier reads "Found. It’s being added to this library." and the dated lines | `upload-states` |
 
 No row pins the confirm button's class. `run.ts`, `app-passwords.ts`, `admin-playback.ts`, and `playlists.ts` pin a
 dialog's name as its question and its first button as `Cancel`, and both hold.
