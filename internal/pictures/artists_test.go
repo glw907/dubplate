@@ -910,3 +910,42 @@ func TestDroppedFirstCarrierHandsOn(t *testing.T) {
 		}
 	}
 }
+
+// An artist's row that no upload carries keeps its first carrier until an
+// upload credits the artist again, and that upload then takes the row.
+// Fixture state: memberA's subA credits Portishead and memberB's subComp
+// credits Beth Gibbons, each row with its photo. One round swaps the two,
+// so subA drops Portishead before subComp carries it. subComp then drops
+// it with no carrier left, and memberA's subB arrives crediting it.
+//
+// Mutation: a row with no carrier keeps its first one for good.
+func TestUncarriedRowGoesToTheNextCarrier(t *testing.T) {
+	f := newArtistFixture(t)
+	f.seed(t, submission{id: subA, member: memberA, unit: "album", st: "accepted", at: 100, credits: [][2]string{{portishead, "Portishead"}}})
+	f.seed(t, submission{id: subComp, member: memberB, unit: "album", st: "accepted", at: 200, credits: [][2]string{{beth, "Beth Gibbons"}}})
+	f.fill(t)
+	f.givePhoto(t, solid(t, 600, 600, green))
+
+	f.changeRelease(t, subA, "done", 1, [][2]string{{beth, "Beth Gibbons"}})
+	f.changeRelease(t, subComp, "done", 2, [][2]string{{portishead, "Portishead"}})
+	f.fill(t)
+	if got, want := f.rows(t), []artistRow{{beth, subA, memberA}, {portishead, subComp, memberB}}; !slices.Equal(got, want) {
+		t.Errorf("after the swap the rows are %v, want %v", got, want)
+	}
+
+	exec(t, f.h, `UPDATE album_repairs SET release_candidate = ? WHERE album_id = (SELECT id FROM albums WHERE submission_id = ?)`,
+		candidateJSON(t, "bbbbbbbb-0000-4000-8000-000000000002", [][2]string{{beth, "Beth Gibbons"}}), mustID(t, subComp))
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subComp, memberB}); got != want {
+		t.Errorf("with no carrier left the row is %v, want %v", got, want)
+	}
+
+	f.seed(t, submission{id: subB, member: memberA, unit: "album", st: "accepted", at: 300, credits: [][2]string{{portishead, "Portishead"}}})
+	f.fill(t)
+	if got, want := f.rows(t)[1], (artistRow{portishead, subB, memberA}); got != want {
+		t.Errorf("after another upload credits Portishead the row is %v, want %v", got, want)
+	}
+	if n := f.photoless(t); n != 0 {
+		t.Errorf("artists with no photo = %d, want none", n)
+	}
+}

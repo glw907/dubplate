@@ -204,9 +204,7 @@ func (s *Store) nextCarrier(ctx context.Context, row, from id.ID) (*intake.Accep
 }
 
 // drop deletes sub's carrier of the artist c and passes the artist's row
-// to c.next. That submission's member may then change the photo, and its
-// cover stands in for one (record 0066). The row and its photo stay with
-// or without a carrier left.
+// to c.next. The row and its photo stay with or without a carrier left.
 func drop(ctx context.Context, tx *store.Tx, sub id.ID, c carriedArtist, now int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM artist_carriers WHERE submission_id = ? AND artist_photo_id = ?`, sub, c.row); err != nil {
 		return fmt.Errorf("delete carrier of %s: %w", sub, err)
@@ -214,9 +212,15 @@ func drop(ctx context.Context, tx *store.Tx, sub id.ID, c carriedArtist, now int
 	if c.next == nil {
 		return nil
 	}
+	return handOn(ctx, tx, c.row, *c.next, now)
+}
+
+// handOn makes sub the first carrier of the artist row. Its member may
+// then change the photo, and its cover stands in for one (record 0066).
+func handOn(ctx context.Context, tx *store.Tx, row id.ID, sub intake.AcceptedSubmission, now int64) error {
 	if _, err := tx.Exec(ctx, `UPDATE artist_photos SET submission_id = ?, user_id = ?, updated_at = ? WHERE id = ?`,
-		c.next.Submission, bringer(c.next.Uploader), now, c.row); err != nil {
-		return fmt.Errorf("hand on artist %s: %w", c.row, err)
+		sub.Submission, bringer(sub.Uploader), now, row); err != nil {
+		return fmt.Errorf("hand on artist %s: %w", row, err)
 	}
 	return nil
 }
@@ -234,7 +238,8 @@ func bringer(u identity.UserID) any {
 
 // carry writes the row of the artist mbid names, or of the name sub
 // entered when mbid is empty, unless a row already holds that key, and
-// records that sub carries it.
+// records that sub carries it. A row that every carrier has dropped
+// passes to sub, the first upload to credit its artist again.
 func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbid, name string, now int64) error {
 	var key any
 	if mbid != "" {
@@ -255,6 +260,15 @@ func carry(ctx context.Context, tx *store.Tx, sub intake.AcceptedSubmission, mbi
 	}
 	if err != nil {
 		return fmt.Errorf("read an artist row of %s: %w", sub.Submission, err)
+	}
+	var carried bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM artist_carriers WHERE artist_photo_id = ?)`, row).Scan(&carried); err != nil {
+		return fmt.Errorf("read the carriers of artist %s: %w", row, err)
+	}
+	if !carried {
+		if err := handOn(ctx, tx, row, sub, now); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO artist_carriers (id, submission_id, artist_photo_id) VALUES (?, ?, ?)
 		ON CONFLICT DO NOTHING`, id.New(), sub.Submission, row); err != nil {
