@@ -159,6 +159,7 @@ func (in *Intake) repair(ctx context.Context, r catalog.Repair, rename renameFun
 		if stuck {
 			return err
 		}
+		removeEmptyParent(lib, b.home())
 		return in.refuseRepair(ctx, r, err)
 	}
 	in.cfg.Log.Info("intake: repaired an album", "repair", r.ID.String(), "album", r.Album.String())
@@ -452,7 +453,7 @@ func (in *Intake) countRepaired(ctx context.Context, repair id.ID) error {
 // write failed with the build already in.
 func (in *Intake) swap(ctx context.Context, lib *os.Root, r catalog.Repair, b *built, rename renameFunc) (stuck bool, err error) {
 	home, old := path.Join(r.Root, r.Dir), repairOldDir(r.ID)
-	if err := makeParent(lib, b); err != nil {
+	if err := makeParent(lib, b.home(), syncDir); err != nil {
 		return false, err
 	}
 	err = in.subs.update(ctx, func(ctx context.Context, tx *store.Tx, at int64) error {

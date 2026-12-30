@@ -227,7 +227,7 @@ func (in *Intake) finish(ctx context.Context, m catalog.Move) error {
 				"submission", m.Submission.String(), "cause", err.Error())
 			return in.discard(ctx, m)
 		}
-		if err := makeParent(lib, p.built); err != nil {
+		if err := makeParent(lib, p.home(), syncDir); err != nil {
 			return err
 		}
 	case moved:
@@ -392,7 +392,10 @@ func (in *Intake) admitPlanned(ctx context.Context, lib *os.Root, p *planned) er
 		return in.admit(ctx, tx, at, lib, p)
 	})
 	if err != nil {
-		return errors.Join(err, in.abandon(ctx, p))
+		return errors.Join(err, in.abandon(ctx, lib, p))
+	}
+	if p.refused {
+		removeEmptyParent(lib, p.home())
 	}
 	return in.settle(ctx, p)
 }
@@ -489,14 +492,19 @@ func appendAdmission(ctx context.Context, tx *store.Tx, sub id.ID, at int64, kin
 
 // abandon undoes a plan whose admit transaction did not commit, while
 // its build directory is still in staging, so the rename never ran: it
-// closes the journal entry as refused and removes the build. A build
-// directory already gone means the rename ran and the commit was lost;
-// that entry stays open for recovery.
-func (in *Intake) abandon(ctx context.Context, p *planned) error {
+// closes the journal entry as refused and removes the build, and the
+// artist's directory the plan made. A build directory already gone means
+// the rename ran and the commit was lost; that entry stays open for
+// recovery.
+func (in *Intake) abandon(ctx context.Context, lib *os.Root, p *planned) error {
 	if ok, err := present(in.root, buildDir(p.sub)); err != nil || !ok {
 		return err
 	}
-	return in.discard(ctx, p.move)
+	if err := in.discard(ctx, p.move); err != nil {
+		return err
+	}
+	removeEmptyParent(lib, p.home())
+	return nil
 }
 
 // built is an album's build: the facts its rows will carry, and each
@@ -986,8 +994,8 @@ type planned struct {
 
 // plan places b's album in its collection and, in one Update, records the
 // journal entry and each built file's hash, size, and final path beside
-// its submission_files row, which recovery reads. It then makes the
-// directories above the album in the library.
+// its submission_files row, which recovery reads. It then makes and
+// syncs the directories above the album in the library.
 func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, error) {
 	b.album.ID = id.New()
 	p := &planned{built: b, move: catalog.Move{
@@ -1035,12 +1043,12 @@ func (in *Intake) plan(ctx context.Context, lib *os.Root, b *built) (*planned, e
 	// fails recovery's check of the build, which then builds again.
 	for _, name := range dropped {
 		if err := in.root.Remove(path.Join(buildDir(b.sub), name)); err != nil {
-			return nil, errors.Join(fmt.Errorf("remove a held track from the build: %w", err), in.abandon(ctx, p))
+			return nil, errors.Join(fmt.Errorf("remove a held track from the build: %w", err), in.abandon(ctx, lib, p))
 		}
 	}
 	p.placeTracks()
-	if err := makeParent(lib, p.built); err != nil {
-		return nil, errors.Join(err, in.abandon(ctx, p))
+	if err := makeParent(lib, p.home(), syncDir); err != nil {
+		return nil, errors.Join(err, in.abandon(ctx, lib, p))
 	}
 	return p, nil
 }
@@ -1168,12 +1176,36 @@ func (in *Intake) finalPath(b *built) string {
 	return filepath.Join(in.cfg.Library, filepath.FromSlash(b.home()))
 }
 
-// makeParent makes the directories above b's album in the library.
-func makeParent(lib *os.Root, b *built) error {
-	if err := lib.MkdirAll(path.Dir(b.home()), 0o750); err != nil {
+// makeParent makes the directories above home, an album's directory in
+// the library, and syncs each one with sync, from the library's root down.
+// One that was already there is synced too: a crash may have come between
+// the call that made it and its sync.
+func makeParent(lib *os.Root, home string, sync func(root *os.Root, name string) error) error {
+	parent := path.Dir(home)
+	if err := lib.MkdirAll(parent, 0o750); err != nil {
 		return fmt.Errorf("make the album's parent: %w", err)
 	}
+	if err := sync(lib, "."); err != nil {
+		return err
+	}
+	dir := ""
+	for name := range strings.SplitSeq(parent, "/") {
+		dir = path.Join(dir, name)
+		if err := sync(lib, dir); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// removeEmptyParent removes the directory above home, an album's directory
+// in the library that holds nothing, when that leaves it empty. Remove
+// refuses one that holds anything, but it would unlink a file or a symlink.
+func removeEmptyParent(lib *os.Root, home string) {
+	parent := path.Dir(home)
+	if info, err := lib.Lstat(parent); err == nil && info.IsDir() {
+		_ = lib.Remove(parent)
+	}
 }
 
 // admit writes p's album and tracks, releases the reservation, moves the
