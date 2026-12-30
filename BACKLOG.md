@@ -1126,6 +1126,12 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#499** Encode sweep can lose a song that a repair moves mid-encode `#bug` `#pipeline` *(2026-12-30)*
+  Two cases in `internal/copies/sweep.go`, both older than PR #212, whose reviews found them. A repair can give one song
+  the file name another had: a sweep encoding inside that swap stores the wrong audio, and nothing remakes the copy
+  (not reproduced). A repair that keeps the names takes the file away briefly: if the encode fails then and the file is
+  back before the check, the song stays marked failed until a restart (reproduced).
+  Placement: unplaced.
 - [ ] **#493** Stop two library reads from scanning whole tables `#improvement` `#pipeline` *(2026-12-29)*
   The `tracks_search_renamed` trigger in migration 0024 scans all of `search_index` for each renamed track, and reading `added` scans the albums table. Both slow down as the library grows. PRs #184 and #206.
   Placement: unplaced.
