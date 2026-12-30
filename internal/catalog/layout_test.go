@@ -335,6 +335,27 @@ func TestPlaceBesideAnOpenRepair(t *testing.T) {
 	}
 }
 
+// TestPlaceBesideAnotherCollection: a directory an album has in one
+// collection is free in every other. Fixture state: in the collection
+// "home", one album at Artist/Album and one at Tracks/c0ffee00, and
+// nothing in "away".
+//
+// Mutation: any-collection drops the album lookup's collection (both
+// names take their fallback).
+func TestPlaceBesideAnotherCollection(t *testing.T) {
+	h := openStore(t)
+	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+	home, away := plantCollection(t, h, owner, "home"), plantCollection(t, h, owner, "away")
+	plantAlbumAt(t, h, owner, home, id.ID{0x01}, "Artist/Album")
+	plantAlbumAt(t, h, owner, home, id.ID{0x02}, "Tracks/c0ffee00")
+	if got := placeAlbum(t, h, away, "Artist/Album", id.ID{0x1a, 0x2b, 0x3c, 0x4d}); got != "Artist/Album" {
+		t.Errorf("album at %q, want Artist/Album", got)
+	}
+	if got := placeTracks(t, h, away, id.ID{0xc0, 0xff, 0xee, 0x00, 0x12, 0x34}); got != "Tracks/c0ffee00" {
+		t.Errorf("upload at %q, want Tracks/c0ffee00", got)
+	}
+}
+
 // TestPlaceNumbersATakenFallback: when the first choice and the fallback
 // are both taken, a number follows the fallback, from 2 up, and the name
 // stays within a component. Fixture state: albums planted at each name
