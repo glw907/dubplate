@@ -294,9 +294,11 @@ func (in *Intake) finishEnded(ctx context.Context, lib *os.Root, m catalog.Move)
 	case !moved:
 		log.Warn("intake: an upload ended, and its album is not in the library")
 		return in.closeRefused(ctx, m.ID)
+	case taken:
+		err = fmt.Errorf("%w: its kept folder is taken", errBuildUnfit)
+	default:
+		err = in.checkEnded(ctx, lib, m, home)
 	}
-
-	err = in.checkEnded(ctx, lib, m, home, taken)
 	if errors.Is(err, errBuildUnfit) {
 		log.Warn("intake: left a library folder that may not be the ended upload's", "cause", err.Error())
 		return in.closeRefused(ctx, m.ID)
@@ -316,13 +318,9 @@ func (in *Intake) finishEnded(ctx context.Context, lib *os.Root, m catalog.Move)
 }
 
 // checkEnded fails with errBuildUnfit unless home, a directory under lib,
-// holds exactly the files m's plan recorded, no album row lies there, and
-// the upload's kept folder isn't taken. A cover.jpg passes unchecked, since
-// the store has no record of it.
-func (in *Intake) checkEnded(ctx context.Context, lib *os.Root, m catalog.Move, home string, taken bool) error {
-	if taken {
-		return fmt.Errorf("%w: its kept folder is taken", errBuildUnfit)
-	}
+// holds exactly the files m's plan recorded and no album row lies there. A
+// cover.jpg passes unchecked, since the store has no record of it.
+func (in *Intake) checkEnded(ctx context.Context, lib *os.Root, m catalog.Move, home string) error {
 	info, err := lib.Lstat(home)
 	if err != nil {
 		return err
@@ -337,30 +335,18 @@ func (in *Intake) checkEnded(ctx context.Context, lib *os.Root, m catalog.Move, 
 	if held {
 		return fmt.Errorf("%w: an album in the database has its place", errBuildUnfit)
 	}
-	// The files readBuild reads. One with a verdict may keep the place an
-	// earlier plan gave it.
-	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (*builtFile, error) {
-		var f builtFile
-		var place []byte
-		err := rows.Scan(&f.file, &place, &f.hash, &f.size)
-		f.name = string(place)
-		return &f, err
-	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
-		WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL AND built_path IS NOT NULL`,
-		m.Submission, roleAudio, roleExtra)
+	dir := filepath.Join(in.cfg.Library, filepath.FromSlash(home))
+	files, err := in.recordedFiles(ctx, m.Submission, dir)
 	if err != nil {
-		return fmt.Errorf("read the recorded build: %w", err)
+		return err
 	}
 	if len(files) == 0 {
 		return fmt.Errorf("%w: the upload has no recorded file", errBuildUnfit)
 	}
-	prefix := filepath.Join(in.cfg.Library, filepath.FromSlash(home)) + string(filepath.Separator)
 	for _, f := range files {
-		name, under := strings.CutPrefix(f.name, prefix)
-		if !under {
-			return fmt.Errorf("%w: the record of file %s is not under %s", errBuildUnfit, f.file, prefix)
+		if f.name == "" {
+			return fmt.Errorf("%w: file %s has no recorded place under %s", errBuildUnfit, f.file, dir)
 		}
-		f.name = filepath.ToSlash(name)
 	}
 	_, err = checkFiles(lib, home, files)
 	return err
@@ -1232,34 +1218,50 @@ func (in *Intake) replan(ctx context.Context, m catalog.Move) (*planned, error) 
 	}
 	b.album.ID, b.album.RelDir = id.New(), m.FinalDir
 	p := &planned{built: b, move: m}
-	type recorded struct {
-		file       id.ID
-		path, hash []byte
-		size       int64
-	}
-	rows, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (recorded, error) {
-		var r recorded
-		return r, rows.Scan(&r.file, &r.path, &r.hash, &r.size)
-	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
-		WHERE submission_id = ? AND built_path IS NOT NULL`, m.Submission)
+	dir := in.finalPath(b)
+	files, err := in.recordedFiles(ctx, m.Submission, dir)
 	if err != nil {
-		return nil, fmt.Errorf("read the recorded build: %w", err)
+		return nil, err
 	}
-	byFile := make(map[id.ID]recorded, len(rows))
-	for _, r := range rows {
-		byFile[r.file] = r
+	byFile := make(map[id.ID]*builtFile, len(files))
+	for _, f := range files {
+		byFile[f.file] = f
 	}
-	prefix := in.finalPath(b) + string(filepath.Separator)
 	for _, f := range p.files() {
 		r, ok := byFile[f.file]
-		name, under := strings.CutPrefix(string(r.path), prefix)
-		if !ok || !under || !fsys.ValidPath(filepath.ToSlash(name)) {
-			return nil, fmt.Errorf("file %s has no recorded place under %s", f.file, prefix)
+		if !ok || r.name == "" {
+			return nil, fmt.Errorf("file %s has no recorded place under %s", f.file, dir)
 		}
-		f.name, f.hash, f.size = filepath.ToSlash(name), r.hash, r.size
+		f.name, f.hash, f.size = r.name, r.hash, r.size
 	}
 	p.placeTracks()
 	return p, nil
+}
+
+// recordedFiles reads the files plan recorded for submission sub, each
+// named by its place under dir, an absolute library directory, and with an
+// empty name when its recorded place isn't a valid path there. A file with
+// a verdict is left out, as readBuild leaves it out: it may keep the place
+// an earlier plan gave it.
+func (in *Intake) recordedFiles(ctx context.Context, sub id.ID, dir string) ([]*builtFile, error) {
+	files, err := store.QueryAll(ctx, in.cfg.Store, func(rows *sql.Rows) (*builtFile, error) {
+		var f builtFile
+		var place []byte
+		if err := rows.Scan(&f.file, &place, &f.hash, &f.size); err != nil {
+			return nil, err
+		}
+		rel, under := strings.CutPrefix(string(place), dir+string(filepath.Separator))
+		if name := filepath.ToSlash(rel); under && fsys.ValidPath(name) {
+			f.name = name
+		}
+		return &f, nil
+	}, `SELECT id, built_path, built_hash, built_size FROM submission_files
+		WHERE submission_id = ? AND role IN (?, ?) AND verdict IS NULL AND built_path IS NOT NULL`,
+		sub, roleAudio, roleExtra)
+	if err != nil {
+		return nil, fmt.Errorf("read the recorded build: %w", err)
+	}
+	return files, nil
 }
 
 // files returns every file of p's build, the tracks first, each
