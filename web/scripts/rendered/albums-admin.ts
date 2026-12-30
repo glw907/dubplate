@@ -216,7 +216,11 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     const first = await rows.count();
     await action(page, 'Show more').click();
     await appears(rows.nth(99));
-    const second = { rows: await rows.count(), focused: await focused(rowOf(page, 'Number 70')), shown: await page.getByText('Showing 100 of 120', { exact: true }).count() };
+    const landed = { rows: await rows.count(), focused: await focused(rowOf(page, 'Number 70')) };
+    // The live region says the same line a moment later, so the count waits for it and reads the page alone.
+    const announced = await appears(page.locator('#announce-polite').getByText('Showing 100 of 120', { exact: true }));
+    const shown = await page.locator('main').getByText('Showing 100 of 120', { exact: true }).count();
+    const second = { ...landed, announced, shown };
     await finder(page).fill('Number 1');
     // 1, 10 to 19, and 100 to 120.
     await appears(countLine(page, '32 albums'));
@@ -228,7 +232,7 @@ export async function albumsAdminRows(kit: Kit): Promise<void> {
     return {
       property:
         first === 50 &&
-        same(second, { rows: 100, focused: true, shown: 1 }) &&
+        same(second, { rows: 100, focused: true, announced: true, shown: 1 }) &&
         same(reads.slice(0, 2), [{ all: true, search: '', offset: 0 }, { all: true, search: '', offset: 50 }]) &&
         same(served.reads.at(-1), { all: true, search: 'Number', offset: 50 }),
       detail: `first page ${first} rows; then ${JSON.stringify(second)}; reads ${JSON.stringify(served.reads)}`

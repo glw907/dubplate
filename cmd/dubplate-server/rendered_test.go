@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -534,22 +534,31 @@ func renderedSettingKeys(t *testing.T) string {
 	return string(out)
 }
 
-// closedPort returns a loopback TCP port nothing listens on: one the
-// kernel allocated and this test released.
+// closedPort returns a loopback TCP port that refuses every connection
+// until t ends. The port stays bound to a socket that never listens: a
+// released port could go to another process whose listener says nothing,
+// and the mailer would wait on it past the time a row allows. The socket
+// leaves SO_REUSEADDR unset, since a second bind succeeds only when both
+// sockets set it.
 func closedPort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
-		t.Fatalf("allocate a closed port: %v", err)
+		t.Fatalf("open the closed port's socket: %v", err)
 	}
-	addr, ok := ln.Addr().(*net.TCPAddr)
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatalf("bind the closed port: %v", err)
+	}
+	addr, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatalf("read the closed port: %v", err)
+	}
+	bound, ok := addr.(*syscall.SockaddrInet4)
 	if !ok {
-		t.Fatalf("a tcp listener's address is a %T", ln.Addr())
+		t.Fatalf("an IPv4 socket's address is a %T", addr)
 	}
-	if err := ln.Close(); err != nil {
-		t.Fatalf("release the closed port: %v", err)
-	}
-	return addr.Port
+	return bound.Port
 }
 
 // startRenderedServer builds the real serve shell through
@@ -782,18 +791,18 @@ func checkSpendReconciliation(t *testing.T, log *requestLog, manifest []rendered
 	loggedRequests := countLogged(records, "/request-link")
 	loggedConsumptions := countLogged(records, "/consume-link")
 	if declaredRequests == 0 {
-		t.Fatalf("the manifest declares 0 link requests; the live rows always spend at least one")
+		t.Errorf("the manifest declares 0 link requests; the live rows always spend at least one")
 	}
 	if declaredConsumptions == 0 {
-		t.Fatalf("the manifest declares 0 consumptions; the live rows always spend at least one")
+		t.Errorf("the manifest declares 0 consumptions; the live rows always spend at least one")
 	}
 	if declaredRequests != loggedRequests {
-		t.Fatalf("the manifest declares %d request-link POSTs, the log shows %d", declaredRequests, loggedRequests)
+		t.Errorf("the manifest declares %d request-link POSTs, the log shows %d", declaredRequests, loggedRequests)
 	}
 	if declaredConsumptions != loggedConsumptions {
-		t.Fatalf("the manifest declares %d consume-link POSTs, the log shows %d", declaredConsumptions, loggedConsumptions)
+		t.Errorf("the manifest declares %d consume-link POSTs, the log shows %d", declaredConsumptions, loggedConsumptions)
 	}
-	t.Logf("spend reconciliation: %d request-link POSTs, %d consume-link POSTs, both declared and logged", loggedRequests, loggedConsumptions)
+	t.Logf("spend reconciliation: the log shows %d request-link POSTs and %d consume-link POSTs", loggedRequests, loggedConsumptions)
 }
 
 // checkServedVersion fails t unless the server's _app/version.json is
