@@ -2,6 +2,7 @@ package copies
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -38,10 +39,17 @@ type Encoder struct {
 	// done holds the audio keys, in hex, seen complete since start, so
 	// a later sweep stats only the tracks admitted since.
 	done map[string]bool
+	// missing holds, by audio key in hex, the path a track's file was not
+	// at when its encode last failed. A second miss at that path fails
+	// the track.
+	missing map[string]string
 	// maxCopyBytes is the size at which a copy fails its encode.
 	maxCopyBytes int64
 	// readSpace reads the space of the file system holding a directory.
 	readSpace func(dir string) (space, error)
+	// readPath reads where the library lists a track now, "" for a track
+	// it no longer lists.
+	readPath func(ctx context.Context, t track) (string, error)
 	// held is whether the last reading stopped a sweep, so a volume that
 	// stays full is logged once and not at every sweep.
 	held bool
@@ -67,8 +75,11 @@ func NewEncoder(cfg EncoderConfig) *Encoder {
 		cfg.Logger.Error("copies: no ffmpeg, so no lossy copy is made; every stream serves the original", "error", err)
 	}
 	return &Encoder{dir: cfg.Leaf.dir, program: program, h: cfg.Store, libraryRoot: cfg.LibraryRoot,
-		logger: cfg.Logger, failed: map[string]bool{}, done: map[string]bool{},
-		maxCopyBytes: maxCopyBytes, readSpace: readSpace}
+		logger: cfg.Logger, failed: map[string]bool{}, done: map[string]bool{}, missing: map[string]string{},
+		maxCopyBytes: maxCopyBytes, readSpace: readSpace,
+		readPath: func(ctx context.Context, t track) (string, error) {
+			return readPath(ctx, cfg.Store, cfg.LibraryRoot, t.key)
+		}}
 }
 
 // Run sweeps at once and then every five minutes until ctx ends. A
@@ -99,8 +110,9 @@ func (e *Encoder) Run(ctx context.Context) {
 	}
 }
 
-// A track is one audio key and the absolute path of a file that holds
-// its audio.
+// A track is one audio key and the absolute path a file that holds its
+// audio had when the library was read. [Encoder.readPath] gives the path
+// it has now.
 type track struct {
 	key  []byte
 	path string
@@ -129,10 +141,31 @@ func readTracks(ctx context.Context, h *store.Handle, libraryRoot string) ([]tra
 	return tracks, rows.Err()
 }
 
+// readPath returns the path [readTracks] gives for key's track, or "" when
+// the library no longer lists it. SQLite never reorders a CROSS JOIN, and
+// collections must come first: the only index on an audio key leads with
+// the collection.
+func readPath(ctx context.Context, h *store.Handle, libraryRoot string, key []byte) (string, error) {
+	var root, rel []byte
+	err := h.QueryRow(ctx, `SELECT c.root_path, t.rel_path
+		FROM collections c CROSS JOIN tracks t ON t.collection_id = c.id
+		WHERE t.audio_key = ? ORDER BY t.rowid LIMIT 1`, key).Scan(&root, &rel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read a track's path: %w", err)
+	}
+	return filepath.Join(libraryRoot, string(root), string(rel)), nil
+}
+
 // sweepTracks encodes each of tracks that lacks a copy and has not
-// failed since start, one at a time, until ctx ends or the file system
-// has no room for another. A failure is logged, marked on disk, and
-// passed over until the next start.
+// failed since start, one at a time, until ctx ends, the file system has
+// no room for another, or a track's path can't be read. A sweep may run
+// for hours, so each path is read again just before its encode, and a
+// track the library no longer lists is passed over. A failure is logged,
+// marked on disk, and passed over until the next start, unless
+// [Encoder.moved] puts it down to a move.
 func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 	for _, t := range tracks {
 		if ctx.Err() != nil {
@@ -149,11 +182,27 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 		if !e.hasRoom() {
 			return
 		}
-		err := e.encode(ctx, t.path, t.key)
+		path, err := e.readPath(ctx, t)
+		if err != nil {
+			e.logUnread(ctx, name, err)
+			return
+		}
+		if path == "" {
+			continue
+		}
+		err = e.encode(ctx, path, t.key)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
+			moved, readErr := e.moved(ctx, t, path)
+			if readErr != nil {
+				e.logUnread(ctx, name, readErr)
+				return
+			}
+			if moved {
+				continue
+			}
 			e.failed[name] = true
 			// The audio key names the track; its path holds member-chosen
 			// names, so it stays in the 0700 marker and out of the log.
@@ -167,6 +216,36 @@ func (e *Encoder) sweepTracks(ctx context.Context, tracks []track) {
 		if err := os.Remove(filepath.Join(dir, failedMarker)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			e.logger.Error("copies: clear a failed mark", "audio_key", name, "error", err)
 		}
+	}
+}
+
+// moved reports whether t's failed encode from path may be the work of a
+// move, so that the next sweep tries t again. The library lists t
+// elsewhere after a move, but a repair renames files before it commits
+// their rows, so a file missing for the first time counts as moved too.
+func (e *Encoder) moved(ctx context.Context, t track, path string) (bool, error) {
+	now, err := e.readPath(ctx, t)
+	if err != nil {
+		return false, err
+	}
+	name := hex.EncodeToString(t.key)
+	last := e.missing[name]
+	delete(e.missing, name)
+	if now != path {
+		return true, nil
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) || last == path {
+		return false, nil
+	}
+	e.missing[name] = path
+	return true, nil
+}
+
+// logUnread logs that the path of the track name could not be read,
+// unless that is because ctx ended.
+func (e *Encoder) logUnread(ctx context.Context, name string, err error) {
+	if ctx.Err() == nil {
+		e.logger.Error("copies: read a track's path", "audio_key", name, "error", err)
 	}
 }
 

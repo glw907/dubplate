@@ -39,11 +39,13 @@ func copyCapReadings(t *testing.T, free ...uint64) func(string) (space, error) {
 }
 
 // copyCapEncoder returns the Encoder [NewEncoder] makes over leaf, with
-// roomy space, a discarded log, and program in ffmpeg's place.
+// roomy space, a discarded log, program in ffmpeg's place, and every
+// track still at the path the sweep was given.
 func copyCapEncoder(leaf, program string) *Encoder {
 	e := NewEncoder(EncoderConfig{Leaf: &Leaf{dir: leaf}, Logger: slog.New(slog.DiscardHandler)})
 	e.program = program
 	e.readSpace = copyCapRoomy
+	e.readPath = func(_ context.Context, t track) (string, error) { return t.path, nil }
 	return e
 }
 
@@ -77,6 +79,9 @@ func copyCapFiles(t *testing.T, leaf string, key []byte) []string {
 	return names
 }
 
+// allSix names the files of a track with every copy made.
+var allSix = []string{"128.mp3", "128.ogg", "192.mp3", "256.mp3", "64.ogg", "96.ogg"}
+
 // TestCopySizeCap holds the cap each copy is written under. The fixture
 // is 10 seconds long, so its 256 kbps MP3 is about 320,000 bytes and
 // every other rung is under 250,000.
@@ -89,7 +94,6 @@ func TestCopySizeCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allSix := []string{"128.mp3", "128.ogg", "192.mp3", "256.mp3", "64.ogg", "96.ogg"}
 
 	t.Run("each output carries the limit", func(t *testing.T) {
 		program, log := fakeFFmpeg(t, "")
