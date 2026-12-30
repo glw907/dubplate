@@ -64,21 +64,23 @@ takes away the control in focus; any other refresh leaves focus alone.
     (document.querySelector<HTMLElement>('#uploads-heading') ?? document.querySelector<HTMLElement>('#upload-choose'))?.focus();
   }
 
-  /** Gives focus back once the rows are drawn again, where the browser dropped it to the page. */
-  async function keepFocus(rowId: string): Promise<void> {
+  /** Gives focus back to `control`, or to what is left of its row, where drawing the rows again dropped it to the page. */
+  async function keepFocus(control: HTMLElement, rowId: string): Promise<void> {
     await tick();
     if (document.activeElement !== document.body) return;
-    const row = document.getElementById(rowId);
-    if (row) row.focus();
+    const left = control.isConnected ? control : document.getElementById(rowId);
+    if (left) left.focus();
     else await focusAfterLeaving();
   }
 
-  // A refresh can take away the control that holds focus, or its whole row.
+  // A refresh can take away the control that holds focus, or its whole row, and a row
+  // that moves in the document drops the focus inside it.
   $effect.pre(() => {
     // Read so that a change to any of them runs this before the rows are drawn again.
     for (const row of uploads.rows) void [row.state, row.phase, row.stalled];
-    const held = document.activeElement?.closest('.rows > .list-row')?.id;
-    if (held) void keepFocus(held);
+    const control = document.activeElement;
+    const rowId = control?.closest('.rows > .list-row')?.id;
+    if (control instanceof HTMLElement && rowId) void keepFocus(control, rowId);
   });
 
   async function retry(row: Upload): Promise<void> {

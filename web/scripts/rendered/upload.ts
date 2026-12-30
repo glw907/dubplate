@@ -1372,8 +1372,9 @@ async function sendingRows(kit: Kit): Promise<void> {
   // answers each turn another row into a refusal, which moves it to the
   // top past the focused Cancel; the last takes the focused row's own
   // Cancel away, and then the row itself, and focus goes to the row and
-  // then to the heading, never the page. Every answer is a fixture, and
-  // the page's own 3-second refresh reads it.
+  // then to the heading, never the page. Then, with two uploads listed, a
+  // refusal of the second keeps focus on the first's Cancel. Every answer
+  // is a fixture, and the page's own 3-second refresh reads it.
   await guardedRow(kit, 'upload/refresh-keeps-focus', async (context) => {
     await interceptList(context, 'resume');
     const states = { ...REFRESHED };
@@ -1407,10 +1408,24 @@ async function sendingRows(kit: Kit): Promise<void> {
     const left = await page.locator(`#upload-${middle}`).waitFor({ state: 'detached', timeout: SEND_MS }).then(() => true, () => false);
     const after = await focusOn();
     const moved = same(orders, [[first, middle, last], [last, first, middle], [first, last, middle]].map((ids) => ids.map((id) => `upload-${id}`)));
+    // Of two rows, it is the focused one that Svelte moves in the document, which drops its focus.
+    // The page starts over, because it stops reading the list once every upload is settled.
+    for (const id of [first, last]) delete states[id];
+    for (const id of [middle, last]) states[id] = 'uploading';
+    await page.reload();
+    await uploadRowsOf(page).nth(1).waitFor({ timeout: WAIT_MS });
+    const again = page.locator(`#upload-${middle}`).getByRole('button', { name: LIST.cancel, exact: true });
+    await again.focus({ timeout: SEND_MS });
+    const pair = [await order()];
+    states[last] = 'rejected';
+    await page.locator(`#upload-${last}`).getByText(REFUSED.dismiss, { exact: true }).waitFor({ timeout: SEND_MS });
+    pair.push(await order());
+    const swapped = same(pair, [[middle, last], [last, middle]].map((ids) => ids.map((id) => `upload-${id}`)));
+    const keptOfTwo = await again.evaluate((el) => document.activeElement === el);
     return {
-      fixture: ok && moved,
-      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && unexpected.length === 0,
-      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; console ${json(unexpected)}`
+      fixture: ok && moved && swapped,
+      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && keptOfTwo && unexpected.length === 0,
+      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; of two rows ${json(pair)}, Cancel focused ${keptOfTwo}; console ${json(unexpected)}`
     };
   });
 

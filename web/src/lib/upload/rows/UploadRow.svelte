@@ -48,8 +48,14 @@ apart.
 
   let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
 
-  /** What a row past its bytes says or asks, or null: the bytes' own words speak while there are bytes to send. */
+  const found = $derived(isFound(row.state));
+  const missing = $derived(found ? (row.missingTracks ?? []) : []);
+  const multiDisc = $derived(missing.some((track) => track.disc > 1));
+
+  /** What the row says or asks past its status, or null, when it opens no panel. */
   const outcome = $derived.by(() => {
+    if (row.phase === 'stopped' || row.phase === 'paused') return { kind: row.phase } as const;
+    if (missing.length > 0) return { kind: 'missing' } as const;
     if (row.phase !== 'idle') return null;
     if (row.state === 'check_unfinished') return { kind: 'waiting', more: WAITING.unfinishedMore, again: WAITING.checkAgain } as const;
     if (row.state === 'match_unavailable') return { kind: 'waiting', more: WAITING.unavailableMore, again: WAITING.lookAgain } as const;
@@ -66,11 +72,6 @@ apart.
   const nameId = $derived(`${id}-name`);
   const detailId = $derived(`${id}-detail`);
   const missingId = $derived(`${id}-missing`);
-
-  const found = $derived(isFound(row.state));
-  const missing = $derived(found ? (row.missingTracks ?? []) : []);
-  const multiDisc = $derived(missing.some((track) => track.disc > 1));
-  const halted = $derived(row.phase === 'stopped' || row.phase === 'paused');
 
   let input = $state<HTMLInputElement>();
 
@@ -112,12 +113,12 @@ apart.
 
 {#snippet detail()}
   <div class="flow flow-row text-sm text-pretty">
-    {#if row.phase === 'stopped'}
+    {#if outcome?.kind === 'stopped'}
       <p id={detailId}>{SENDING.stoppedLead}<b>{SENDING.stoppedResume}</b>{SENDING.stoppedTail}</p>
       <div class="flex flex-wrap gap-2 pt-1">
         <button type="button" class="btn btn-primary" aria-describedby={nameId} onclick={() => onresume(row)}>{SENDING.resume}</button>
       </div>
-    {:else if row.phase === 'paused'}
+    {:else if outcome?.kind === 'paused'}
       {#if row.mismatch !== null}
         <p id={detailId}>
           {SENDING.mismatchLead}{row.mismatch}{SENDING.mismatchMiddle}{fileCount}{fileCount === 1
@@ -137,6 +138,14 @@ apart.
           {SENDING.pickAgain}
         </button>
       </div>
+    {:else if outcome?.kind === 'missing'}
+      <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
+      <ul role="list" aria-labelledby={missingId}>
+        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
+        {#each missing as track}
+          <li>{missingLine(track, multiDisc)}</li>
+        {/each}
+      </ul>
     {:else if outcome !== null}
       {#if row.error}<p class="font-semibold text-ink-error">{row.error}</p>{/if}
       {#if outcome.kind === 'waiting'}
@@ -162,14 +171,6 @@ apart.
       {:else}
         <Refused {row} {nameId} {ondismiss} />
       {/if}
-    {:else}
-      <p id={missingId} class="font-semibold">{INCOMPLETE.missing}</p>
-      <ul role="list" aria-labelledby={missingId}>
-        <!-- Unkeyed: the list is read once and never reordered, and outside data could repeat a disc and position. -->
-        {#each missing as track}
-          <li>{missingLine(track, multiDisc)}</li>
-        {/each}
-      </ul>
     {/if}
   </div>
 {/snippet}
@@ -180,7 +181,7 @@ apart.
   aria-labelledby={nameId}
   tone={view.tone === 'need' || view.tone === 'bad' ? view.tone : undefined}
   action={canCancel ? cancelling : undefined}
-  panel={halted || outcome !== null || missing.length > 0 ? detail : undefined}
+  panel={outcome === null ? undefined : detail}
 >
   {#snippet lead()}
     <Sleeve size="sm" art={row.art} stage={view.stage} />

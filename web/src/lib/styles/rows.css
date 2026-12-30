@@ -68,42 +68,30 @@
       overflow-wrap: anywhere;
     }
 
+    /* The actions sit under the words, and in a wide list beside them unless the row is a `row-stack`. */
     > .row-do {
       display: flex;
       flex-wrap: wrap;
-      grid-column: 3;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 0.5rem;
-      margin-inline-start: 1rem;
-    }
-
-    &.row-stack > .row-do {
       grid-column: 2;
-      justify-content: flex-start;
+      align-items: center;
+      gap: 0.5rem;
       margin-block-start: 0.625rem;
-      margin-inline-start: 0;
     }
 
     /* A flat button's fill shows only under the pointer, so its label lines up with the words, not its box. */
-    &.row-stack > .row-do:has(> .btn-ghost:first-child) {
+    > .row-do:where(:has(> .btn-ghost:first-child)) {
       margin-block-start: 0.125rem;
       margin-inline-start: -0.75rem;
     }
   }
 
-  /* A page's reading column is 36rem, so its rows keep their actions beside the words. */
-  @container (width < 32rem) {
-    .rows > .list-row > .row-do {
-      grid-column: 2;
-      justify-content: flex-start;
-      margin-block-start: 0.625rem;
-      margin-inline-start: 0;
-    }
-
-    .rows > .list-row > .row-do:has(> .btn-ghost:first-child) {
-      margin-block-start: 0.125rem;
-      margin-inline-start: -0.75rem;
+  /* A page's reading column is 36rem, so its rows put their actions beside the words. */
+  @container (width >= 32rem) {
+    .rows > .list-row:not(.row-stack) > .row-do {
+      grid-column: 3;
+      justify-content: flex-end;
+      margin-block-start: 0;
+      margin-inline-start: 1rem;
     }
   }
 
