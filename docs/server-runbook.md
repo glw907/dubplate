@@ -899,9 +899,9 @@ An album repair moves files and then records the move in the store, so one that
 ends during the library sync would leave the remote's files and the snapshot
 apart. The run checks for that:
 
-1. After the library sync, it waits up to 30 seconds, or the store's busy
-   timeout when that is shorter, for a store write still in progress. If the
-   wait runs out, the run fails with `snapshot_failed` and sends no snapshot.
+1. After the library sync, it waits up to 30 seconds for a store write still
+   in progress. When another process holds that write, the wait ends at the
+   store's busy timeout if that is shorter. If the wait runs out, the run fails with `snapshot_failed` and sends no snapshot.
    Run the backup again.
 2. It copies the store and compares the repairs that had ended when the sync
    started with those that the copy holds, done and refused alike.
