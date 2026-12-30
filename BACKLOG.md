@@ -32,6 +32,7 @@ Live defects, worked before the next milestone.
 
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
+  PR #209 (2026-12-29) caps an upload's paths at 524,288 bytes. Typed artist and track names still have no total limit: with the file limit raised to 2,000, 24 requests at once used 900 to 1,059 MB, and at the default 500 they stayed under 512 MB. Closing this needs a cap on the total of typed names, or on how many of these answers are built at once.
   Placement: now.
 
 ## Milestones
