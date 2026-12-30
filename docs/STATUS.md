@@ -15,6 +15,7 @@ stopgap, retires once dubplate launches.
 
 - The chain of `docs/specs/2026-12-25-shared-look.md` is done: all 9 tasks merged by 2026-12-28.
 - The chain of `docs/specs/2026-12-21-decision-queue.md` is done: all 15 tasks merged by 2026-12-29.
+- The chain of `docs/specs/2026-12-29-music-safety.md` is done: all 7 tasks merged by 2026-12-30.
 
 ## Next action
 1. The chain of `docs/specs/2026-12-28-queue-pages.md`, 13 tasks, approved 2026-12-29, runs in the tab
