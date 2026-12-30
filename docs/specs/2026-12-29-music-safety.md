@@ -399,6 +399,10 @@ Start conditions, each readable from the queue pages tab:
 3. `claude-worktree-busy` on the main checkout names no session but the queue pages tab.
 4. The usage reading is under 85 percent.
 
+This spec waives glw907/dubplate at launch check 3. Geoff, on 2026-12-29, answered "yes" to "Do you want me to add the
+waiver for launch check 3 to the music safety spec, commit it to `master`, and start the chain now?" The check failed
+on one cancelled `suite-race` run that reached its 75-minute limit (run 52678417839).
+
 With four tasks already running, the loop is still armed, and each tick launches what fits. Geoff enters this line
 there, and it leaves the queue pages loop as it is:
 

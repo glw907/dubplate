@@ -21,7 +21,7 @@ stopgap, retires once dubplate launches.
    `queue-pages-chain`. Its launch prompt, for a restart:
    ``Start the chain for docs/specs/2026-12-28-queue-pages.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-28-queue-pages.md, by building-from-specs "Chains".` ``
 2. The music safety fixes, `docs/specs/2026-12-29-music-safety.md`, 7 tasks, approved 2026-12-29, run beside it from the
-   same tab, never a second one in the main checkout. Not started. Launch prompt:
+   same tab, never a second one in the main checkout. Its chain runs in that tab. Launch prompt:
    ``Start the chain for docs/specs/2026-12-29-music-safety.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-29-music-safety.md, by building-from-specs "Chains".` ``
    They close BACKLOG #479, which lands before `launch`. Slice 8 of `queue` (setup and upgrades) and smart playlists
    have no spec.
