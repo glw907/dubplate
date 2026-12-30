@@ -19,7 +19,7 @@ stopgap, retires once dubplate launches.
 
 ## Next action
 1. The chain of `docs/specs/2026-12-28-queue-pages.md`, 13 tasks, approved 2026-12-29, runs in the tab
-   `queue-pages-chain`, which waits on Geoff's call on PR 218. Its launch prompt, for a restart:
+   `queue-pages-chain`. Its launch prompt, for a restart:
    ``Start the chain for docs/specs/2026-12-28-queue-pages.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-28-queue-pages.md, by building-from-specs "Chains".` ``
 2. Slice 8 of `queue` (setup and upgrades) and smart playlists
    have no spec.
