@@ -40,7 +40,7 @@ func buildDir(sub id.ID) string {
 	return path.Join(admitDir, sub.String())
 }
 
-// keptDir is where keepEnded puts the album of ended submission sub under
+// keptDir is where finishEnded puts the album of ended submission sub under
 // staging. The folder can be the only copy, so nothing removes it.
 func keptDir(sub id.ID) string { return path.Join("kept", sub.String()) }
 
@@ -279,9 +279,12 @@ func (in *Intake) finishEnded(ctx context.Context, lib *os.Root, m catalog.Move)
 	if err != nil {
 		return err
 	}
-	moved, err := present(lib, home)
-	if err != nil {
-		return err
+	// Lstat, unlike present, finds a symlink that leaves the library, which
+	// checkEnded refuses.
+	_, err = lib.Lstat(home)
+	moved := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+		return fmt.Errorf("look for the album of an ended upload: %w", err)
 	}
 	switch {
 	case !moved && taken:
@@ -290,6 +293,7 @@ func (in *Intake) finishEnded(ctx context.Context, lib *os.Root, m catalog.Move)
 			return err
 		}
 		log.Warn("intake: kept the album of an upload that ended")
+		removeEmptyParent(lib, home)
 		return in.closeRefused(ctx, m.ID)
 	case !moved:
 		log.Warn("intake: an upload ended, and its album is not in the library")

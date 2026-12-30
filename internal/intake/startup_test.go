@@ -455,7 +455,12 @@ func TestStartupFinishesTheMoveBeforeItExpires(t *testing.T) {
 // entry. Fixture state: an expired upload whose album is in the library
 // with two tracks, a scan, and a cover.jpg no row records, and whose entry
 // is open. In the second case an earlier pass moved the folder and lost
-// its close.
+// its close. In the third the upload is separate tracks, and the Library
+// took one between a first plan, which recorded its place, and the plan
+// that ran.
+//
+// Mutation: the check reads a file with a verdict too, and misses the
+// third case's held track.
 func TestStartupKeepsAnEndedUploadsAlbum(t *testing.T) {
 	ended := func(t *testing.T) (f *admitFixture, sub id.ID, home string) {
 		t.Helper()
@@ -477,6 +482,9 @@ func TestStartupKeepsAnEndedUploadsAlbum(t *testing.T) {
 		}
 		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("the library folder is still there: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Dir(home)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the empty artist folder is still there: %v", err)
 		}
 		if got := journal(t, f, sub); len(got) != 1 || got["refused"] != 1 {
 			t.Errorf("journal = %v, want one refused row", got)
@@ -508,6 +516,41 @@ func TestStartupKeepsAnEndedUploadsAlbum(t *testing.T) {
 		f.restarted(t)
 
 		assertKept(t, f, sub, home, want)
+	})
+
+	t.Run("separate tracks with one held", func(t *testing.T) {
+		f := newAdmitFixture(t)
+		m := member(t, f.h)
+		sub := f.acceptedTracks(t, m, []string{"Mysterons", "Sour Times"},
+			cdTrack(31, 1).encode(t), cdTrack(32, 2).encode(t)).id
+		lib, p := f.planned(t, sub)
+		if err := f.in.abandon(deadline(t), lib, p); err != nil {
+			t.Fatalf("abandon the first plan: %v", err)
+		}
+		f.plantLibraryTrack(t, m, gateAudioKey(t, f, sub, "01.flac"))
+		interruptions[2].stop(t, f, sub)
+		removeAll(t, f.path("tus"))
+		if v := verdictOf(t, f, sub, "01.flac"); v != "already_in_library" {
+			t.Fatalf("the held track's verdict = %q, want already_in_library", v)
+		}
+		home := filepath.Join(f.rootOf(t, sub), tracksDir(sub))
+		want := fileSums(t, home)
+		if _, ok := want["02 Sour Times.flac"]; !ok || len(want) != 1 {
+			t.Fatalf("the fixture's folder holds %v, want the second track alone", want)
+		}
+		f.end(t, sub)
+
+		f.restarted(t)
+
+		if got := fileSums(t, f.path("kept/"+sub.String())); !maps.Equal(got, want) {
+			t.Errorf("the kept folder holds %v, want %v", got, want)
+		}
+		if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the library folder is still there: %v", err)
+		}
+		if got := openEntries(t, f); got != 0 {
+			t.Errorf("%d journal entries open, want 0", got)
+		}
 	})
 }
 
@@ -552,6 +595,13 @@ func TestStartupLeavesAnotherAlbumsFolder(t *testing.T) {
 		{"a missing file", func(t *testing.T, f fixture) {
 			removeAll(t, filepath.Join(f.home, "02 Sour Times.flac"))
 		}, "02 Sour Times.flac"},
+		{"a symlink out of the library", func(t *testing.T, f fixture) {
+			removeAll(t, f.home)
+			f.write(t, "elsewhere.flac", []byte("another album's"))
+			if err := os.Symlink(f.path("elsewhere.flac"), f.home); err != nil {
+				t.Fatal(err)
+			}
+		}, "it is no directory"},
 		{"an album row there", func(t *testing.T, f fixture) {
 			f.exec(t, `UPDATE albums SET rel_dir = ?`, []byte("Portishead/Dummy"))
 		}, "an album in the database has its place"},

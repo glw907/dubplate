@@ -1098,15 +1098,19 @@ Three other records name a repair but no `place`:
 An upload can end after its album reached the library and before the database
 recorded it. The server then moves the album's folder to `kept/<submission id>`
 in staging and logs `kept the album of an upload that ended`, with the kept
-folder as `folder` and its old library folder as `place`. That kept folder is
-the only copy of the album, and nothing deletes it. To put the album back:
+folder as `folder` and its old library folder as `place`. The log says so once,
+so look in `kept/` after a restore too. That kept folder is the only copy of the
+album, and nothing deletes it. To put the album back:
 
 1. Copy `kept/<submission id>` to a folder outside staging and the library, such
    as `/srv/import`, that the `music` user can read. `folder-admit` refuses a
    folder inside staging.
 2. Run `folder-admit` on the copy, by the steps in
    [Bring in music already on disk](#bring-in-music-already-on-disk). If the
-   album is already in dubplate, skip this step.
+   album is already in dubplate, skip this step. If `folder-admit` leaves the
+   album out and no MusicBrainz release fits it, have a member upload the copy's
+   songs on the web. That is the usual way back for separate songs and for an
+   album in Unlisted music.
 3. Once every song of the album plays to its end, save any scans or `cover.jpg`
    you want, since `folder-admit` leaves them behind. Then delete the copy and
    `kept/<submission id>`.
@@ -1115,6 +1119,11 @@ When the log says `left a library folder that may not be the ended upload's`,
 the server moved nothing, and `cause` says why. Look at the folder at `place`. If
 dubplate lists no album there, move the folder out of the library and run
 `folder-admit` on it the same way.
+
+When the log repeats `finish the open admission of <submission id>` for an
+upload that ended, the server can't read or move that upload's folder, and it
+adds no other album until it can. The message names the file. Fix its owner,
+its mode, or the disk, then restart the server.
 
 ## Deploy
 
