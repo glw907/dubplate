@@ -345,17 +345,17 @@ func TestDeepExtraDirectoryIsMadeInOneWalk(t *testing.T) {
 // clash under a deep directory cost one walk each, however many numbers
 // each one tries, since one admitter serves every member. A ZIP accepted
 // before ZIPs were held to the depth limit can lie this deep. Fixture
-// state: a raised depth limit, and an accepted ZIP album with 120 rip
-// logs in a directory 4,000 levels deep, whose names differ only by
+// state: a raised depth limit, and an accepted ZIP album with 480 rip
+// logs in a directory 400 levels deep, whose names differ only by
 // spaces that no portable name keeps.
 //
 // Mutation: each number is tried from the build directory (this takes
-// over a minute).
+// over 40 seconds).
 func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
-	const logs = 120
+	const logs = 480
 	tracks := meteredAlbum(t)
 	members := []zipMember{{"01.flac", tracks[0]}, {"02.flac", tracks[1]}}
-	deep := strings.Repeat("d/", 4000)
+	deep := strings.Repeat("d/", 400)
 	for n := 1; n <= logs; n++ {
 		// Admission takes them in path order, the most spaces first.
 		members = append(members, zipMember{deep + "rip" + strings.Repeat(" ", logs-n) + ".log", fmt.Appendf(nil, "log %d", n)})
@@ -378,14 +378,12 @@ func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
 	if n, _, err := f.in.admitPass(t.Context()); err != nil || n != 1 {
 		t.Fatalf("admitter took %d submissions, %v; want 1", n, err)
 	}
-	if took := time.Since(start); took > 45*time.Second {
-		t.Errorf("admission took %s, want under 45s", took)
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("admission took %s, want under 30s", took)
 	}
 	if got := stateOf(t, f.h, sub); got != "admitted" {
 		t.Fatalf("state %q, want admitted", got)
 	}
-	// The kernel takes no path this long, so the files are read through a
-	// root, which opens one level at a time.
 	album, err := os.OpenRoot(f.albumDir(t, sub))
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +397,7 @@ func TestDeepClashingExtrasAreAdmittedQuickly(t *testing.T) {
 	if names, err := dir.Readdirnames(-1); err != nil || len(names) != logs {
 		t.Errorf("the deep directory holds %d files, %v; want %d", len(names), err, logs)
 	}
-	for name, want := range map[string]string{"rip.log": "log 1", "rip (2).log": "log 2", "rip (120).log": "log 120"} {
+	for name, want := range map[string]string{"rip.log": "log 1", "rip (2).log": "log 2", "rip (480).log": "log 480"} {
 		if got, err := album.ReadFile(deep + name); err != nil || string(got) != want {
 			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
 		}
@@ -474,14 +472,14 @@ func TestDroppedExtrasAreCapped(t *testing.T) {
 // TestListReadsOnlyTheNamesItAnswers proves list_submissions leaves the
 // names it cuts in the database, since it reads every upload a member
 // has. Fixture state: an admitted album with 200 dropped extras of
-// 16,000 bytes each, 3.2 MB of names.
+// 2,500 bytes each, 500,000 bytes of names.
 //
 // Mutation: every name is read and the list is cut afterwards (the call
-// allocates over 3 MB).
+// allocates over 1 MB).
 func TestListReadsOnlyTheNamesItAnswers(t *testing.T) {
 	var extras []extraFile
 	for i := range 200 {
-		extras = append(extras, extraFile{fmt.Sprintf("%03d", i) + strings.Repeat("a", 15993) + ".txt", "notes"})
+		extras = append(extras, extraFile{fmt.Sprintf("%03d", i) + strings.Repeat("a", 2493) + ".txt", "notes"})
 	}
 	f := newAdmitFixture(t)
 	m := member(t, f.h)
@@ -497,8 +495,8 @@ func TestListReadsOnlyTheNamesItAnswers(t *testing.T) {
 	if err != nil || len(list.Submissions) != 1 {
 		t.Fatalf("list_submissions = %d submissions, %v; want 1", len(list.Submissions), err)
 	}
-	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
-		t.Errorf("list_submissions allocated %d bytes, want at most %d", got, 1<<20)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 128<<10 {
+		t.Errorf("list_submissions allocated %d bytes, want at most %d", got, 128<<10)
 	}
 }
 

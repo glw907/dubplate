@@ -604,3 +604,29 @@ func TestUnadmittedMusic(t *testing.T) {
 		wantRefusal(t, err, reject.NoAudio, "")
 	})
 }
+
+func TestZIPPathBytes(t *testing.T) {
+	archive := func(t *testing.T, total int) []byte {
+		f := newZIPFixture(t)
+		for _, path := range pathsTotalling(t, total) {
+			f.file(path, "a")
+		}
+		return f.bytes()
+	}
+	p := zipPolicy()
+	p.MaxFiles = 500
+
+	t.Run("at the cap", func(t *testing.T) {
+		_, w, err := walkStaged(t, archive(t, 524_288), p, UnitAlbum)
+		if err != nil {
+			t.Fatalf("WalkZIP error = %v, want none", err)
+		}
+		if len(w.Members) != 500 {
+			t.Errorf("kept %d members, want 500", len(w.Members))
+		}
+	})
+	t.Run("one byte over", func(t *testing.T) {
+		_, _, err := walkStaged(t, archive(t, 524_289), p, UnitAlbum)
+		wantRefusal(t, err, "unpack_failed", "")
+	})
+}

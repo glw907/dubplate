@@ -12,7 +12,7 @@ import (
 
 // The most an answer lists of the extras one album left behind, as paths
 // and as the bytes they hold together. A member lists every upload at
-// once, and a crafted ZIP can carry megabytes of names.
+// once, and a crafted ZIP can carry half a megabyte of names.
 const (
 	maxDroppedNames = 100
 	maxDroppedBytes = 4096
