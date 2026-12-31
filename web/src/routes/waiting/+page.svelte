@@ -11,6 +11,10 @@ giving up on the album, which asks first. What was settled leaves, and
 focus goes to the next row. What somebody else settled first leaves too,
 with a line that says so.
 
+A report's panel also opens the dialog that changes the album's release.
+The report stays, and its row says how the album's files get on, to
+whoever opens the page meanwhile too.
+
 An email's link opens the page with `?open=` and an ask's id. The page
 lands on that ask's row with its form open, or says how the ask ended when
 it no longer waits. The list is read on load and each time the page is shown again. A
@@ -24,7 +28,7 @@ read that fails keeps the last list and says it may be out of date.
   import { me } from '#lib/api/me.svelte.js';
   import { pictureURL } from '#lib/api/pictures.js';
   import type { Notice } from '#lib/admin/admin-list.svelte.js';
-  import type { Decision, StoppedAlbum, WaitingAsk } from '#lib/api/queue.js';
+  import type { Decision, StoppedAlbum, WaitingAsk, WaitingReport } from '#lib/api/queue.js';
   import type { Failure } from '#lib/api/request.js';
   import type { UnlistedNames } from '#lib/api/submissions.js';
   import Alert from '#lib/components/Alert.svelte';
@@ -39,6 +43,7 @@ read that fails keeps the last list and says it may be out of date.
   import { WAITING } from '#lib/copy/waiting.js';
   import DecideForm from '#lib/upload/DecideForm.svelte';
   import { noticeOf } from '#lib/notice.js';
+  import FixDialog from './FixDialog.svelte';
   import ReportForm from './ReportForm.svelte';
   import { albumOf, rowsOf, settledLine } from './rows.js';
   import { createWaiting } from './waiting.svelte.js';
@@ -58,6 +63,8 @@ read that fails keeps the last list and says it may be out of date.
   const open = new SvelteSet<string>();
   /** The stopped album the dialog asks about, and the button that focus returns to. */
   let dropping = $state.raw<{ album: StoppedAlbum; opener: HTMLElement } | null>(null);
+  /** The report whose album the dialog fixes, and the button that focus returns to. */
+  let fixing = $state.raw<{ report: WaitingReport; opener: HTMLElement } | null>(null);
   /** Why the last press on a stopped album's row did nothing. */
   let refusal = $state.raw<{ id: string; title: string | undefined; notice: Notice } | null>(null);
 
@@ -136,6 +143,34 @@ read that fails keeps the last list and says it may be out of date.
     const opener = dropping?.opener;
     dropping = null;
     if (opener?.isConnected === false) document.getElementById(HEADING_ID)?.focus();
+  }
+
+  const updating = (report: WaitingReport): boolean => waiting.fixing(report.albumId)?.state === 'updating';
+
+  function askToFix(report: WaitingReport, opener: HTMLElement): void {
+    if (waiting.sending(report.reportId) === undefined && !updating(report)) fixing = { report, opener };
+  }
+
+  /** Removes the dialog and gives the focus back to the button that opened it, unless its row left meanwhile. */
+  async function stopFixing(): Promise<void> {
+    const opener = fixing?.opener;
+    fixing = null;
+    await tick();
+    if (opener?.isConnected) opener.focus();
+    else document.getElementById(HEADING_ID)?.focus();
+  }
+
+  async function fix(report: WaitingReport, opener: HTMLElement, release: string): Promise<Failure | null> {
+    const failure = await leaving(report.reportId, async () => {
+      const refused = await waiting.fix(report, release);
+      // The page is inert until the dialog goes, and could not take the focus.
+      if (refused === null) fixing = null;
+      return refused;
+    });
+    if (failure !== null) return failure;
+    await tick();
+    if (opener.isConnected) opener.focus();
+    return null;
   }
 
   /** Runs a stopped album's `write`, and shows on the row why it failed, as `refused` words it. */
@@ -228,6 +263,8 @@ read that fails keeps the last list and says it may be out of date.
           {@const sending = waiting.sending(row.id)}
           {@const opened = row.kind !== 'stopped' && open.has(row.id)}
           {@const refused = refusal?.id === row.id ? refusal : null}
+          {@const files = row.kind === 'report' ? waiting.fixing(row.report.albumId) : undefined}
+          {@const filesId = `${rowId(row.id)}-files`}
           {#snippet action()}
             <button
               id={buttonId(row.id)}
@@ -287,7 +324,21 @@ read that fails keeps the last list and says it may be out of date.
               </div>
             {:else if row.kind === 'report'}
               {@const { report } = row}
-              <div class="flow flow-row text-sm text-pretty">
+              <div class="flow flow-1rem text-sm text-pretty">
+                <div class="flow flow-row">
+                  <p>{WAITING.fix_first}</p>
+                  <p>
+                    <button
+                      type="button"
+                      class="btn"
+                      aria-describedby={updating(report) ? `${nameId} ${filesId}` : nameId}
+                      aria-disabled={sending !== undefined || updating(report)}
+                      onclick={(event) => askToFix(report, event.currentTarget)}
+                    >
+                      {WAITING.fix}
+                    </button>
+                  </p>
+                </div>
                 <ReportForm
                   id={`${rowId(row.id)}-form`}
                   {nameId}
@@ -319,6 +370,21 @@ read that fails keeps the last list and says it may be out of date.
             {#if row.facts !== ''}<p class="mt-0.5 text-sm break-words opacity-80">{row.facts}</p>{/if}
             <p class="mt-0.5 text-sm break-words">{row.line}</p>
             {#if row.note !== ''}<p class="mt-1.5 text-sm break-words whitespace-pre-line">{row.note}</p>{/if}
+            {#if files?.state === 'updating'}
+              <p id={filesId} class="mt-1.5 text-sm break-words tabular-nums">
+                {files.total === 0 ? WAITING.fix_starting : WAITING.fix_progress(files.done, files.total)}
+              </p>
+              <progress
+                class="progress progress-primary mt-2 block h-1"
+                value={files.total === 0 ? undefined : files.done}
+                max={files.total || 1}
+                aria-labelledby={filesId}
+              ></progress>
+            {:else if files?.state === 'failed'}
+              <p id={filesId} class="mt-1.5 text-sm break-words text-ink-error">{WAITING.fix_failed}</p>
+            {:else if files?.state === 'done'}
+              <p id={filesId} class="mt-1.5 text-sm break-words">{WAITING.fix_done(files.release)}</p>
+            {/if}
           </ListRow>
         {/each}
       </ul>
@@ -338,3 +404,15 @@ read that fails keeps the last list and says it may be out of date.
   }}
   onclose={stopAsking}
 />
+
+{#if fixing !== null}
+  {@const { report, opener } = fixing}
+  <FixDialog
+    title={report.title}
+    artist={report.artist}
+    current={waiting.releaseOf(report.albumId)}
+    busy={waiting.sending(report.reportId) !== undefined}
+    save={(address) => fix(report, opener, address)}
+    onclose={() => void stopFixing()}
+  />
+{/if}

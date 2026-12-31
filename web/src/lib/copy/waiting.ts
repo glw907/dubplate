@@ -70,6 +70,22 @@ export const WAITING = {
   /* When another admin was first. `who` is a name, `you`, or `someone`. */
   closed_answered: (who: string): string => `${who} already answered this report.`,
   closed_dismissed: (who: string): string => `${who} already dismissed this report.`,
+  /* When the server says only that the report isn't open. */
+  closed_already: 'This report is already closed.',
+
+  /* Changing a reported album's release, and how its files get on. */
+  fix_first: 'If the album needs a fix, make it first.',
+  fix: 'Fix this album',
+  fix_title: (album: string): string => `Fix “${album}”`,
+  fix_hint: 'The names, the track titles, and the cover come from here. If the edition is wrong, paste the address of the right one.',
+  fix_saved: (album: string): string => `Saved. dubplate is updating the files of ${album}.`,
+  fix_wrong_count: (release: number, album: number): string =>
+    `That release doesn’t match the album’s files. It has ${plural(release, 'track')}, and the album has ${album.toLocaleString('en-US')}.`,
+  fix_separate: 'This is a separate track, not an album, so its release can’t change.',
+  fix_starting: 'Updating the files',
+  fix_progress: (done: number, total: number): string => `Updating the files, ${done.toLocaleString('en-US')} of ${total.toLocaleString('en-US')}`,
+  fix_done: (release: string): string => `The files now match ${release}.`,
+  fix_failed: 'dubplate couldn’t update this album’s files, and the server’s log has the error. The files haven’t changed.',
 
   /* Why an album stopped partway in, by the server's cause. */
   stop_changed: (library: string, on: string): string =>

@@ -34,6 +34,7 @@ and gets the button that focus returns to.
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, needsReauthentication } from '#lib/feedback.js';
+  import { releaseSearch } from '#lib/release.js';
 
   type Sent = Promise<Failure | null>;
 
@@ -153,7 +154,7 @@ and gets the button that focus returns to.
   /** Whether the dialog is asking about turning the album away. */
   let asking = $state(false);
 
-  const search = $derived(`https://musicbrainz.org/search?type=release&query=${encodeURIComponent(`${artist} ${album}`.trim())}`);
+  const search = $derived(releaseSearch(artist, album));
 
   /** The field a refusal is about and its line, or null for one no field explains. */
   function fieldError(failure: Failure): Partial<Record<FieldName, string>> | null {

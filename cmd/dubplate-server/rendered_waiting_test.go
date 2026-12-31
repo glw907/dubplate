@@ -47,6 +47,14 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/drop-dialog-1280", consumptions: 1},
 	{id: "waiting/report-each", consumptions: 1},
 	{id: "waiting/report-closed", consumptions: 1},
+	{id: "waiting/fix-390", consumptions: 1},
+	{id: "waiting/fix-progress-390", consumptions: 1},
+	{id: "waiting/fix-1280", consumptions: 1},
+	{id: "waiting/fix-progress-1280", consumptions: 1},
+	{id: "waiting/fix-prefill", consumptions: 1},
+	{id: "waiting/fix-progress", consumptions: 1},
+	{id: "waiting/fix-failed", consumptions: 1},
+	{id: "waiting/fix-refusals", consumptions: 1},
 	{id: "waiting/retry", consumptions: 1},
 	{id: "waiting/drop-stopped", consumptions: 1},
 	{id: "waiting/member", consumptions: 1},
@@ -56,9 +64,10 @@ var renderedWaitingRows = []renderedRow{
 // TestRenderedWaiting runs the rows of "Waiting on you" alone, on the
 // same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=waiting. Fixture state: most rows sign in as the
-// admin and answer list_waiting and get_me themselves from
-// web/scripts/rendered/fixtures/list_waiting, and the rows that settle an
-// ask, a report, or a stopped album answer that write too. The member row
+// admin and answer list_waiting, get_me, and find_albums themselves from
+// web/scripts/rendered/fixtures, and the rows that settle an ask, a
+// report, or a stopped album, or that change an album's release, answer
+// that write too. The member row
 // and the real-server row intercept nothing, and nothing waits on the fixture
 // server until the member reports a seeded album.
 func TestRenderedWaiting(t *testing.T) {

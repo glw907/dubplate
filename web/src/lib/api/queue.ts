@@ -6,6 +6,7 @@
  * it, and what became of it.
  */
 import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
+import type { Release } from '#lib/release.js';
 
 /** An upload whose member asked an admin to choose for it. */
 export interface WaitingAsk {
@@ -38,6 +39,7 @@ export const isReportKind = (value: unknown): value is ReportKind => oneOf(REPOR
 /** A problem a member reported with an album in the library. */
 export interface WaitingReport {
   reportId: string;
+  albumId: string;
   who: string;
   reportedAt: Date;
   kind: ReportKind;
@@ -107,7 +109,7 @@ function sleeveOf(value: unknown): { title: string; artist: string; coverHash: s
 }
 
 /** What a report's row says of the problem itself, to an admin or to the member who sent it. */
-function problemOf(value: Record<string, unknown>): Omit<WaitingReport, 'who' | 'note'> | undefined {
+function problemOf(value: Record<string, unknown>): Omit<WaitingReport, 'who' | 'note' | 'albumId'> | undefined {
   const { report_id: reportId, kind, track = null } = value;
   const reportedAt = dateOf(value.reported_at);
   const sleeve = sleeveOf(value.album);
@@ -121,8 +123,9 @@ function problemOf(value: Record<string, unknown>): Omit<WaitingReport, 'who' | 
 function reportOf(value: Record<string, unknown>): WaitingReport | undefined {
   const { who, note } = value;
   const problem = problemOf(value);
-  if (problem === undefined || !isText(who) || !isText(note)) return undefined;
-  return { ...problem, who, note };
+  const albumId = isRecord(value.album) ? value.album.album_id : undefined;
+  if (problem === undefined || !isId(albumId) || !isText(who) || !isText(note)) return undefined;
+  return { ...problem, albumId, who, note };
 }
 
 function stoppedOf(value: Record<string, unknown>): StoppedAlbum | undefined {
@@ -249,6 +252,66 @@ export function findAlbums(query: string): Promise<Result<FoundAlbum[]>> {
   );
 }
 
+/** How far an album's latest repair is, or that it failed. `total` is 0 until the server has counted the files. */
+export type AlbumRepair = { done: number; total: number } | 'failed';
+
+/** An album as an admin fixes it. */
+export interface FixableAlbum {
+  title: string;
+  /** The release's id as the library stores it, which need not be a MusicBrainz one, or empty. */
+  releaseId: string;
+  release: Release | null;
+  /** Null when the last repair went through, or there was none. */
+  repair: AlbumRepair | null;
+}
+
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+
+function releaseOf(value: Record<string, unknown>): Release | undefined {
+  const { title = '', year = 0, country = '', label = '' } = value;
+  if (!isText(title) || !isCount(year) || !isText(country) || !isText(label)) return undefined;
+  return { title, year, country, label };
+}
+
+function repairOf(value: unknown): AlbumRepair | undefined {
+  if (!isRecord(value)) return undefined;
+  if (dateOf(value.failed_at) !== undefined) return 'failed';
+  const { done, total } = value;
+  return isCount(done) && isCount(total) ? { done, total } : undefined;
+}
+
+function fixableOf(value: Record<string, unknown>): FixableAlbum | undefined {
+  const { title, release: named = null, repair: latest = null } = value;
+  const repair = latest === null ? null : repairOf(latest);
+  if (!isText(title) || repair === undefined) return undefined;
+  if (named === null) return { title, releaseId: '', release: null, repair };
+  if (!isRecord(named) || !isText(named.release_id)) return undefined;
+  const release = releaseOf(named);
+  return release === undefined ? undefined : { title, releaseId: named.release_id, release, repair };
+}
+
+/** Reads one album's release and how its repair goes, or null when the library doesn't have the album anymore. */
+export function readAlbum(albumId: string): Promise<Result<FixableAlbum | null>> {
+  return post(
+    'api/v1/find_albums',
+    { album_id: albumId },
+    (body, ok) => {
+      const albums = ok && isRecord(body) ? listOf(body.albums, fixableOf) : undefined;
+      return albums === undefined ? undefined : (albums[0] ?? null);
+    },
+    AbortSignal.timeout(READ_TIMEOUT_MS)
+  );
+}
+
+/**
+ * Has the server match an album's files to another release, for the report
+ * that asked. It answers before the files change, and wants a recent
+ * sign-in. The report stays open.
+ */
+export function changeRelease(albumId: string, release: string, reportId: string): Promise<Result<null>> {
+  return post('api/v1/change_release', { album_id: albumId, release, report_id: reportId }, written);
+}
+
 /** A problem to report. */
 interface NewReport {
   albumId: string;
@@ -269,7 +332,7 @@ export function reportProblem({ albumId, trackId, kind, note }: NewReport): Prom
 }
 
 /** A problem the caller reported. */
-export interface MyReport extends Omit<WaitingReport, 'who'> {
+export interface MyReport extends Omit<WaitingReport, 'who' | 'albumId'> {
   /** How it was closed, or null while it waits. */
   closed: (ClosedReport & { at: Date; answer: string }) | null;
 }
