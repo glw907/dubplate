@@ -95,7 +95,9 @@ func (s *Service) CreateSubmission(ctx context.Context, actor identity.Actor, re
 // album takes the unlisted route only when it names it, and then needs
 // an artist and an album. Each loose music file of separate tracks
 // needs an artist and a title: a ZIP's one file is the archive, and any
-// other file is refused as an extra.
+// other file is refused as an extra. Names that total more than
+// [maxEnteredNamesBytes] are refused with no detail, after any fault in
+// one name.
 func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate.Container) (submissionRequest, error) {
 	var n submissionRequest
 	switch req.Route {
@@ -112,6 +114,7 @@ func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate
 	if n.entered, err = checkEntered(req.EnteredArtist, req.EnteredAlbum, req.EnteredYear, n.route == routeUnlisted); err != nil {
 		return n, err
 	}
+	total := len(n.entered.artist) + len(n.entered.album)
 	n.files = make([]fileNames, len(req.Files))
 	for i, f := range req.Files {
 		track := unit == gate.UnitTrack && container == gate.ContainerFiles && gate.IsAudio(f.Path)
@@ -121,6 +124,11 @@ func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate
 		if n.files[i].title, err = titleField.check(f.EnteredTitle, track); err != nil {
 			return n, err
 		}
+		total += len(n.files[i].artist) + len(n.files[i].title)
+	}
+	if total > maxEnteredNamesBytes {
+		return n, ops.NewError(ops.CodeInvalidRequest,
+			fmt.Sprintf("the entered names must total at most %d bytes", maxEnteredNamesBytes))
 	}
 	return n, nil
 }
