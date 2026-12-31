@@ -2,8 +2,8 @@ import type { ClosedReport, SettledAsk, StoppedAlbum, WaitingAsk, WaitingList, W
 import { WAITING } from '#lib/copy/waiting.js';
 import { dayOf } from '#lib/dates.js';
 
-/** One thing that waits, as its row draws it. */
-export interface WaitingRow {
+/** What a row about anything draws. */
+interface Drawn {
   /** The ask's or album's submission id, or the report's id. */
   id: string;
   tone: 'need' | 'bad' | undefined;
@@ -14,11 +14,10 @@ export interface WaitingRow {
   /** The member's note in quotation marks, or empty. */
   note: string;
   coverHash: string | null;
-  /** What the row is about. Exactly one of the three is set. */
-  ask: WaitingAsk | null;
-  report: WaitingReport | null;
-  stopped: StoppedAlbum | null;
 }
+
+/** One thing that waits, with what its row draws. */
+export type WaitingRow = Drawn & ({ kind: 'ask'; ask: WaitingAsk } | { kind: 'report'; report: WaitingReport } | { kind: 'stopped'; album: StoppedAlbum });
 
 const factsOf = (artist: string, more = ''): string => [artist && WAITING.by(artist), more].filter((fact) => fact !== '').join(', ');
 
@@ -38,9 +37,8 @@ function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
     line: dropped ? WAITING.dropped(ask.who, ask.droppedBy === reader ? null : ask.droppedBy, on) : WAITING.ask(ask.who, on),
     note: noteOf(ask.note),
     coverHash: null,
-    ask,
-    report: null,
-    stopped: null
+    kind: 'ask',
+    ask
   };
 }
 
@@ -56,9 +54,8 @@ function reportRow(report: WaitingReport, now: Date): WaitingRow {
     line: track === null ? WAITING.report(who, problem, on) : WAITING.report_track(who, problem, track.number, track.title, on),
     note: noteOf(report.note),
     coverHash: report.coverHash,
-    ask: null,
-    report,
-    stopped: null
+    kind: 'report',
+    report
   };
 }
 
@@ -84,9 +81,8 @@ export function rowsOf(list: WaitingList, reader: string, library: string, now: 
       line: stopLine(album, library, now),
       note: '',
       coverHash: null,
-      ask: null,
-      report: null,
-      stopped: album
+      kind: 'stopped',
+      album
     })
   );
   const sent = [

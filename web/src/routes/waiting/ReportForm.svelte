@@ -19,7 +19,7 @@ focus, and ignores a second press.
   import { DECIDE } from '#lib/copy/decide.js';
   import { WAITING } from '#lib/copy/waiting.js';
   import { announce } from '#lib/announcer.svelte.js';
-  import { announceFeedback, failureFeedback, needsReauthentication } from '#lib/feedback.js';
+  import { noticeOf } from './notice.js';
   import type { Sending } from './waiting.svelte.js';
 
   interface Props {
@@ -43,10 +43,8 @@ focus, and ignores a second press.
   let error = $state('');
   let notice = $state<Notice | null>(null);
   let field = $state<HTMLTextAreaElement | null>(null);
-  let answerButton = $state<HTMLButtonElement | null>(null);
-  let dismissButton = $state<HTMLButtonElement | null>(null);
 
-  async function send(write: typeof answer, button: HTMLButtonElement | null): Promise<void> {
+  async function send(write: typeof answer, button: HTMLElement | null): Promise<void> {
     if (busy) return;
     notice = null;
     error = write === answer && note.trim() === '' ? WAITING.answer_blank(who) : '';
@@ -57,19 +55,12 @@ focus, and ignores a second press.
       return;
     }
     const failure = await write(note.trim());
-    if (failure === null) return;
-    // The notice leaves with its button, so focus goes to the one that stays.
-    const retry = (): Promise<void> => {
-      button?.focus();
-      return send(write, button);
-    };
-    notice = { ...failureFeedback(failure), reauthenticate: needsReauthentication(failure) ? { retry } : null };
-    announceFeedback(notice);
+    if (failure !== null) notice = noticeOf(failure, button, () => send(write, button));
   }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    void send(answer, answerButton);
+    void send(answer, event.submitter);
   }
 </script>
 
@@ -96,16 +87,15 @@ focus, and ignores a second press.
   </Field>
   <WriteNotice {notice} id={`${id}-notice`} />
   <div class="flex flex-wrap gap-2 pt-1">
-    <button bind:this={answerButton} type="submit" class="btn btn-primary" aria-describedby={nameId} aria-disabled={busy}>
+    <button type="submit" class="btn btn-primary" aria-describedby={nameId} aria-disabled={busy}>
       {@render spinner(sending === 'answer')}{WAITING.answer_send}
     </button>
     <button
-      bind:this={dismissButton}
       type="button"
       class="btn"
       aria-describedby={nameId}
       aria-disabled={busy}
-      onclick={() => void send(dismiss, dismissButton)}
+      onclick={(event) => void send(dismiss, event.currentTarget)}
     >
       {@render spinner(sending === 'dismiss')}{WAITING.answer_dismiss}
     </button>

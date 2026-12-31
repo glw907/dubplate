@@ -37,8 +37,8 @@ read that fails keeps the last list and says it may be out of date.
   import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { servedSiteName } from '#lib/copy/title.js';
   import { WAITING } from '#lib/copy/waiting.js';
-  import { announceFeedback, failureFeedback, needsReauthentication } from '#lib/feedback.js';
   import DecideForm from '#lib/upload/DecideForm.svelte';
+  import { noticeOf } from './notice.js';
   import ReportForm from './ReportForm.svelte';
   import { albumOf, rowsOf, settledLine } from './rows.js';
   import { createWaiting } from './waiting.svelte.js';
@@ -102,15 +102,7 @@ read that fails keeps the last list and says it may be out of date.
     if (waiting.sending(id) !== undefined) return;
     refusal = null;
     const failure = await leaving(id, write);
-    if (failure === null) return;
-    // The notice leaves with its button, so focus goes to the one that stays.
-    const retry = (): Promise<void> => {
-      button.focus();
-      return settleStopped(album, button, write);
-    };
-    const notice = { ...failureFeedback(failure), reauthenticate: needsReauthentication(failure) ? { retry } : null };
-    refusal = { id, notice };
-    announceFeedback(notice);
+    if (failure !== null) refusal = { id, notice: noticeOf(failure, button, () => settleStopped(album, button, write)) };
   }
 
   function movesFor(ask: WaitingAsk) {
@@ -194,9 +186,8 @@ read that fails keeps the last list and says it may be out of date.
       <ul role="list" class="list rows">
         {#each rows as row (row.id)}
           {@const nameId = `${rowId(row.id)}-name`}
-          {@const { ask, report, stopped } = row}
           {@const sending = waiting.sending(row.id)}
-          {@const opened = stopped === null && open.has(row.id)}
+          {@const opened = row.kind !== 'stopped' && open.has(row.id)}
           {@const refused = refusal?.id === row.id ? refusal.notice : null}
           {#snippet action()}
             <button
@@ -209,18 +200,19 @@ read that fails keeps the last list and says it may be out of date.
               aria-disabled={sending !== undefined}
               onclick={() => void toggle(row.id)}
             >
-              {ask === null ? WAITING.answer : WAITING.decide}
+              {row.kind === 'ask' ? WAITING.decide : WAITING.answer}
             </button>
           {/snippet}
           {#snippet stoppedActions()}
-            {#if stopped !== null}
+            {#if row.kind === 'stopped'}
+              {@const { album } = row}
               <button
                 id={buttonId(row.id)}
                 type="button"
                 class="btn"
                 aria-describedby={nameId}
                 aria-disabled={sending !== undefined}
-                onclick={(event) => void settleStopped(stopped, event.currentTarget, () => waiting.retry(stopped))}
+                onclick={(event) => void settleStopped(album, event.currentTarget, () => waiting.retry(album))}
               >
                 {@render spinner(sending === 'retry')}{WAITING.retry}
               </button>
@@ -230,7 +222,7 @@ read that fails keeps the last list and says it may be out of date.
                 aria-describedby={nameId}
                 aria-disabled={sending !== undefined}
                 onclick={(event) => {
-                  if (sending === undefined) dropping = { album: stopped, opener: event.currentTarget };
+                  if (sending === undefined) dropping = { album, opener: event.currentTarget };
                 }}
               >
                 {@render spinner(sending === 'drop')}{WAITING.drop}
@@ -238,7 +230,8 @@ read that fails keeps the last list and says it may be out of date.
             {/if}
           {/snippet}
           {#snippet panel()}
-            {#if ask !== null}
+            {#if row.kind === 'ask'}
+              {@const { ask } = row}
               <div class="flow flow-row text-sm text-pretty">
                 <DecideForm
                   id={`${rowId(row.id)}-form`}
@@ -255,7 +248,8 @@ read that fails keeps the last list and says it may be out of date.
                   onclose={() => void toggle(row.id)}
                 />
               </div>
-            {:else if report !== null}
+            {:else if row.kind === 'report'}
+              {@const { report } = row}
               <div class="flow flow-row text-sm text-pretty">
                 <ReportForm
                   id={`${rowId(row.id)}-form`}
@@ -276,8 +270,8 @@ read that fails keeps the last list and says it may be out of date.
             tabindex={row.id === waiting.opened ? -1 : undefined}
             aria-labelledby={nameId}
             tone={row.tone}
-            stack={stopped !== null}
-            action={stopped === null ? action : stoppedActions}
+            stack={row.kind === 'stopped'}
+            action={row.kind === 'stopped' ? stoppedActions : action}
             panel={opened || refused !== null ? panel : undefined}
             panelId={panelId(row.id)}
           >
