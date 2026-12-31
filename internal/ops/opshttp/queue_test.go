@@ -122,7 +122,7 @@ func queueSuccesses() map[ops.Op]fakeAnswer {
 		}},
 		ops.OpReportProblem: {resp: ops.ReportProblemResponse{ReportID: testID}},
 		ops.OpListMyReports: {resp: ops.ListMyReportsResponse{Reports: []ops.MyReport{
-			{ReportID: testID, Kind: "names", Album: album, Track: &track, ReportedAt: annAnchor, Outcome: "answered", By: "June", ClosedAt: new(annAnchor), Answer: "Fixed."},
+			{ReportID: testID, Kind: "names", Album: album, Track: &track, ReportedAt: annAnchor, Outcome: "answered", By: "June", ClosedAt: new(annAnchor), Answer: "Fixed.", Note: "The title is wrong."},
 			{ReportID: testID, Kind: "other", Album: bare, ReportedAt: annAnchor, Outcome: "open"},
 		}}},
 		ops.OpAnswerReport:  {resp: ops.AnswerReportResponse{}},
@@ -276,7 +276,7 @@ func TestQueueOperations(t *testing.T) {
 		{"FindAlbumsResponse", []string{"albums", "release"}, []string{"country", "label", "release_id", "title", "year"}},
 		{"FindAlbumsResponse", []string{"albums", "repair"}, []string{"done", "failed_at", "total"}},
 		{"FindAlbumsResponse", []string{"collections"}, []string{"collection_id", "name", "route"}},
-		{"ListMyReportsResponse", []string{"reports"}, []string{"album", "answer", "by", "closed_at", "kind", "outcome", "report_id", "reported_at", "track"}},
+		{"ListMyReportsResponse", []string{"reports"}, []string{"album", "answer", "by", "closed_at", "kind", "note", "outcome", "report_id", "reported_at", "track"}},
 		{"SubmissionSummary", []string{"named_release"}, []string{"country", "label", "release_id", "title", "year"}},
 		{"SubmissionResponse", []string{"named_release"}, []string{"country", "label", "release_id", "title", "year"}},
 		{"SubmissionSummary", []string{"ask"}, []string{"answer", "asked_at", "by", "decided_at", "note", "outcome"}},

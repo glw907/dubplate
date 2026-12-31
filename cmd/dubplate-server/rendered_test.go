@@ -85,6 +85,7 @@ var renderedManifest = slices.Concat(
 	renderedAlbumsRows,
 	renderedPlaylistsRows,
 	renderedWaitingRows,
+	renderedReportRows,
 	renderedUploadRows,
 	renderedCoversRows,
 	renderedPicturesRows,

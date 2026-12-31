@@ -6,10 +6,10 @@
 // internal/serve is how a request reaches the process; this package is
 // what the web app answers once it has. [New] takes resolved values and
 // reads no configuration of its own, and no handler here gates a
-// request: the caller wraps the upload, albums, playlists, waiting, and
-// app passwords documents in the member gate, and the members, server
-// settings, covers and photos, setup, listening volume, and admin app
-// passwords documents in the admin gate.
+// request: the caller wraps the upload, albums, playlists, report,
+// waiting, and app passwords documents in the member gate, and the
+// members, server settings, covers and photos, setup, listening volume,
+// and admin app passwords documents in the admin gate.
 package webapp
 
 import (
@@ -38,6 +38,7 @@ const (
 	AlbumsRouteName          = "albums"
 	PlaylistsRouteName       = "playlists"
 	WaitingRouteName         = "waiting"
+	ReportRouteName          = "report"
 	AppPasswordsRouteName    = "app-passwords"
 	ListeningVolumeRouteName = "listening-volume"
 	ListenRouteName          = "listen"
@@ -93,8 +94,8 @@ type Config struct {
 // Routes are the http.Handlers [New] builds, each answering under its
 // own subtree name. OperatorCSS is nil when no operator stylesheet is
 // configured, which leaves its path to the shell's 404. Upload, Albums,
-// Playlists, Waiting, AppPasswords, AppPasswordsAdmin, Members, ServerSettings,
-// CoversAndPhotos, SetUp, and ListeningVolume are documents with no gate
+// Playlists, Waiting, Report, AppPasswords, AppPasswordsAdmin, Members,
+// ServerSettings, CoversAndPhotos, SetUp, and ListeningVolume are documents with no gate
 // of their own, so none is ever mounted except behind its gate.
 // AppPasswordsAdmin answers at AdminAppPasswordsPath, inside the
 // AppPasswords subtree, so the caller routes that one path to it. NotFound answers 404 with the not-found document; it is the
@@ -113,7 +114,10 @@ type Routes struct {
 	Playlists http.Handler
 	// Waiting is the page that lists what waits for an admin to decide. A
 	// member who decides nothing opens it too, and it lists nothing.
-	Waiting      http.Handler
+	Waiting http.Handler
+	// Report is the page where a member reports a problem with an album and
+	// reads what came of their earlier reports.
+	Report       http.Handler
 	AppPasswords http.Handler
 	// AppPasswordsAdmin is the admin's list of every member's app
 	// passwords.

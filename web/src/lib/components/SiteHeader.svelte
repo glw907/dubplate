@@ -6,7 +6,8 @@ page, every member's landing, then the three pages a member works in, the
 theme menu, and the member's name. From the `bar` breakpoint (60rem) that is
 one row. Below it the three pages take a second row, in the same place in the
 Tab order. The name opens a list of links: the member's app passwords, the
-admin pages under a title for an admin, and Sign out. For an admin the server
+page that reports a problem, the admin pages under a title for an admin, and
+Sign out. For an admin the server
 counts what waits for, "Waiting on you" leads the list with the count beside
 it, and the name carries the count too. At 0 both counts go and the link stays.
 
@@ -62,6 +63,7 @@ live region.
 
   const WAITING_ON_YOU: Place = { href: resolve('waiting'), label: MEMBER_STATE.nav_waiting };
   const APP_PASSWORDS: Place = { href: resolve('app-passwords'), label: MEMBER_STATE.nav_apps };
+  const REPORT: Place = { href: resolve('report'), label: MEMBER_STATE.nav_report };
 
   const ADMIN_PLACES: Place[] = [
     { href: resolve('members'), label: MEMBER_STATE.nav_members },
@@ -83,6 +85,7 @@ live region.
   const seesWaiting = $derived(me.admin && me.decides);
   const inNameMenu = $derived(
     isCurrent(APP_PASSWORDS.href) ||
+      isCurrent(REPORT.href) ||
       (seesWaiting && isCurrent(WAITING_ON_YOU.href)) ||
       (me.admin && [resolve('set-up'), ...ADMIN_PLACES.map(({ href }) => href)].some(isCurrent))
   );
@@ -176,6 +179,7 @@ live region.
               <li role="listitem" class="menu-title">{MEMBER_STATE.nav_own_settings}</li>
             {/if}
             {@render menuPlace(APP_PASSWORDS)}
+            {@render menuPlace(REPORT)}
             {#if me.admin}
               <li role="listitem" class="menu-title">{MEMBER_STATE.nav_run}</li>
               {#each ADMIN_PLACES as place (place.href)}{@render menuPlace(place)}{/each}

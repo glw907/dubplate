@@ -27,6 +27,7 @@ import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { DECIDE } from '../../src/lib/copy/decide.ts';
+import { REPORT } from '../../src/lib/copy/report.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
 import * as playback from '../../src/lib/copy/playback.ts';
 import {
@@ -188,6 +189,14 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'DECIDE.rejectText': () => DECIDE.rejectText('New Member'),
   'DECIDE.added': () => DECIDE.added('Super Ape'),
   'DECIDE.cancelAsk': () => DECIDE.cancelAsk('Super Ape'),
+  'REPORT.track': () => REPORT.track(4, 'Mile High'),
+  'REPORT.disc_track': () => REPORT.disc_track(2, 4, 'Mile High'),
+  'REPORT.sent': () => REPORT.sent('Super Ape'),
+  'REPORT.on_track': () => REPORT.on_track(REPORT.short_audio, 4),
+  'REPORT.sent_on': () => REPORT.sent_on('December 18'),
+  'REPORT.answered': () => REPORT.answered('Root Admin', 'December 18'),
+  'REPORT.dismissed': () => REPORT.dismissed('Root Admin', 'December 18'),
+  'REPORT.said': () => REPORT.said('Root Admin', 'It’s a live tape from 1978.'),
   'WAITING.count': () => WAITING.count(3),
   'WAITING.by': () => WAITING.by('Lee Perry'),
   'WAITING.tracks': () => WAITING.tracks(12),

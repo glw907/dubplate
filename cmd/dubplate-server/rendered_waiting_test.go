@@ -69,23 +69,30 @@ func TestRenderedWaiting(t *testing.T) {
 // on you" draw to the server's own type, so that a field the server
 // renames or drops cannot live on in a fixture.
 func TestQueueFixturesMatchTheServer(t *testing.T) {
-	paths, err := filepath.Glob("../../web/scripts/rendered/fixtures/list_waiting/*.json")
+	checkRenderedFixtures(t, "list_waiting", func() any { return new(ops.ListWaitingResponse) })
+}
+
+// checkRenderedFixtures decodes every fixture the rendered rows hold for
+// operation into a fresh answer, and fails on a field the type lacks or
+// on an operation with no fixtures.
+func checkRenderedFixtures(t *testing.T, operation string, answer func() any) {
+	t.Helper()
+	paths, err := filepath.Glob("../../web/scripts/rendered/fixtures/" + operation + "/*.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(paths) == 0 {
-		t.Fatal("no list_waiting fixtures")
+		t.Errorf("no %s fixtures", operation)
 	}
 	for _, path := range paths {
-		t.Run(filepath.Base(path), func(t *testing.T) {
+		t.Run(operation+"/"+filepath.Base(path), func(t *testing.T) {
 			body, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			dec := json.NewDecoder(bytes.NewReader(body))
 			dec.DisallowUnknownFields()
-			var answer ops.ListWaitingResponse
-			if err := dec.Decode(&answer); err != nil {
+			if err := dec.Decode(answer()); err != nil {
 				t.Errorf("decode: %v", err)
 			}
 		})

@@ -20,6 +20,7 @@ export const MEMBER_STATE = {
   nav_albums: 'Your albums',
   nav_playlists: 'Playlists',
   nav_apps: 'App passwords',
+  nav_report: 'Report a problem',
   nav_members: 'Members',
   nav_settings: 'Server settings',
   nav_art: 'Covers and photos',

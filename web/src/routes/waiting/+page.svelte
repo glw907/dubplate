@@ -38,7 +38,7 @@ read that fails keeps the last list and says it may be out of date.
   import { servedSiteName } from '#lib/copy/title.js';
   import { WAITING } from '#lib/copy/waiting.js';
   import DecideForm from '#lib/upload/DecideForm.svelte';
-  import { noticeOf } from './notice.js';
+  import { noticeOf } from '#lib/notice.js';
   import ReportForm from './ReportForm.svelte';
   import { albumOf, rowsOf, settledLine } from './rows.js';
   import { createWaiting } from './waiting.svelte.js';

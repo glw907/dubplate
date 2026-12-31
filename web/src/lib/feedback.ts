@@ -82,6 +82,8 @@ export function failureText(failure: Failure): string {
 }
 
 function failureTone(failure: Failure): Tone {
+  // Nothing the member sent is wrong: the album left the library first.
+  if (failure.kind === 'refused' && failure.detail === 'album_gone') return 'warning';
   if (failure.kind === 'refused') return SERVER_SIDE_CODES.includes(failure.code) ? 'warning' : 'error';
   return failure.kind === 'cross_origin' ? 'error' : 'warning';
 }

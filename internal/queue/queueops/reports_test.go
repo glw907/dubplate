@@ -132,7 +132,7 @@ func TestReportProblem(t *testing.T) {
 
 	audio := f.report(t, f.mara, ops.ReportProblemRequest{AlbumID: album.id, TrackID: &track4.TrackID, Kind: "audio", Note: " It skips.\n"})
 	shown := ops.ReportedAlbum{AlbumID: album.id, Title: "Super Ape", Artist: "The Upsetters", CoverHash: &abCover}
-	open := ops.MyReport{ReportID: audio, Kind: "audio", Album: shown, Track: &track4, ReportedAt: store.TimeFromMicros(testNow), Outcome: "open"}
+	open := ops.MyReport{ReportID: audio, Kind: "audio", Album: shown, Track: &track4, ReportedAt: store.TimeFromMicros(testNow), Outcome: "open", Note: "It skips."}
 	if got := f.myReports(t, f.mara); !reflect.DeepEqual(got, []ops.MyReport{open}) {
 		t.Errorf("the reporter lists %+v, want %+v", got, open)
 	}
