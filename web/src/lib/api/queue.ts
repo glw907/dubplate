@@ -21,6 +21,7 @@ export interface WaitingAsk {
   /** The names the member typed in place of the files'; either may be empty. */
   enteredArtist: string;
   enteredAlbum: string;
+  enteredYear: number | null;
   /** The admin whose chosen release the album did not fit, or empty when none was chosen. */
   droppedBy: string;
 }
@@ -72,18 +73,21 @@ export interface WaitingList {
   stopped: StoppedAlbum[];
   /** The ask the request named, or null while it waits and for a member who may not know. */
   settled: SettledAsk | null;
+  /** The days a member has to act on an upload that an admin sends back. */
+  holdDays: number;
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
 function askOf(value: Record<string, unknown>): WaitingAsk | undefined {
   const { submission_id: submissionId, who, note, artist, album, track_count: trackCount = 0 } = value;
-  const { entered_artist: enteredArtist, entered_album: enteredAlbum, dropped_by: droppedBy = '' } = value;
+  const { entered_artist: enteredArtist, entered_album: enteredAlbum, entered_year: enteredYear = null, dropped_by: droppedBy = '' } = value;
   const askedAt = dateOf(value.asked_at);
   if (!isId(submissionId) || askedAt === undefined || typeof trackCount !== 'number') return undefined;
   if (!isText(who) || !isText(note) || !isText(artist) || !isText(album)) return undefined;
   if (!isText(enteredArtist) || !isText(enteredAlbum) || !isText(droppedBy)) return undefined;
-  return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, droppedBy };
+  if (enteredYear !== null && typeof enteredYear !== 'number') return undefined;
+  return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, enteredYear, droppedBy };
 }
 
 function reportOf(value: Record<string, unknown>): WaitingReport | undefined {
@@ -116,13 +120,13 @@ function settledOf(value: unknown): SettledAsk | undefined {
 }
 
 function decodeWaiting(body: unknown): WaitingList | undefined {
-  if (!isRecord(body)) return undefined;
+  if (!isRecord(body) || typeof body.hold_days !== 'number') return undefined;
   const asks = listOf(body.asks, askOf);
   const reports = listOf(body.reports, reportOf);
   const stopped = listOf(body.stopped, stoppedOf);
   const settled = body.settled === undefined ? null : settledOf(body.settled);
   if (asks === undefined || reports === undefined || stopped === undefined || settled === undefined) return undefined;
-  return { asks, reports, stopped, settled };
+  return { asks, reports, stopped, settled, holdDays: body.hold_days };
 }
 
 /** How long a read may take, after which it fails as a dropped connection does. */
@@ -136,4 +140,15 @@ export function listWaiting(named: string | null): Promise<Result<WaitingList>> 
     (body, ok) => (ok ? decodeWaiting(body) : undefined),
     AbortSignal.timeout(READ_TIMEOUT_MS)
   );
+}
+
+/** What an admin chooses for an ask, in the request's words. */
+export type Decision =
+  | { move: 'release'; release: string }
+  | { move: 'unlisted'; artist: string; album: string; year?: number }
+  | { move: 'back' | 'reject'; note: string };
+
+/** Settles an ask. `reject` deletes the uploaded files, and the server wants a recent sign-in for it. */
+export function decideAsk(submissionId: string, decision: Decision): Promise<Result<null>> {
+  return post('api/v1/decide_ask', { submission_id: submissionId, ...decision }, (_body, ok) => (ok ? null : undefined));
 }

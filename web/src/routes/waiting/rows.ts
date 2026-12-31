@@ -14,11 +14,16 @@ export interface WaitingRow {
   /** The member's note in quotation marks, or empty. */
   note: string;
   coverHash: string | null;
+  /** What the admin decides on, or null for a report or a stopped album. */
+  ask: WaitingAsk | null;
 }
 
 const factsOf = (artist: string, more = ''): string => [artist && WAITING.by(artist), more].filter((fact) => fact !== '').join(', ');
 
 const noteOf = (note: string): string => (note === '' ? '' : WAITING.note(note));
+
+/** The album as its row names it, or empty when it has no name. */
+export const albumOf = (ask: WaitingAsk): string => ask.album || ask.enteredAlbum;
 
 function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
   const on = dayOf(ask.askedAt, now);
@@ -26,11 +31,12 @@ function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
   return {
     id: ask.submissionId,
     tone: dropped ? 'need' : undefined,
-    name: ask.album || ask.enteredAlbum || WAITING.no_name,
+    name: albumOf(ask) || WAITING.no_name,
     facts: factsOf(ask.artist || ask.enteredArtist, ask.trackCount > 0 ? WAITING.tracks(ask.trackCount) : ''),
     line: dropped ? WAITING.dropped(ask.who, ask.droppedBy === reader ? null : ask.droppedBy, on) : WAITING.ask(ask.who, on),
     note: noteOf(ask.note),
-    coverHash: null
+    coverHash: null,
+    ask
   };
 }
 
@@ -45,7 +51,8 @@ function reportRow(report: WaitingReport, now: Date): WaitingRow {
     facts: factsOf(report.artist),
     line: track === null ? WAITING.report(who, problem, on) : WAITING.report_track(who, problem, track.number, track.title, on),
     note: noteOf(report.note),
-    coverHash: report.coverHash
+    coverHash: report.coverHash,
+    ask: null
   };
 }
 
@@ -70,7 +77,8 @@ export function rowsOf(list: WaitingList, reader: string, library: string, now: 
       facts: factsOf(album.artist, WAITING.uploaded_by(album.who)),
       line: stopLine(album, library, now),
       note: '',
-      coverHash: null
+      coverHash: null,
+      ask: null
     })
   );
   const sent = [

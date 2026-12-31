@@ -30,6 +30,16 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/open-settled", consumptions: 1},
 	{id: "waiting/open-bad-id", consumptions: 1},
 	{id: "waiting/reads-again", consumptions: 1},
+	{id: "waiting/decide-390", consumptions: 1},
+	{id: "waiting/dropped-390", consumptions: 1},
+	{id: "waiting/decide-1280", consumptions: 1},
+	{id: "waiting/dropped-1280", consumptions: 1},
+	{id: "waiting/decide-each", consumptions: 1},
+	{id: "waiting/note-required", consumptions: 1},
+	{id: "waiting/reject", consumptions: 1},
+	{id: "waiting/decided-first", consumptions: 1},
+	{id: "waiting/count-follows", consumptions: 1},
+	{id: "waiting/dropped", consumptions: 1},
 	{id: "waiting/member", consumptions: 1},
 	{id: "waiting/real-server", consumptions: 2},
 }
@@ -38,7 +48,8 @@ var renderedWaitingRows = []renderedRow{
 // same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=waiting. Fixture state: most rows sign in as the
 // admin and answer list_waiting and get_me themselves from
-// web/scripts/rendered/fixtures/list_waiting. The member row and the
+// web/scripts/rendered/fixtures/list_waiting, and the rows that decide on
+// an album answer decide_ask too. The member row and the
 // real-server row intercept nothing, and nothing waits on the fixture
 // server until the member reports a seeded album.
 func TestRenderedWaiting(t *testing.T) {

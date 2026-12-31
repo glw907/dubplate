@@ -12,6 +12,10 @@ const plural = (n: number, one: string): string => `${n.toLocaleString('en-US')}
 /** The rule every line about a stopped album ends on. */
 const HOLDS_UP = 'No other uploads can be added until you settle this one.';
 
+/** An album with no name, at the start of a line and inside one. */
+const NO_NAME = 'An upload with no name';
+const NO_NAME_INSIDE = 'an upload with no name';
+
 export const WAITING = {
   title: 'Waiting on you',
   heading: 'For you to decide',
@@ -24,7 +28,7 @@ export const WAITING = {
   stale: 'We couldn’t check for changes, so this list may be out of date. Check your connection and reload the page.',
 
   /* A row's name and the facts under it. */
-  no_name: 'An upload with no name',
+  no_name: NO_NAME,
   by: (artist: string): string => `by ${artist}`,
   tracks: (n: number): string => plural(n, 'track'),
   uploaded_by: (who: string): string => `uploaded by ${who}`,
@@ -44,6 +48,14 @@ export const WAITING = {
   report_track: (who: string, problem: string, track: number, title: string, on: string): string =>
     `${who} reported ${problem} on track ${track}, “${title}”. Sent ${on}.`,
 
+  decide: 'Decide',
+  /* After a decision, over the list. `who` uploaded the album, and `album` may be empty. */
+  chose_release: (who: string, album: string): string =>
+    `Checking the release you chose for ${album || NO_NAME_INSIDE}. ${who} sees that on Add music.`,
+  chose_unlisted: (who: string, album: string): string => `${album} is being added. ${who} sees that on Add music.`,
+  chose_back: (who: string, album: string): string => `Sent your note to ${who} about ${album || NO_NAME_INSIDE}.`,
+  chose_reject: (who: string, album: string): string => `${album || NO_NAME} wasn’t added. ${who} sees your note on Add music.`,
+
   /* Why an album stopped partway in, by the server's cause. */
   stop_changed: (library: string, on: string): string =>
     `This album stopped partway into ${library || 'the library'} on ${on} because one of its files changed on the server. ${HOLDS_UP}`,
@@ -55,7 +67,7 @@ export const WAITING = {
    * How an ask that no longer waits ended, by the server's outcome. `who`
    * is a name, `you`, or `someone`, and `album` comes from `quoted`.
    */
-  quoted: (album: string): string => (album === '' ? 'an upload with no name' : `“${album}”`),
+  quoted: (album: string): string => (album === '' ? NO_NAME_INSIDE : `“${album}”`),
   settled_release: (who: string, album: string): string => `${who} already chose a release for ${album}.`,
   settled_unlisted: (who: string, album: string): string => `${who} already chose Unlisted music for ${album}.`,
   settled_back: (who: string, album: string): string => `${who} already asked for a change to ${album}.`,

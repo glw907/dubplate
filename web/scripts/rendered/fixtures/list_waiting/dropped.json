@@ -1,0 +1,34 @@
+{
+  "hold_days": 30,
+  "asks": [
+    {
+      "submission_id": "0190a000000070008000000000000001",
+      "who": "Rob",
+      "asked_at": "2026-12-18T18:00:00Z",
+      "note": "It’s the Pressure Sounds reissue. MusicBrainz lists it, but with 14 tracks, and my copy has 12.",
+      "artist": "Lee “Scratch” Perry",
+      "album": "Black Ark Dubplates, Vol. 2",
+      "track_count": 12,
+      "entered_artist": "",
+      "entered_album": "",
+      "closest": [],
+      "dropped_by": "Geoff"
+    },
+    {
+      "submission_id": "0190a000000070008000000000000002",
+      "who": "Rob",
+      "asked_at": "2026-12-18T19:00:00Z",
+      "note": "",
+      "artist": "Prince Far-I",
+      "album": "Dub 2 Africa",
+      "track_count": 10,
+      "entered_artist": "Prince Far I",
+      "entered_album": "Dub to Africa",
+      "entered_year": 1979,
+      "closest": [],
+      "dropped_by": "Ana"
+    }
+  ],
+  "reports": [],
+  "stopped": []
+}
