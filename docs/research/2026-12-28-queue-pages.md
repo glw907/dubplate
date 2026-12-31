@@ -171,10 +171,12 @@ Each is a pinned value that this work replaces. A reviewer reads this table befo
 | `upload/admitted` | "In this library"; no check for "All done" | "Added to" the site's name, with its day under Earlier; "All done. You can close this page." when it is the only upload | `upload-states` |
 | `upload/dismiss-persists` | The undated line under Earlier; no track count in the fixtures | "Not added on December 11. 2 of 8 tracks are below CD quality.", and no "6 tracks" | `upload-states` |
 | `upload/refresh-keeps-focus` | Uses the not-found row's choices directly | Presses `Decide` first; the same claims | `upload-states` |
+| `upload/refresh-keeps-focus` | The same claims after a cancel | Final focus is on `uploads-heading` | `upload-decide` |
 | Scene `upload-admitted` | The catalog uploads, with Earlier open | The only upload, added, with "All done" | `upload-states` |
 | Scene `upload-matched` | Earlier reads "In this library", "Cancelled", and "Expired. …" | Earlier reads "Found. It’s being added to this library." and the dated lines | `upload-states` |
 
-No row pins the confirm button's class. `run.ts`, `app-passwords.ts`, `admin-playback.ts`, and `playlists.ts` pin a
+The capture guard in `run.ts` failed every `.btn-outline` button; since `upload-decide` it allows one that is also
+`btn-error`, on any page. `run.ts`, `app-passwords.ts`, `admin-playback.ts`, and `playlists.ts` pin a
 dialog's name as its question and its first button as `Cancel`, and both hold.
 
 ## The sign-in budget
