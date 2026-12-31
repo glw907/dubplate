@@ -5,9 +5,11 @@ that stopped partway into the library leads, since it holds up every later
 one; the asks and reports follow, oldest first. A member who decides
 nothing reads that nothing waits on them.
 
-An ask's row opens the form that settles it. A settled ask leaves, and
-focus goes to the next one. An ask that somebody else settled first leaves
-too, with a line that says who did and how.
+An ask's or report's row opens the form that settles it. A stopped album's
+has its two buttons: a new try, whose result the page waits for, and
+giving up on the album, which asks first. What was settled leaves, and
+focus goes to the next row. What somebody else settled first leaves too,
+with a line that says so.
 
 An email's link opens the page with `?open=` and an ask's id. The page
 lands on that ask's row with its form open, or says how the ask ended when
@@ -21,18 +23,23 @@ read that fails keeps the last list and says it may be out of date.
   import { announce } from '#lib/announcer.svelte.js';
   import { me } from '#lib/api/me.svelte.js';
   import { pictureURL } from '#lib/api/pictures.js';
-  import type { Decision, WaitingAsk } from '#lib/api/queue.js';
+  import type { Notice } from '#lib/admin/admin-list.svelte.js';
+  import type { Decision, StoppedAlbum, WaitingAsk } from '#lib/api/queue.js';
   import type { Failure } from '#lib/api/request.js';
   import type { UnlistedNames } from '#lib/api/submissions.js';
   import Alert from '#lib/components/Alert.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ListRow from '#lib/components/ListRow.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
   import Section from '#lib/components/Section.svelte';
   import Thumb from '#lib/components/Thumb.svelte';
+  import WriteNotice from '#lib/components/WriteNotice.svelte';
   import { servedSiteName } from '#lib/copy/title.js';
   import { WAITING } from '#lib/copy/waiting.js';
   import DecideForm from '#lib/upload/DecideForm.svelte';
+  import { noticeOf } from './notice.js';
+  import ReportForm from './ReportForm.svelte';
   import { albumOf, rowsOf, settledLine } from './rows.js';
   import { createWaiting } from './waiting.svelte.js';
 
@@ -47,54 +54,116 @@ read that fails keeps the last list and says it may be out of date.
     if (ask === null || waiting.named === null || rows.some((row) => row.id === waiting.named)) return '';
     return settledLine(ask, me.name);
   });
-  /** The asks whose forms are open. */
+  /** The asks and reports whose forms are open. */
   const open = new SvelteSet<string>();
+  /** The stopped album the dialog asks about, and the button that focus returns to. */
+  let dropping = $state.raw<{ album: StoppedAlbum; opener: HTMLElement } | null>(null);
+  /** Why the last press on a stopped album's row did nothing. */
+  let refusal = $state.raw<{ id: string; title: string | undefined; notice: Notice } | null>(null);
 
   $effect(() => {
     if (settled !== '') announce(settled, 'polite');
   });
 
+  // Any read can move or drop the row that has the focus, so each new list notes the focus before it is drawn.
+  $effect.pre(() => {
+    if (waiting.list === null) return;
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && held.closest('.rows') !== null) void restoreFocus(held);
+  });
+
+  /** Gives the focus back to `held` if drawing the list took it, or to the heading once `held` is gone. */
+  async function restoreFocus(held: HTMLElement): Promise<void> {
+    await tick();
+    if (document.activeElement !== document.body) return;
+    if (held.isConnected) held.focus({ preventScroll: true });
+    else document.getElementById(HEADING_ID)?.focus();
+  }
+
   const rowId = (id: string): string => `waiting-${id}`;
-  const buttonId = (id: string): string => `${rowId(id)}-decide`;
+  /** The id of a row's first control, which takes focus when the row above leaves. */
+  const buttonId = (id: string): string => `${rowId(id)}-action`;
   const panelId = (id: string): string => `${rowId(id)}-panel`;
 
   // Closing the form while an answer is on its way would drop what was typed.
   async function toggle(id: string): Promise<void> {
-    if (waiting.deciding(id)) return;
+    if (waiting.sending(id) !== undefined) return;
     if (!open.delete(id)) open.add(id);
     await tick();
-    const target = open.has(id) ? document.querySelector<HTMLElement>(`#${panelId(id)} input`) : document.getElementById(buttonId(id));
+    const target = open.has(id) ? document.querySelector<HTMLElement>(`#${panelId(id)} :is(input, textarea)`) : document.getElementById(buttonId(id));
     target?.focus();
   }
 
-  async function decide(ask: WaitingAsk, decision: Decision, outcome: string): Promise<Failure | null> {
-    const id = ask.submissionId;
+  /** Runs `write`, which may take the row off the list, and hands the focus the row held to the next one. */
+  async function leaving(id: string, write: () => Promise<Failure | null>): Promise<Failure | null> {
     const later = rows.slice(rows.findIndex((row) => row.id === id) + 1).map((row) => row.id);
-    const failure = await waiting.decide(id, decision, outcome);
-    if (failure !== null) return failure;
+    const failure = await write();
+    if (failure !== null || rows.some((row) => row.id === id)) return failure;
     open.delete(id);
     await tick();
-    // Someone who has moved on to another row keeps their place there.
-    if (document.activeElement === document.body) {
+    const heading = document.getElementById(HEADING_ID);
+    // Someone who has moved on to another row keeps their place there. A second click on a busy
+    // button lands on what is behind it, which leaves the focus on `main` and not on the body.
+    if (document.activeElement?.contains(heading)) {
       const next = later.map((other) => document.getElementById(buttonId(other))).find((button) => button !== null);
-      (next ?? document.getElementById(HEADING_ID))?.focus();
+      (next ?? heading)?.focus();
     }
     return null;
+  }
+
+  async function retryStopped(album: StoppedAlbum, button: HTMLElement): Promise<void> {
+    await settleStopped(album, () => waiting.retry(album), (failure) => ({
+      title: undefined,
+      notice: noticeOf(failure, button, () => retryStopped(album, button))
+    }));
+  }
+
+  async function dropStopped(album: StoppedAlbum, opener: HTMLElement): Promise<void> {
+    await settleStopped(album, () => waiting.drop(album), (failure) => ({
+      // The row's own "Try again" is about the album. This title says that the notice's is not.
+      title: WAITING.drop_question(album.album),
+      notice: noticeOf(failure, opener, async () => askToDrop(album, opener))
+    }));
+  }
+
+  /** Asks before the album is dropped, also when a refused drop is tried again. */
+  function askToDrop(album: StoppedAlbum, opener: HTMLElement): void {
+    if (waiting.sending(album.submissionId) === undefined) dropping = { album, opener };
+  }
+
+  /** The dialog gives the focus back to the button that asked, unless a read took its row away meanwhile. */
+  function stopAsking(): void {
+    const opener = dropping?.opener;
+    dropping = null;
+    if (opener?.isConnected === false) document.getElementById(HEADING_ID)?.focus();
+  }
+
+  /** Runs a stopped album's `write`, and shows on the row why it failed, as `refused` words it. */
+  async function settleStopped(
+    album: StoppedAlbum,
+    write: () => Promise<Failure | null>,
+    refused: (failure: Failure) => { title: string | undefined; notice: Notice }
+  ): Promise<void> {
+    const id = album.submissionId;
+    if (waiting.sending(id) !== undefined) return;
+    refusal = null;
+    const failure = await leaving(id, write);
+    if (failure !== null) refusal = { id, ...refused(failure) };
   }
 
   function movesFor(ask: WaitingAsk) {
     const { who } = ask;
     const name = albumOf(ask);
+    const decide = (decision: Decision, outcome: string) => leaving(ask.submissionId, () => waiting.decide(ask, decision, outcome));
     return {
-      release: (release: string) => decide(ask, { move: 'release', release }, WAITING.chose_release(who, name)),
+      release: (release: string) => decide({ move: 'release', release }, WAITING.chose_release(who, name)),
       unlisted: ({ enteredArtist, enteredAlbum, enteredYear }: UnlistedNames) =>
         decide(
-          ask,
           { move: 'unlisted', artist: enteredArtist, album: enteredAlbum, ...(enteredYear !== undefined && { year: enteredYear }) },
           WAITING.chose_unlisted(who, enteredAlbum.trim())
         ),
-      back: (note: string) => decide(ask, { move: 'back', note }, WAITING.chose_back(who, name)),
-      reject: (note: string) => decide(ask, { move: 'reject', note }, WAITING.chose_reject(who, name))
+      back: (note: string) => decide({ move: 'back', note }, WAITING.chose_back(who, name)),
+      reject: (note: string) => decide({ move: 'reject', note }, WAITING.chose_reject(who, name))
     };
   }
 
@@ -127,25 +196,24 @@ read that fails keeps the last list and says it may be out of date.
     if (document.visibilityState !== 'visible') return;
     // With no list up yet, the read that brings one lands on the opened row.
     if (waiting.status !== 'ok') return shell.load();
-    const held = document.activeElement;
-    const inRow = held instanceof HTMLElement && held.closest('.rows') !== null;
     await waiting.refresh();
-    await tick();
-    if (!inRow || document.activeElement !== document.body || waiting.status !== 'ok') return;
-    // A row that moved lost its focus on the way; one decided elsewhere is gone, and the heading takes its place.
-    if (held.isConnected) held.focus({ preventScroll: true });
-    else document.getElementById(HEADING_ID)?.focus();
   }
 </script>
 
 <svelte:document onvisibilitychange={() => void shown()} />
 
+{#snippet spinner(on: boolean)}
+  {#if on}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}
+{/snippet}
+
 <PageShell title={WAITING.title} list={shell}>
   {#if waiting.stale}
     <Alert tone="warning">{WAITING.stale}</Alert>
   {/if}
-  {#if waiting.said !== ''}
-    <Alert tone="success"><p class="wrap-anywhere">{waiting.said}</p></Alert>
+  {#if waiting.said !== null}
+    <Alert tone={waiting.said.tone} class={waiting.said.tone === 'status' ? 'alert-info' : undefined}>
+      <p class="wrap-anywhere">{waiting.said.text}</p>
+    </Alert>
   {/if}
   {#if settled !== ''}
     <Alert tone="status" class="alert-info"><p class="wrap-anywhere">{settled}</p></Alert>
@@ -157,24 +225,50 @@ read that fails keeps the last list and says it may be out of date.
       <ul role="list" class="list rows">
         {#each rows as row (row.id)}
           {@const nameId = `${rowId(row.id)}-name`}
-          {@const { ask } = row}
-          {@const deciding = ask !== null && open.has(row.id)}
+          {@const sending = waiting.sending(row.id)}
+          {@const opened = row.kind !== 'stopped' && open.has(row.id)}
+          {@const refused = refusal?.id === row.id ? refusal : null}
           {#snippet action()}
             <button
               id={buttonId(row.id)}
               type="button"
               class="btn"
               aria-describedby={nameId}
-              aria-expanded={deciding}
-              aria-controls={deciding ? panelId(row.id) : undefined}
-              aria-disabled={waiting.deciding(row.id)}
+              aria-expanded={opened}
+              aria-controls={opened ? panelId(row.id) : undefined}
+              aria-disabled={sending !== undefined}
               onclick={() => void toggle(row.id)}
             >
-              {WAITING.decide}
+              {row.kind === 'ask' ? WAITING.decide : WAITING.answer}
             </button>
           {/snippet}
+          {#snippet stoppedActions()}
+            {#if row.kind === 'stopped'}
+              {@const { album } = row}
+              <button
+                id={buttonId(row.id)}
+                type="button"
+                class="btn"
+                aria-describedby={nameId}
+                aria-disabled={sending !== undefined}
+                onclick={(event) => void retryStopped(album, event.currentTarget)}
+              >
+                {@render spinner(sending === 'retry')}{WAITING.retry}
+              </button>
+              <button
+                type="button"
+                class="btn btn-ghost"
+                aria-describedby={nameId}
+                aria-disabled={sending !== undefined}
+                onclick={(event) => askToDrop(album, event.currentTarget)}
+              >
+                {@render spinner(sending === 'drop')}{WAITING.drop}
+              </button>
+            {/if}
+          {/snippet}
           {#snippet panel()}
-            {#if ask !== null}
+            {#if row.kind === 'ask'}
+              {@const { ask } = row}
               <div class="flow flow-row text-sm text-pretty">
                 <DecideForm
                   id={`${rowId(row.id)}-form`}
@@ -186,11 +280,26 @@ read that fails keeps the last list and says it may be out of date.
                   artist={ask.enteredArtist || ask.artist}
                   album={ask.enteredAlbum || ask.album}
                   year={ask.enteredYear}
-                  busy={waiting.deciding(row.id)}
+                  busy={sending !== undefined}
                   moves={movesFor(ask)}
                   onclose={() => void toggle(row.id)}
                 />
               </div>
+            {:else if row.kind === 'report'}
+              {@const { report } = row}
+              <div class="flow flow-row text-sm text-pretty">
+                <ReportForm
+                  id={`${rowId(row.id)}-form`}
+                  {nameId}
+                  who={report.who}
+                  {sending}
+                  answer={(note) => leaving(row.id, () => waiting.answer(report, note))}
+                  dismiss={(note) => leaving(row.id, () => waiting.dismiss(report, note))}
+                  onclose={() => void toggle(row.id)}
+                />
+              </div>
+            {:else}
+              <WriteNotice notice={refused?.notice ?? null} title={refused?.title} id={`${rowId(row.id)}-notice`} />
             {/if}
           {/snippet}
           <ListRow
@@ -198,8 +307,9 @@ read that fails keeps the last list and says it may be out of date.
             tabindex={row.id === waiting.opened ? -1 : undefined}
             aria-labelledby={nameId}
             tone={row.tone}
-            action={ask === null ? undefined : action}
-            panel={deciding ? panel : undefined}
+            stack={row.kind === 'stopped'}
+            action={row.kind === 'stopped' ? stoppedActions : action}
+            panel={opened || refused !== null ? panel : undefined}
             panelId={panelId(row.id)}
           >
             {#snippet lead()}
@@ -215,3 +325,16 @@ read that fails keeps the last list and says it may be out of date.
     {/if}
   </Section>
 </PageShell>
+
+<ConfirmDialog
+  question={dropping === null ? null : WAITING.drop_question(dropping.album.album)}
+  text={dropping === null ? '' : WAITING.drop_means(library, dropping.album.who)}
+  confirmLabel={WAITING.drop}
+  opener={dropping?.opener ?? null}
+  onconfirm={() => {
+    if (dropping === null) return;
+    const { album, opener } = dropping;
+    void dropStopped(album, opener);
+  }}
+  onclose={stopAsking}
+/>

@@ -1,9 +1,9 @@
-import type { SettledAsk, StoppedAlbum, WaitingAsk, WaitingList, WaitingReport } from '#lib/api/queue.js';
+import type { ClosedReport, SettledAsk, StoppedAlbum, WaitingAsk, WaitingList, WaitingReport } from '#lib/api/queue.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { dayOf } from '#lib/dates.js';
 
-/** One thing that waits, as its row draws it. */
-export interface WaitingRow {
+/** What a row about anything draws. */
+interface Drawn {
   /** The ask's or album's submission id, or the report's id. */
   id: string;
   tone: 'need' | 'bad' | undefined;
@@ -14,9 +14,10 @@ export interface WaitingRow {
   /** The member's note in quotation marks, or empty. */
   note: string;
   coverHash: string | null;
-  /** What the admin decides on, or null for a report or a stopped album. */
-  ask: WaitingAsk | null;
 }
+
+/** One thing that waits, with what its row draws. */
+export type WaitingRow = Drawn & ({ kind: 'ask'; ask: WaitingAsk } | { kind: 'report'; report: WaitingReport } | { kind: 'stopped'; album: StoppedAlbum });
 
 const factsOf = (artist: string, more = ''): string => [artist && WAITING.by(artist), more].filter((fact) => fact !== '').join(', ');
 
@@ -36,6 +37,7 @@ function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
     line: dropped ? WAITING.dropped(ask.who, ask.droppedBy === reader ? null : ask.droppedBy, on) : WAITING.ask(ask.who, on),
     note: noteOf(ask.note),
     coverHash: null,
+    kind: 'ask',
     ask
   };
 }
@@ -52,7 +54,8 @@ function reportRow(report: WaitingReport, now: Date): WaitingRow {
     line: track === null ? WAITING.report(who, problem, on) : WAITING.report_track(who, problem, track.number, track.title, on),
     note: noteOf(report.note),
     coverHash: report.coverHash,
-    ask: null
+    kind: 'report',
+    report
   };
 }
 
@@ -78,7 +81,8 @@ export function rowsOf(list: WaitingList, reader: string, library: string, now: 
       line: stopLine(album, library, now),
       note: '',
       coverHash: null,
-      ask: null
+      kind: 'stopped',
+      album
     })
   );
   const sent = [
@@ -88,8 +92,12 @@ export function rowsOf(list: WaitingList, reader: string, library: string, now: 
   return [...stopped, ...sent.map(({ row }) => row)];
 }
 
+/** Whoever settled something first, as a line about it opens. */
+const firstOf = (who: string, reader: string): string => (who !== '' && who === reader ? WAITING.you : who || WAITING.someone);
+
 /** How an ask that no longer waits ended. */
-export function settledLine(ask: SettledAsk, reader: string): string {
-  const who = ask.who !== '' && ask.who === reader ? WAITING.you : ask.who || WAITING.someone;
-  return WAITING[`settled_${ask.outcome}`](who, WAITING.quoted(ask.album));
-}
+export const settledLine = (ask: SettledAsk, reader: string): string =>
+  WAITING[`settled_${ask.outcome}`](firstOf(ask.who, reader), WAITING.quoted(ask.album));
+
+/** How a report that was closed first ended. */
+export const closedLine = ({ by, outcome }: ClosedReport, reader: string): string => WAITING[`closed_${outcome}`](firstOf(by, reader));
