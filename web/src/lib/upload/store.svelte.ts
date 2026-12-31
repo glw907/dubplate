@@ -23,9 +23,11 @@
  */
 import * as tus from 'tus-js-client';
 import {
+  askAdmin,
   cancelSubmission,
   getSubmission,
   listSubmissions,
+  nameRelease,
   retrySubmission,
   routeUnlisted,
   tusBase,
@@ -41,6 +43,7 @@ import {
 import { pictureURL, type SubmissionPictures } from '#lib/api/pictures.js';
 import type { Failure, Result } from '#lib/api/request.js';
 import { announce } from '#lib/announcer.svelte.js';
+import { DECIDE } from '#lib/copy/decide.js';
 import { SENDING } from '#lib/copy/upload.js';
 import { failureText, isSignedOut } from '#lib/feedback.js';
 import { withoutExtension } from './names.js';
@@ -443,7 +446,7 @@ class Uploads {
     for (const row of this.list) {
       const summary = listed.get(row.submissionId);
       const acted = epochs.has(row) && epochs.get(row) !== row.epoch;
-      if (summary && !acted && !row.acting && this.merge(row, summary)) changed.add(row);
+      if (summary && !acted && !row.acting && !row.cancelling && this.merge(row, summary)) changed.add(row);
     }
     const gone = this.list.filter((r) => before.has(r.submissionId) && !listed.has(r.submissionId));
     for (const row of [...gone, ...this.list.filter((r) => ENDED.includes(r.state))]) {
@@ -636,7 +639,9 @@ class Uploads {
    * refusal is the answer, for the row to say; a 401 signs the page out.
    */
   async retry(row: Upload): Promise<Failure | null> {
-    return this.act(row, () => retrySubmission(row.submissionId));
+    const failure = await this.act(row, () => retrySubmission(row.submissionId));
+    if (failure) row.error = failureText(failure);
+    return failure;
   }
 
   /**
@@ -644,29 +649,68 @@ class Uploads {
    * refusal is the answer, whose detail names the field it was about.
    */
   async routeUnlisted(row: Upload, names: UnlistedNames): Promise<Failure | null> {
-    return this.act(row, () => routeUnlisted(row.submissionId, names));
+    return this.act(row, () => routeUnlisted(row.submissionId, names), DECIDE.added(names.enteredAlbum.trim()));
   }
 
-  private async act(row: Upload, call: () => Promise<Result<Submission>>): Promise<Failure | null> {
+  /** Checks a pushed-back album against the release at `address`. A refusal is the answer. */
+  async nameRelease(row: Upload, address: string): Promise<Failure | null> {
+    return this.act(row, () => nameRelease(row.submissionId, address), DECIDE.checking);
+  }
+
+  /** Asks the admins about a pushed-back album. A refusal is the answer. */
+  async askAdmin(row: Upload, note: string): Promise<Failure | null> {
+    return this.act(row, () => askAdmin(row.submissionId, note), DECIDE.asked);
+  }
+
+  /**
+   * Makes one call on a row and takes in where the upload then stands,
+   * read again when the call answers nothing. `said` is announced in
+   * place of the row's status. An upload that no longer waits is read
+   * again too, and one that has moved on is no failure to answer.
+   */
+  private async act(row: Upload, call: () => Promise<Result<Submission | null>>, said?: string): Promise<Failure | null> {
     if (row.acting || row.cancelling) return null;
     row.acting = true;
     row.error = '';
+    const before = row.state;
     const result = await call();
-    row.acting = false;
-    row.epoch += 1;
     if (result.kind !== 'ok') {
+      const moved = await this.movedOn(row, result, before);
+      this.acted(row);
+      if (moved) return null;
       this.noteFailure(result);
-      row.error = failureText(result);
       return result;
     }
-    if (!this.takeJourney(row, result.value)) {
-      const failure: Failure = { kind: 'failed' };
-      row.error = failureText(failure);
-      return failure;
-    }
+    const read = result.value === null ? await getSubmission(row.submissionId) : { kind: 'ok' as const, value: result.value };
+    this.acted(row);
+    const taken = read.kind === 'ok' && this.takeJourney(row, read.value);
+    // The change was made, so a read that fails after it is the next refresh's to mend.
+    if (!taken && result.value !== null) return { kind: 'failed' };
+    if (read.kind !== 'ok') this.noteFailure(read);
+    announce(said ?? `${nameOf(row)}: ${viewOf(row).status}`, 'polite');
+    if (taken) this.schedule();
+    else void this.refresh();
+    return null;
+  }
+
+  /** Ends an action: a list read that began before it now says nothing of the row. */
+  private acted(row: Upload): void {
+    row.acting = false;
+    row.epoch += 1;
+  }
+
+  /**
+   * Whether `failure` says the upload had left `before`, and reading it
+   * again shows where it went, which is then announced. The server names
+   * the reason for two of the moves and answers the rest with a bare conflict.
+   */
+  private async movedOn(row: Upload, failure: Failure, before: Upload['state']): Promise<boolean> {
+    if (failure.kind !== 'refused' || failure.code !== 'conflict' || !['', 'not_waiting'].includes(failure.detail)) return false;
+    const read = await getSubmission(row.submissionId);
+    if (read.kind !== 'ok' || !this.takeJourney(row, read.value) || row.state === before) return false;
     announce(`${nameOf(row)}: ${viewOf(row).status}`, 'polite');
     this.schedule();
-    return null;
+    return true;
   }
 
   /** Moves a refusal to "Earlier"; the browser keeps the dismissal, since the server holds nothing for it. */
@@ -756,8 +800,12 @@ class Uploads {
     row.cancelling = true;
     row.error = '';
     stopSends(row);
+    const before = row.state;
     const result = await cancelSubmission(row.submissionId);
+    const moved = result.kind !== 'ok' && (await this.movedOn(row, result, before));
     row.cancelling = false;
+    row.epoch += 1;
+    if (moved) return null;
     if (result.kind === 'ok') {
       this.list = this.list.filter((r) => r !== row);
       this.pump();

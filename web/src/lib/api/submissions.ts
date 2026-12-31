@@ -422,6 +422,19 @@ export function retrySubmission(submissionId: string): Promise<Result<Submission
   return post('api/v1/retry_submission', { submission_id: submissionId }, submissionOf);
 }
 
+/** `ask_admin` and `name_release` answer an empty object: the upload is read again for where it stands. */
+const accepted = (): null => null;
+
+/** Asks the admins about a pushed-back album, with the member's `note` when it says anything. */
+export function askAdmin(submissionId: string, note: string): Promise<Result<null>> {
+  return post('api/v1/ask_admin', { submission_id: submissionId, ...(note.trim() !== '' && { note }) }, accepted);
+}
+
+/** Names the MusicBrainz release a pushed-back album is, by its page's address, which the server checks. */
+export function nameRelease(submissionId: string, release: string): Promise<Result<null>> {
+  return post('api/v1/name_release', { submission_id: submissionId, release }, accepted);
+}
+
 /** The names a pushed-back album goes into Unlisted music under. */
 export interface UnlistedNames {
   enteredArtist: string;

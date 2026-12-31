@@ -6977,7 +6977,8 @@ async function overflowReport(page: Page): Promise<{ scrollWidth: number; client
 
 /**
  * The secondary-control guard: every `.btn-outline`, `.btn-dash`, or status-modified
- * `.btn-ghost` on the page, named by tag and class.
+ * `.btn-ghost` on the page, named by tag and class. The outlined error button is
+ * the one exception: it is the visual identity spec's destructive confirm.
  */
 async function secondaryControlViolations(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -6985,7 +6986,7 @@ async function secondaryControlViolations(page: Page): Promise<string[]> {
     for (const el of Array.from(document.querySelectorAll('.btn'))) {
       const c = el.className;
       const forbidden =
-        /\bbtn-outline\b/.test(c) ||
+        (/\bbtn-outline\b/.test(c) && !/\bbtn-error\b/.test(c)) ||
         /\bbtn-dash\b/.test(c) ||
         (/\bbtn-ghost\b/.test(c) && /\bbtn-(primary|secondary|accent|neutral|info|success|warning|error)\b/.test(c));
       if (forbidden) bad.push(`${el.tagName.toLowerCase()}.${c}`);

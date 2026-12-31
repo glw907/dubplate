@@ -15,7 +15,8 @@ An `error` renders between the legend and the answers, GOV.UK's place
 for it, and a `hint` after them. The radio group and each radio carry
 both lines as their description, so the error is read wherever focus
 lands, and the group carries an error as `aria-invalid`: ARIA gives that
-state to the radio group, never the radio. `children` renders last, for
+state to the radio group, never the radio. An answer's own
+`description` is read with its radio, after those lines. `children` renders last, for
 a follow-on field that belongs to the same question.
 
 With `multiple` any number of answers may be chosen, none included, and
@@ -34,6 +35,8 @@ answers, since it says what choosing one does.
     value: string;
     label: string;
     icon?: IconName;
+    /** What choosing it means, under its label. A `multiple` group draws none. */
+    description?: string;
   }
 
   /** One answer is asked for, or with `multiple` any number of them. */
@@ -88,6 +91,8 @@ answers, since it says what choosing one does.
   const hintId = $derived(`${name}-hint`);
   const errorId = $derived(`${name}-error`);
   const describedBy = $derived([error ? errorId : '', hint ? hintId : ''].filter(Boolean).join(' ') || undefined);
+
+  const descriptionId = (choice: Choice): string => `${name}-${choice.value}-description`;
 </script>
 
 {#snippet hintLine()}
@@ -131,11 +136,19 @@ answers, since it says what choosing one does.
             value={choice.value}
             {required}
             {disabled}
-            aria-describedby={describedBy}
+            aria-labelledby={choice.description ? `${descriptionId(choice)}-label` : undefined}
+            aria-describedby={choice.description ? [describedBy, descriptionId(choice)].filter(Boolean).join(' ') : describedBy}
             bind:group={value}
           />
           {#if choice.icon}<Icon name={choice.icon} size={18} />{/if}
-          <span>{choice.label}</span>
+          {#if choice.description}
+            <span class="min-w-0 flex-1 py-2 leading-normal">
+              <span id={`${descriptionId(choice)}-label`} class="block font-semibold">{choice.label}</span>
+              <span id={descriptionId(choice)} class="block font-normal text-base-content/80 text-pretty">{choice.description}</span>
+            </span>
+          {:else}
+            <span>{choice.label}</span>
+          {/if}
           <span class="choice-check"><Icon name="check" size={18} /></span>
         </label>
       {/each}

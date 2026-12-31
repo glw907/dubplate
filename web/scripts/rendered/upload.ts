@@ -27,7 +27,6 @@ import {
   KINDS,
   LIST,
   NAMES,
-  NO_MATCH,
   READY,
   REFUSED,
   SENDING,
@@ -38,7 +37,7 @@ import {
   WRONG
 } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { guardedRow, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { focused, guardedRow, press, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
 const IPHONE_UA =
@@ -1373,9 +1372,9 @@ async function sendingRows(kit: Kit): Promise<void> {
   // top past the focused Cancel; the last takes the focused row's own
   // Cancel away, and then the row itself, and focus goes to the row and
   // then to the heading, never the page. Then, with two uploads listed, a
-  // refusal of the second keeps focus on the first's Cancel. Last, "Fix the
-  // names and upload again" takes its own row away with others still listed,
-  // and focus goes to the picker button. Every answer is a fixture, and the
+  // refusal of the second keeps focus on the first's Cancel. Last, "Cancel
+  // the upload" under Decide takes its own row away, the last of those
+  // listed, and focus goes to the heading. Every answer is a fixture, and the
   // page's own 3-second refresh reads it.
   await guardedRow(kit, 'upload/refresh-keeps-focus', async (context) => {
     await interceptList(context, 'resume');
@@ -1432,20 +1431,20 @@ async function sendingRows(kit: Kit): Promise<void> {
     states[FIXTURE.pushedBack] = 'pushed_back';
     const notFound = rowOf(page, FIXTURE.pushedBack);
     await decide(notFound);
-    await notFound.getByRole('button', { name: NO_MATCH.otherWays, exact: true }).click({ timeout: SEND_MS });
-    const fixNames = notFound.getByRole('button', { name: NO_MATCH.fixNames, exact: true });
-    await fixNames.focus();
+    await pickMove(notFound, 'Cancel the upload');
+    await notFound.getByRole('button', { name: 'Cancel the upload', exact: true }).focus();
     await page.keyboard.press('Enter');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel the upload', exact: true }).click();
     const fixed = await notFound.waitFor({ state: 'detached', timeout: SEND_MS }).then(() => true, () => false);
     await page.waitForFunction(() => document.activeElement !== document.body, undefined, { timeout: WAIT_MS }).catch(() => undefined);
     // Long enough for a late move of focus to show.
     await page.waitForTimeout(250);
     const remaining = await uploadRowsOf(page).count();
-    const picker = await focusOn();
+    const heading = await focusOn();
     return {
       fixture: ok && moved && swapped && fixed && remaining === 2,
-      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && keptOfTwo && picker === 'upload-choose' && unexpected.length === 0,
-      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; of two rows ${json(pair)}, Cancel focused ${keptOfTwo}; names to fix, row gone ${fixed} of ${remaining} left, focus on ${json(picker)}; console ${json(unexpected)}`
+      property: kept.every(Boolean) && landed === `upload-${middle}` && left && after === 'uploads-heading' && keptOfTwo && heading === 'uploads-heading' && unexpected.length === 0,
+      detail: `${detail}; reads ${reads}; row order ${json(orders)}; the same Cancel focused ${json(kept)}; with Cancel gone, focus on ${json(landed)}; row gone ${left}, focus on ${json(after)}; of two rows ${json(pair)}, Cancel focused ${keptOfTwo}; canceled under Decide, row gone ${fixed}, ${remaining} left, focus on ${json(heading)}; console ${json(unexpected)}`
     };
   });
 
@@ -1858,6 +1857,98 @@ async function decide(row: Locator): Promise<void> {
   await row.getByRole('button', { name: 'Decide', exact: true }).click({ timeout: SEND_MS });
 }
 
+/** Picks the choice `label` of an open Decide panel. */
+async function pickMove(row: Locator, label: string): Promise<void> {
+  await row.getByRole('radio', { name: label, exact: true }).click({ timeout: SEND_MS });
+}
+
+/**
+ * Whether `row` goes to `status` with no refusal on the way. The list's
+ * next refresh would bring the status too, but only after the refusal
+ * had shown.
+ */
+async function wentTo(row: Locator, status: string): Promise<boolean> {
+  const arrived = row.getByText(status, { exact: true });
+  const refusal = row.locator('.alert, .text-ink-error');
+  await arrived.or(refusal).first().waitFor({ timeout: WAIT_MS });
+  return (await arrived.isVisible()) && (await refusal.count()) === 0;
+}
+
+/** A submission as the server answers it, by the fields these rows set. */
+type Wire = Record<string, unknown> & { submission_id: string; state: string };
+
+type DecideOp = 'ask_admin' | 'name_release' | 'route_unlisted' | 'cancel_submission';
+
+/** How a stood-up operation answers: its fixture, held for `holdMs`, and what the upload then is. */
+interface DecideAnswer {
+  fixture?: string;
+  /** Refuses with this code alone, as the server does where it names no reason. */
+  refuse?: string;
+  holdMs?: number;
+  /** The fields an accepted post changes, or `gone` once it is canceled. */
+  then?: Partial<Wire> | 'gone';
+}
+
+/** The status `internal/ops/opshttp` gives each code the fixtures hold. */
+const CODE_STATUS: Record<string, number> = { invalid_request: 400, conflict: 409, unavailable: 503 };
+
+/** The pushed-back fixture's upload under the id of its own numbered `n`. */
+const PUSHED: Wire = JSON.parse(await readFile(fixturePath('get_submission', 'perry-pushed'), 'utf8')) as Wire;
+const waiting = (n: number): Wire => ({ ...PUSHED, submission_id: fixtureId(0x40 + n) });
+/** The fixture's upload that waits for an admin. */
+const asked = async (): Promise<Wire> => JSON.parse(await readFile(fixturePath('get_submission', 'pablo-asked'), 'utf8')) as Wire;
+
+/**
+ * Opens the page over `uploads`, listed in that order. The list, each
+ * read, and the four operations of Decide are answered here, and the
+ * pictures from the quiet fixture; the sign-in
+ * and the page are the real server's. `answers` is read at each post, so
+ * a row can change what comes next, and `posted` keeps every body as it
+ * was sent.
+ */
+async function openStoodUp(kit: Kit, context: BrowserContext, uploads: Wire[], answers: Partial<Record<DecideOp, DecideAnswer>>) {
+  const byId = new Map(uploads.map((u) => [u.submission_id, u]));
+  const quiet = JSON.parse(await readFile(fixturePath('get_submission_pictures', 'quiet'), 'utf8')) as unknown;
+  const posted: Record<DecideOp, string[]> = { ask_admin: [], name_release: [], route_unlisted: [], cancel_submission: [] };
+  /** Moves an upload on without the page, as an admin does. */
+  const change = (id: string, fields: Partial<Wire>): void => {
+    const now = byId.get(id);
+    if (now) byId.set(id, { ...now, ...fields });
+  };
+  const fulfill = (route: Route, status: number, body: unknown) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await context.route('**/api/v1/list_submissions', (route) => fulfill(route, 200, { submissions: [...byId.values()] }));
+  await context.route('**/api/v1/get_submission', (route) => {
+    const id = submissionIdOf(route);
+    return fulfill(route, 200, byId.get(id) ?? { ...uploads.find((u) => u.submission_id === id), state: 'cancelled' });
+  });
+  await context.route('**/api/v1/get_submission_pictures', (route) => fulfill(route, 200, quiet));
+  for (const op of Object.keys(posted) as DecideOp[]) {
+    await context.route(`**/api/v1/${op}`, async (route) => {
+      posted[op].push(route.request().postData() ?? '');
+      const { fixture, refuse, holdMs = 0, then } = answers[op] ?? {};
+      const id = submissionIdOf(route);
+      await new Promise((resolve) => setTimeout(resolve, holdMs));
+      const stored = fixture ? (JSON.parse(await readFile(fixturePath(op, fixture), 'utf8')) as Record<string, unknown>) : null;
+      const answer = refuse ? { error: { code: refuse } } : stored;
+      const read = byId.get(id);
+      if (read && then === 'gone') byId.delete(id);
+      else if (typeof then === 'object') change(id, then);
+      const code = (answer?.error as { code: string } | undefined)?.code;
+      if (code) return fulfill(route, CODE_STATUS[code], answer);
+      if (op === 'cancel_submission') return fulfill(route, 200, { ...read, state: 'cancelled' });
+      return fulfill(route, 200, op === 'route_unlisted' ? { ...answer, submission_id: id } : answer);
+    });
+  }
+  const refused = (text: string, url: string): boolean => /\/api\/v1\/(name_release|route_unlisted|ask_admin|cancel_submission)$/.test(url) && /status of (400|409|503)/.test(text);
+  const opened = await openUntracked(kit, context, (t, u) => TUS_NOISE(t, u) || refused(t, u), false);
+  const shown = await uploadRowsOf(opened.page).nth(uploads.length - 1).waitFor({ timeout: WAIT_MS }).then(() => true, () => false);
+  return { ...opened, ok: opened.ok && shown, detail: `${opened.detail}; ${uploads.length} rows shown ${shown}`, posted, change };
+}
+
+/** Whether the polite live region comes to say `text`. */
+const says = (page: Page, text: string): Promise<boolean> => shows(page.locator('#announce-polite'), text);
+
 /** Moves a refusal to "Earlier". */
 async function dismissRow(page: Page, id: string): Promise<void> {
   await rowOf(page, id).getByRole('button', { name: REFUSED.dismiss, exact: true }).click({ timeout: SEND_MS });
@@ -1933,17 +2024,41 @@ const verdictCaptures: PageCapture[] = [
     return { reached: found && note, detail: `uploads asked about, handed back, turned away, and under a chosen release; release line ${found}; note ${note}` };
   }),
   journeyScene('upload-push-back-published', { list: 'push-back' }, async (page) => {
-    await decide(rowOf(page, FIXTURE.pushedBack));
-    await page.getByRole('button', { name: NO_MATCH.otherWays }).click();
-    const more = await shows(page, NO_MATCH.publishedMore);
-    return { reached: more, detail: `"It's a published album" unfolded; other fixes shown ${more}` };
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
+    await pickMove(row, 'It’s a published album');
+    const field = await row.getByLabel('MusicBrainz release', { exact: true }).isVisible();
+    return { reached: field, detail: `the published choice picked; its address field shown ${field}` };
   }),
   journeyScene('upload-push-back-unlisted', { list: 'push-back' }, async (page) => {
-    await decide(rowOf(page, FIXTURE.pushedBack));
-    await rowOf(page, FIXTURE.pushedBack).getByRole('button', { name: NO_MATCH.addUnlisted }).click();
-    const form = await shows(page, NO_MATCH.formWhat);
-    return { reached: form, detail: `the unlisted form open; shown ${form}` };
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
+    await pickMove(row, 'It isn’t a published album');
+    const artist = await row.getByLabel(NAMES.artist, { exact: true }).isVisible();
+    return { reached: artist, detail: `the unpublished choice picked; its names shown ${artist}` };
   }),
+  {
+    id: 'upload-decide-ask',
+    async arrange(context, kit) {
+      const [asks, picks, open] = [waiting(1), waiting(2), waiting(3)];
+      const { page, ok, detail, unexpected } = await openStoodUp(kit, context, [asks, picks, open], {});
+      for (const one of [asks, picks, open]) await decide(rowOf(page, one.submission_id));
+      await pickMove(rowOf(page, asks.submission_id), 'Ask an admin');
+      await pickMove(rowOf(page, picks.submission_id), 'Cancel the upload');
+      const note = await rowOf(page, asks.submission_id).getByLabel(/^Note for the admin/).isVisible();
+      const cancel = await rowOf(page, picks.submission_id).getByRole('button', { name: 'Cancel the upload', exact: true }).isVisible();
+      return { page, ok: ok && note && cancel && unexpected.length === 0, detail: `${detail}; "Ask an admin" with its note ${note}, "Cancel the upload" ${cancel}, and nothing picked; console ${json(unexpected)}` };
+    }
+  },
+  {
+    id: 'upload-cancel-dialog',
+    async arrange(context, kit) {
+      const { page, ok, detail, unexpected } = await openStoodUp(kit, context, [await asked()], {});
+      await press(rowOf(page, FIXTURE.asked), LIST.cancel);
+      const open = await page.getByRole('alertdialog').isVisible();
+      return { page, ok: ok && open && unexpected.length === 0, detail: `${detail}; the cancel dialog open ${open}; console ${json(unexpected)}` };
+    }
+  },
   journeyScene('upload-rejected', { list: 'rejected' }, async (page) => {
     const counted = await shows(page, MISTY_LINE);
     const twin = await shows(page, REFUSED.duplicate);
@@ -2275,7 +2390,7 @@ async function verdictRows(kit: Kit): Promise<void> {
     };
   });
 
-  // "Add as unlisted music" opens the form filled from the names the
+  // Under Decide, "It isn’t a published album" opens the form filled from the names the
   // server read; the member changes the album and adds a year, and the
   // post carries those literals. The row reads as on its way into
   // Unlisted music. The operation itself is held by its own Go tests.
@@ -2287,13 +2402,13 @@ async function verdictRows(kit: Kit): Promise<void> {
     });
     const row = rowOf(page, FIXTURE.pushedBack);
     await decide(row);
-    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    await pickMove(row, 'It isn’t a published album');
     const artist = row.getByLabel(NAMES.artist, { exact: true });
     const filledArtist = await artist.inputValue();
     const filledAlbum = await row.getByLabel(NAMES.album, { exact: true }).inputValue();
     await row.getByLabel(NAMES.album, { exact: true }).fill('Black Ark Dubplates');
     await row.getByLabel(new RegExp(`^${NAMES.year}`)).fill('1978');
-    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    await row.getByRole('button', { name: 'Add the album', exact: true }).click();
     const done = await shows(row, STATUS_LINES.acceptedUnlisted);
     const want = { submission_id: FIXTURE.pushedBack, entered_artist: 'Lee “Scratch” Perry', entered_album: 'Black Ark Dubplates', entered_year: 1978 };
     const body = posted.route_unlisted[0] ?? {};
@@ -2316,8 +2431,8 @@ async function verdictRows(kit: Kit): Promise<void> {
     );
     const row = rowOf(page, FIXTURE.pushedBack);
     await decide(row);
-    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
-    await row.getByRole('button', { name: NO_MATCH.addUnlisted, exact: true }).click();
+    await pickMove(row, 'It isn’t a published album');
+    await row.getByRole('button', { name: 'Add the album', exact: true }).click();
     const line = await shows(row, API_DETAILS.invalid_entered_artist);
     const field = await row.getByLabel(NAMES.artist, { exact: true }).evaluate((el) => {
       const describedBy = el.getAttribute('aria-describedby') ?? '';
@@ -2339,6 +2454,307 @@ async function verdictRows(kit: Kit): Promise<void> {
         waits &&
         unexpected.length === 0,
       detail: `${detail}; posted ${posted.route_unlisted.length}; error line ${line}; field ${json(field)}; still pushed back ${waits}; console ${json(unexpected)}`
+    };
+  });
+
+  // Each choice under Decide sends its one request and says what came of
+  // it, and no send button stands before a choice. The bodies are compared
+  // as the text the page posted, so an empty note or year would show.
+  await guardedRow(kit, 'upload/decide-each', async (context) => {
+    const uploads = [1, 2, 3, 4, 5].map(waiting);
+    const [named, unlisted, blank, noted, canceled] = uploads.map((u) => u.submission_id);
+    const { page, ok, detail, unexpected, posted } = await openStoodUp(kit, context, uploads, {
+      name_release: { fixture: 'checking', then: { state: 'matching', named_release: { release_id: 'c0ffee00-0000-4000-8000-00000000000a' }, expires_at: undefined } },
+      route_unlisted: { fixture: 'to-unlisted', then: { state: 'accepted', route: 'unlisted', album: 'Black Ark Dubplates', expires_at: undefined } },
+      ask_admin: { fixture: 'sent', then: { state: 'asked', ask: { asked_at: '2026-12-11T20:36:12Z', note: '' }, expires_at: undefined } },
+      cancel_submission: { then: 'gone' }
+    });
+    const early: number[] = [];
+    const open = async (id: string, choice: string): Promise<Locator> => {
+      const row = rowOf(page, id);
+      await decide(row);
+      early.push(await row.locator('button[type="submit"]').count());
+      await pickMove(row, choice);
+      return row;
+    };
+    const said: Record<string, boolean> = {};
+
+    let row = await open(named, 'It’s a published album');
+    await row.getByLabel('MusicBrainz release', { exact: true }).fill('https://musicbrainz.org/release/c0ffee00-0000-4000-8000-00000000000a');
+    await press(row, 'Check this release');
+    said.release = (await says(page, 'Checking the release you chose.')) && (await shows(row, 'Checking the release you chose'));
+
+    row = await open(unlisted, 'It isn’t a published album');
+    await row.getByLabel(NAMES.album, { exact: true }).fill('Black Ark Dubplates');
+    await press(row, 'Add the album');
+    said.unlisted = await says(page, 'Black Ark Dubplates is being added.');
+
+    row = await open(blank, 'Ask an admin');
+    await row.getByLabel(/^Note for the admin/).fill('   ');
+    await press(row, 'Send to an admin');
+    said.ask = await says(page, 'Sent to the admins. The answer shows up here.');
+
+    row = await open(noted, 'Ask an admin');
+    const max = await row.getByLabel(/^Note for the admin/).getAttribute('maxlength');
+    await row.getByLabel(/^Note for the admin/).fill('It’s a <b>live</b> tape.');
+    await press(row, 'Send to an admin');
+    const askedAgain = await row.getByRole('button', { name: 'Decide', exact: true }).waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+
+    row = await open(canceled, 'Cancel the upload');
+    await press(row, 'Cancel the upload');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel the upload', exact: true }).click();
+    said.cancel = await says(page, 'Canceled the upload.');
+
+    const want: Record<DecideOp, string[]> = {
+      ask_admin: [`{"submission_id":"${blank}"}`, `{"submission_id":"${noted}","note":"It’s a <b>live</b> tape."}`],
+      name_release: [`{"submission_id":"${named}","release":"https://musicbrainz.org/release/c0ffee00-0000-4000-8000-00000000000a"}`],
+      route_unlisted: [`{"submission_id":"${unlisted}","entered_artist":"Lee “Scratch” Perry","entered_album":"Black Ark Dubplates"}`],
+      cancel_submission: [`{"submission_id":"${canceled}"}`]
+    };
+    return {
+      fixture: ok,
+      property: same(posted, want) && Object.values(said).every(Boolean) && askedAgain && max === '1000' && same(early, [0, 0, 0, 0, 0]) && unexpected.length === 0,
+      detail: `${detail}; posted ${json(posted)}, want ${json(want)}; said ${json(said)}; second ask taken ${askedAgain}; note holds ${max}; send buttons before a choice ${json(early)}; console ${json(unexpected)}`
+    };
+  });
+
+  // Each answer is held for a second, with the send button pressed again
+  // meanwhile: one request a choice, and focus stays on the button, which
+  // keeps its words.
+  await guardedRow(kit, 'upload/decide-once', async (context) => {
+    const uploads = [1, 2, 3, 4].map(waiting);
+    const { page, ok, detail, unexpected, posted } = await openStoodUp(kit, context, uploads, {
+      name_release: { fixture: 'checking', holdMs: 1000, then: { state: 'matching', expires_at: undefined } },
+      route_unlisted: { fixture: 'to-unlisted', holdMs: 1000, then: { state: 'accepted', route: 'unlisted', expires_at: undefined } },
+      ask_admin: { fixture: 'sent', holdMs: 1000, then: { state: 'asked', ask: { asked_at: '2026-12-11T20:36:12Z', note: '' }, expires_at: undefined } },
+      cancel_submission: { holdMs: 1000, then: 'gone' }
+    });
+    const choices: [op: DecideOp, choice: string, send: string][] = [
+      ['name_release', 'It’s a published album', 'Check this release'],
+      ['route_unlisted', 'It isn’t a published album', 'Add the album'],
+      ['ask_admin', 'Ask an admin', 'Send to an admin'],
+      ['cancel_submission', 'Cancel the upload', 'Cancel the upload']
+    ];
+    const seen: unknown[] = [];
+    for (const [i, [op, choice, send]] of choices.entries()) {
+      const row = rowOf(page, uploads[i].submission_id);
+      await decide(row);
+      await pickMove(row, choice);
+      if (op === 'name_release') await row.getByLabel('MusicBrainz release', { exact: true }).fill('https://musicbrainz.org/release/c0ffee00-0000-4000-8000-00000000000a');
+      const button = row.getByRole('button', { name: send, exact: true });
+      await button.focus();
+      await page.keyboard.press('Enter');
+      if (op === 'cancel_submission') await page.getByRole('alertdialog').getByRole('button', { name: send, exact: true }).click();
+      await row.locator('button[type="submit"][aria-disabled="true"]').waitFor({ timeout: WAIT_MS });
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      const during = await page.evaluate(() => ({ focus: document.activeElement?.textContent?.trim(), spins: document.activeElement?.querySelector('.loading') !== null, dialog: document.querySelector('dialog[open]') !== null }));
+      const settled = await row.locator('form').waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+      seen.push([op, posted[op].length, during, settled]);
+    }
+    const want = choices.map(([op, , send]) => [op, 1, { focus: send, spins: true, dialog: false }, true]);
+    return {
+      fixture: ok,
+      property: same(seen, want) && unexpected.length === 0,
+      detail: `${detail}; requests, focus while held, and form gone ${json(seen)}, want ${json(want)}; console ${json(unexpected)}`
+    };
+  });
+
+  // A refused address keeps the form: its line stands under the field,
+  // which is described by it and has focus with the address still typed,
+  // and goes on the next key. The two that say nothing about the address
+  // show as the form's notice. Last, an upload that stopped waiting is
+  // read again, and its row says where it went, whether or not the server
+  // names the reason.
+  await guardedRow(kit, 'upload/decide-refusals', async (context) => {
+    const [upload, names] = [waiting(1), waiting(2)];
+    const answers: Partial<Record<DecideOp, DecideAnswer>> = {
+      route_unlisted: { refuse: 'conflict', then: { state: 'accepted', route: 'unlisted', expires_at: undefined } }
+    };
+    const { page, ok, detail, unexpected } = await openStoodUp(kit, context, [upload, names], answers);
+    const row = rowOf(page, upload.submission_id);
+    const typed = 'https://musicbrainz.org/release/c0ffee00-0000-4000-8000-00000000000b';
+    const field = row.getByLabel('MusicBrainz release', { exact: true });
+    const send = row.getByRole('button', { name: 'Check this release', exact: true });
+    await decide(row);
+    await pickMove(row, 'It’s a published album');
+    const lines: [fixture: string, line: string][] = [
+      ['not-a-release-link', 'That isn’t a MusicBrainz release address. Copy it from the release’s page. It starts with https://musicbrainz.org/release/.'],
+      ['no-such-release', 'MusicBrainz has no release at that address. Check that you copied all of it.'],
+      ['release-weak', 'That release doesn’t match your files closely enough to add them under it. Check that it’s the same edition, or ask an admin.'],
+      ['release-held', 'That release is already in this library.'],
+      ['wrong-count', 'That release doesn’t match your files. It has 14 tracks, and the upload has 12.']
+    ];
+    const wrong: unknown[] = [];
+    for (const [fixture, line] of lines) {
+      answers.name_release = { fixture };
+      await field.fill(typed);
+      await send.click();
+      const shown = await shows(row, line);
+      const at = await field.evaluate((el: HTMLInputElement) => ({
+        invalid: el.getAttribute('aria-invalid'),
+        described: (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.trim() ?? ''),
+        focused: document.activeElement === el,
+        value: el.value
+      }));
+      await page.keyboard.press('End');
+      await page.keyboard.type('x');
+      const after = { left: await row.getByText(line, { exact: true }).count(), invalid: await field.getAttribute('aria-invalid') };
+      if (!shown || at.invalid !== 'true' || !at.described.includes(line) || !at.focused || at.value !== typed || after.left !== 0 || after.invalid !== null) {
+        wrong.push({ fixture, shown, at, after });
+      }
+    }
+    for (const [fixture, line] of [
+      ['musicbrainz-unreachable', 'dubplate can’t reach MusicBrainz right now. Try again in a few minutes.'],
+      ['busy', 'That didn’t go through. Try again.']
+    ]) {
+      answers.name_release = { fixture };
+      await field.fill(typed);
+      await send.click();
+      const shown = await shows(row.locator('.alert'), line);
+      const at = { invalid: await field.getAttribute('aria-invalid'), value: await field.inputValue(), times: await row.getByText(line, { exact: true }).count() };
+      if (!shown || !same(at, { invalid: null, value: typed, times: 1 })) wrong.push({ fixture, shown, at });
+    }
+    answers.name_release = { fixture: 'not-waiting', then: { state: 'accepted', route: 'unlisted', expires_at: undefined } };
+    await send.click();
+    const moved = await wentTo(row, STATUS_LINES.acceptedUnlisted);
+    const form = await row.locator('form').count();
+    const other = rowOf(page, names.submission_id);
+    await decide(other);
+    await pickMove(other, 'It isn’t a published album');
+    await press(other, 'Add the album');
+    const namesMoved = (await wentTo(other, STATUS_LINES.acceptedUnlisted)) && (await other.locator('form').count()) === 0;
+    return {
+      fixture: ok,
+      property: wrong.length === 0 && moved && namesMoved && form === 0 && unexpected.length === 0,
+      detail: `${detail}; refusals that did not hold ${json(wrong)}; read again once it stopped waiting ${moved}, and after a refusal with no reason ${namesMoved}, forms left ${form}; console ${json(unexpected)}`
+    };
+  });
+
+  // Decide moves focus to its first choice, and Close back to Decide. A
+  // canceled row hands focus to the next row's first control, and the last
+  // one to the heading. Enter on a radio sends too, and a refusal leaves
+  // focus on the send button.
+  await guardedRow(kit, 'upload/decide-focus', async (context) => {
+    const [stays, goes] = [waiting(1), waiting(2)];
+    const { page, ok, detail, unexpected } = await openStoodUp(kit, context, [stays, goes, await asked()], { cancel_submission: { then: 'gone' }, ask_admin: { refuse: 'unavailable', holdMs: 500 } });
+    const focus = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const text = el instanceof HTMLInputElement ? el.closest('label')?.querySelector('span span, span')?.textContent : (el?.getAttribute('aria-label') ?? el?.textContent);
+        return `${el?.closest('[id^="upload-"]')?.id ?? el?.id ?? ''} ${el?.tagName} ${text?.trim()}`;
+      });
+    const row = rowOf(page, goes.submission_id);
+    await decide(row);
+    await page.waitForTimeout(100);
+    const first = await focused(row.getByRole('radio').first());
+    await row.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.waitForTimeout(100);
+    const back = await row.getByRole('button', { name: 'Decide', exact: true }).evaluate((el) => document.activeElement === el && el.getAttribute('aria-expanded') === 'false');
+    await decide(row);
+    await pickMove(row, 'Cancel the upload');
+    const confirm = async (from: Locator, name: string, id: string): Promise<string> => {
+      await from.getByRole('button', { name, exact: true }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel the upload', exact: true }).click();
+      await rowOf(page, id).waitFor({ state: 'detached', timeout: WAIT_MS });
+      // Long enough for a late move of focus to show.
+      await page.waitForTimeout(250);
+      return focus();
+    };
+    const next = await confirm(row, 'Cancel the upload', goes.submission_id);
+    const last = await confirm(rowOf(page, FIXTURE.asked), LIST.cancel, FIXTURE.asked);
+    const left = await uploadRowsOf(page).count();
+    const other = rowOf(page, stays.submission_id);
+    await decide(other);
+    await pickMove(other, 'Ask an admin');
+    await other.getByRole('radio', { name: 'Ask an admin', exact: true }).press('Enter');
+    await other.locator('.alert').waitFor({ timeout: WAIT_MS });
+    const entered = await focused(other.getByRole('button', { name: 'Send to an admin', exact: true }));
+    return {
+      fixture: ok && left === 1,
+      property: first && back && entered && next.startsWith(`upload-${FIXTURE.asked} BUTTON`) && last.startsWith('uploads-heading ') && unexpected.length === 0,
+      detail: `${detail}; opened on its first choice ${first}; closed to Decide ${back}; canceled with a row after it, focus on ${json(next)}; canceled last, focus on ${json(last)}; ${left} row left; sent from the radio and refused, focus on the send button ${entered}; console ${json(unexpected)}`
+    };
+  });
+
+  // Canceling an upload that waits on a person asks first, with "Keep it"
+  // focused and the dialog described by what canceling does. An upload
+  // still being sent ends at once, with no dialog, so it never takes focus
+  // on its Cancel from the row before it. The dialog closes by itself when
+  // the upload moves on, and a cancel refused with no reason shows where
+  // the upload went.
+  await guardedRow(kit, 'upload/cancel-asks', async (context) => {
+    const first = await asked();
+    const sending: Wire = { ...LISTED, submission_id: FIXTURE.uploading, state: 'uploading' };
+    await context.addInitScript(() => {
+      addEventListener('DOMContentLoaded', () => {
+        const open = HTMLDialogElement.prototype.showModal;
+        HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+          document.documentElement.dataset.dialogs = String(Number(document.documentElement.dataset.dialogs ?? 0) + 1);
+          open.call(this);
+        };
+      });
+    });
+    const [answered, taken] = [5, 6].map((n) => ({ ...first, submission_id: fixtureId(0x40 + n) }));
+    const answers: Partial<Record<DecideOp, DecideAnswer>> = { cancel_submission: { then: 'gone' } };
+    const { page, ok, detail, unexpected, posted, change } = await openStoodUp(kit, context, [first, sending, answered, taken], answers);
+    const cancel = rowOf(page, FIXTURE.asked).getByRole('button', { name: LIST.cancel, exact: true });
+    const dialog = page.getByRole('alertdialog');
+    await cancel.click();
+    const opened = await dialog.evaluate((el) => ({
+      name: document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent,
+      description: document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent,
+      buttons: Array.from(el.querySelectorAll('button'), (b) => b.textContent),
+      focus: document.activeElement?.textContent,
+      outlined: el.querySelector('button:last-child')?.matches('.btn-error.btn-outline')
+    }));
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'hidden', timeout: WAIT_MS });
+    await page.waitForTimeout(250);
+    const kept = { sent: posted.cancel_submission.length, back: await focused(cancel) };
+    await cancel.click();
+    await dialog.getByRole('button', { name: 'Cancel the upload', exact: true }).click();
+    const gone = await rowOf(page, FIXTURE.asked).waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+    const afterAsked = [...posted.cancel_submission];
+    await page.waitForTimeout(250);
+    const passed = await focused(rowOf(page, FIXTURE.uploading));
+    await rowOf(page, FIXTURE.uploading).getByRole('button', { name: LIST.cancel, exact: true }).click();
+    const ended = await rowOf(page, FIXTURE.uploading).waitFor({ state: 'detached', timeout: WAIT_MS }).then(() => true, () => false);
+    const dialogs = await page.evaluate(() => document.documentElement.dataset.dialogs);
+    const accepted = { state: 'accepted', route: 'unlisted', ask: undefined, expires_at: undefined };
+    await press(rowOf(page, answered.submission_id), LIST.cancel);
+    await dialog.waitFor({ timeout: WAIT_MS });
+    change(answered.submission_id, accepted);
+    await dialog.waitFor({ state: 'hidden', timeout: WAIT_MS });
+    await page.waitForTimeout(250);
+    const overtaken = { sent: posted.cancel_submission.length, onRow: await focused(rowOf(page, answered.submission_id)) };
+    answers.cancel_submission = { refuse: 'conflict', then: accepted };
+    await press(rowOf(page, taken.submission_id), LIST.cancel);
+    await press(dialog, 'Cancel the upload');
+    const went = await wentTo(rowOf(page, taken.submission_id), STATUS_LINES.acceptedUnlisted);
+    await page.waitForTimeout(250);
+    const refusedCancel = { sent: posted.cancel_submission.length, went, onRow: await focused(rowOf(page, taken.submission_id)) };
+    const want = {
+      name: 'Cancel “Rockers Dubplates”?',
+      description: 'dubplate deletes the uploaded files. Your own copies stay where they are.',
+      buttons: ['Keep it', 'Cancel the upload'],
+      focus: 'Keep it',
+      outlined: true
+    };
+    return {
+      fixture: ok,
+      property:
+        same(opened, want) &&
+        same(kept, { sent: 0, back: true }) &&
+        gone &&
+        same(afterAsked, [`{"submission_id":"${FIXTURE.asked}"}`]) &&
+        ended &&
+        passed &&
+        dialogs === '2' &&
+        same(overtaken, { sent: 2, onRow: true }) &&
+        same(refusedCancel, { sent: 3, went: true, onRow: true }) &&
+        unexpected.length === 0,
+      detail: `${detail}; dialog ${json(opened)}, want ${json(want)}; after "Keep it" ${json(kept)}; canceled ${gone} by ${json(afterAsked)}; focus passed to the sending row and not its Cancel ${passed}; the sending one ended ${ended}, ${dialogs} dialogs opened by then; one moved on under its dialog ${json(overtaken)}; one refused with no reason ${json(refusedCancel)}; console ${json(unexpected)}`
     };
   });
 

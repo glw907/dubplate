@@ -11,7 +11,7 @@ none of them. Past the bytes, a check that didn't finish and a lookup
 that couldn't run each offer one try again and Cancel the upload; a
 stalled step says nothing needs doing; and a refusal gives its reasons
 (`Refused`). An album that waits on the member says why under its names,
-and Decide opens its fixes (`NoMatch`). One that waits on an admin can
+and Decide opens what can happen to it (`DecideForm`). One that waits on an admin can
 be cancelled, and one an admin turned away can be dismissed. A person's
 note is drawn as text. An accepted or admitted row holds its pictures, and an
 album that went in with tracks missing lists them in its panel, each
@@ -21,11 +21,12 @@ each action is described by the album's name, so rows' buttons tell
 apart.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { DECIDED, INCOMPLETE, LIST, REFUSED, SENDING, WAITING } from '#lib/copy/upload.js';
+  import DecideForm from '../DecideForm.svelte';
   import RowPictures from '../RowPictures.svelte';
-  import { isFound, type Upload } from '../store.svelte.js';
+  import { isFound, uploads, type Upload } from '../store.svelte.js';
   import ListRow from '#lib/components/ListRow.svelte';
-  import NoMatch from './NoMatch.svelte';
   import NotKept from './NotKept.svelte';
   import Refused from './Refused.svelte';
   import Sleeve from '#lib/components/Sleeve.svelte';
@@ -37,22 +38,23 @@ apart.
     onresume: (row: Upload) => void;
     /** Binds files picked again to a paused row. */
     onpick: (row: Upload, files: File[]) => void;
-    /** Ends the row's upload. */
-    oncancel: (row: Upload) => void;
+    /** Ends the row's upload, asked for by the button `opener`. */
+    oncancel: (row: Upload, opener: HTMLElement) => void;
     /** Tries a check or a lookup again. */
     onretry: (row: Upload) => void;
-    /** Ends a pushed-back upload so the member can send it again with fixed names. */
-    onfixnames: (row: Upload) => void;
     /** Moves a refusal to "Earlier". */
     ondismiss: (row: Upload) => void;
     /** Moves focus to the row once an action ends its panel. */
     onsettled: (row: Upload) => void;
   }
 
-  let { row, onresume, onpick, oncancel, onretry, onfixnames, ondismiss, onsettled }: Props = $props();
+  let { row, onresume, onpick, oncancel, onretry, ondismiss, onsettled }: Props = $props();
 
-  /** Whether the member opened the choices of an album that waits on them. */
-  let deciding = $state(false);
+  /** Whether the member opened the choices of an album that waits on them. They close when the album moves on. */
+  let deciding = $derived.by<boolean>(() => {
+    void row.state;
+    return false;
+  });
   /** An upload an admin turned away says so in its words, with no panel of reasons. */
   const byAdmin = $derived(turnedAway(row));
 
@@ -88,6 +90,8 @@ apart.
   const panelId = $derived(`${id}-panel`);
   const missingId = $derived(`${id}-missing`);
 
+  let decide = $state<HTMLButtonElement>();
+
   let input = $state<HTMLInputElement>();
 
   function picked(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -97,20 +101,27 @@ apart.
   }
 
   // Closing the choices while an answer is on its way would drop what the member typed.
-  function toggleDeciding(): void {
-    if (!row.acting) deciding = !deciding;
+  async function toggleDeciding(): Promise<void> {
+    if (row.acting || row.cancelling) return;
+    deciding = !deciding;
+    await tick();
+    if (deciding) document.querySelector<HTMLElement>(`#${panelId} input`)?.focus();
+    else decide?.focus();
   }
 
-  // The next answer, if it comes back to the member, starts with its choices closed.
+  function settled(): void {
+    deciding = false;
+    onsettled(row);
+  }
+
   function lookAgain(): void {
     if (row.acting || row.cancelling) return;
-    deciding = false;
     onretry(row);
   }
 
   // A cancel on its way keeps focus on its button: aria-disabled, not disabled.
-  function cancel(): void {
-    if (!row.cancelling && !row.acting) oncancel(row);
+  function cancel(opener: HTMLElement): void {
+    if (!row.cancelling && !row.acting) oncancel(row, opener);
   }
 </script>
 
@@ -122,7 +133,7 @@ apart.
     class={['btn btn-ghost px-3', !roomy && 'hidden @md:inline-flex']}
     aria-describedby={nameId}
     aria-disabled={row.cancelling}
-    onclick={cancel}
+    onclick={(event) => cancel(event.currentTarget)}
   >
     {LIST.cancel}
   </button>
@@ -133,7 +144,7 @@ apart.
       aria-label={LIST.cancelNarrow}
       aria-describedby={nameId}
       aria-disabled={row.cancelling}
-      onclick={cancel}
+      onclick={(event) => cancel(event.currentTarget)}
     >
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
         <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.25" stroke-linecap="square" />
@@ -150,8 +161,9 @@ apart.
       aria-describedby={nameId}
       aria-expanded={deciding}
       aria-controls={deciding ? panelId : undefined}
-      aria-disabled={row.acting}
-      onclick={toggleDeciding}
+      aria-disabled={row.acting || row.cancelling}
+      bind:this={decide}
+      onclick={() => void toggleDeciding()}
     >
       {DECIDED.decide}
     </button>
@@ -213,7 +225,7 @@ apart.
             class="btn btn-ghost"
             aria-describedby={nameId}
             aria-disabled={row.cancelling || row.acting}
-            onclick={cancel}
+            onclick={(event) => cancel(event.currentTarget)}
           >
             {WAITING.cancelUpload}
           </button>
@@ -221,7 +233,22 @@ apart.
       {:else if outcome.kind === 'slow'}
         <p>{WAITING.slowMore}</p>
       {:else if outcome.kind === 'no-match'}
-        <NoMatch {row} {nameId} onretry={lookAgain} oncancel={cancel} {onfixnames} {onsettled} />
+        <DecideForm
+          {id}
+          {nameId}
+          who="member"
+          artist={row.artist}
+          album={row.album}
+          busy={row.acting || row.cancelling}
+          moves={{
+            release: (address) => uploads.nameRelease(row, address),
+            unlisted: (names) => uploads.routeUnlisted(row, names),
+            ask: (note) => uploads.askAdmin(row, note),
+            cancel
+          }}
+          onsettled={settled}
+          onclose={() => void toggleDeciding()}
+        />
       {:else}
         <Refused {row} {nameId} {ondismiss} />
       {/if}
