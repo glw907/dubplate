@@ -10,6 +10,8 @@
 //   - settings reset: return a setting the store holds to its default
 //   - backup: snapshot the library database and sync it to remote storage
 //   - restore: restore a library snapshot
+//   - snapshot: copy the database and the pictures into a folder while
+//     the server runs
 //   - folder-admit: hand the albums of a folder on disk to the running
 //     server
 //   - unidecode install: build the pinned Unidecode transliteration
@@ -73,7 +75,7 @@ const storeWait = 30 * time.Second
 
 const (
 	exitUnavailable = 69  // EX_UNAVAILABLE: backup integration is disabled
-	exitTempFail    = 75  // EX_TEMPFAIL: another backup or a restore holds the lock
+	exitTempFail    = 75  // EX_TEMPFAIL: another backup, snapshot, or restore holds the lock
 	exitInterrupted = 130 // 128+SIGINT: canceled by a signal or another process
 )
 
@@ -156,6 +158,7 @@ func newRootCmd(environ []string, reg *config.Registry) *cobra.Command {
 		newSettingsCmd(environ, reg),
 		newBackupCmd(environ, reg),
 		newRestoreCmd(environ, reg),
+		newSnapshotCmd(environ, reg),
 		newFolderAdmitCmd(environ, reg),
 		newUnidecodeCmd(environ),
 	)

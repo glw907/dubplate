@@ -414,9 +414,22 @@ func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance s
 	return staged, nil
 }
 
-// backupCopy is BackupCopy once staged is named. It removes staged on
-// any failure after it created it, the maintenance connection's close
-// included.
+// SnapshotTo writes a verified copy of the store to staged, a path in
+// any existing directory, at mode 0600. It keeps [Handle.BackupCopy]'s
+// contract: writers commit across the copy, and staged is refused when
+// it exists or when its directory's filesystem lacks the room, and is
+// removed on a failure. The copy is durable once SnapshotTo returns;
+// staged's directory entry is not until the caller syncs it.
+func (h *Handle) SnapshotTo(ctx context.Context, logger *slog.Logger, staged string) error {
+	if err := h.backupCopy(ctx, logger, staged); err != nil {
+		return fmt.Errorf("snapshot %s: %w", staged, err)
+	}
+	return nil
+}
+
+// backupCopy is the copy BackupCopy and SnapshotTo share. It removes
+// staged on any failure after it created it, the maintenance
+// connection's close included.
 func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged string) (err error) {
 	copied := false
 	defer func() {
@@ -431,7 +444,7 @@ func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged str
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 
-	if err := checkFreeSpace(ctx, db, h.leaf.stagingDir); err != nil {
+	if err := checkFreeSpace(ctx, db, filepath.Dir(staged)); err != nil {
 		return err
 	}
 	if err := stageCopy(ctx, db, staged, h.busyTimeout, h.version); err != nil {

@@ -159,6 +159,18 @@ func TestNewRootCmd_RegistersRestore(t *testing.T) {
 	}
 }
 
+// TestNewRootCmd_RegistersSnapshot proves the root command carries the
+// snapshot verb.
+func TestNewRootCmd_RegistersSnapshot(t *testing.T) {
+	found, _, err := newRootCmd(nil, productionRegistry()).Find([]string{"snapshot"})
+	if err != nil {
+		t.Fatalf("Find(snapshot): %v", err)
+	}
+	if found.Name() != "snapshot" {
+		t.Errorf("Find(snapshot) = %q, want the snapshot verb", found.Name())
+	}
+}
+
 // TestProductionRegistry_RefusesRetiredShadowKey proves a retired
 // DUBPLATE_SHADOW_* key in an otherwise valid environment fails the
 // load as an unknown key, so a stale server.env is refused rather

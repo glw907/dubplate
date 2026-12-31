@@ -608,6 +608,164 @@ func TestBackupCopy_Refusals(t *testing.T) {
 	}
 }
 
+// TestSnapshotTo: the copy an operator asks for lands at the path it
+// names, whole under other writers, and it never stalls them.
+func TestSnapshotTo(t *testing.T) {
+	const stage = "dubplate.db.new"
+
+	t.Run("a looping writer", func(t *testing.T) {
+		old := syscall.Umask(0o022)
+		t.Cleanup(func() { syscall.Umask(old) })
+		h := writeHandle(t, currentStore(t))
+		const populated = 20
+		populateJobs(t, h, populated)
+		staged := filepath.Join(t.TempDir(), stage)
+
+		w := startLoopWriter(h)
+		w.awaitCommits(t, 10)
+		before := w.committed.Load()
+		err := h.SnapshotTo(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), staged)
+		w.finish(t)
+		if err != nil {
+			t.Fatalf("SnapshotTo: %v", err)
+		}
+
+		info, err := os.Stat(staged)
+		if err != nil {
+			t.Fatalf("stat the copy: %v", err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("copy mode = %o, want 0600", mode)
+		}
+		assertVerifiedCopy(t, staged)
+		if got := queryInt(t, staged, "SELECT count(*) FROM jobs"); int64(got) < populated+before {
+			t.Errorf("copy holds %d jobs, want at least the %d committed before it started", got, populated+before)
+		}
+		if got := listDir(t, h.leaf.stagingDir); len(got) != 0 {
+			t.Errorf("staging = %q, want empty", got)
+		}
+	})
+
+	t.Run("an uncommitted write", func(t *testing.T) {
+		h := writeHandle(t, currentStore(t))
+		populateJobs(t, h, 5)
+		other, err := sql.Open(sqliteDriverName, maintenanceDSN(h.path, migrateBusy))
+		if err != nil {
+			t.Fatalf("open second connection: %v", err)
+		}
+		t.Cleanup(func() { _ = other.Close() })
+		tx, err := other.Begin()
+		if err != nil {
+			t.Fatalf("begin on the second connection: %v", err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback() })
+		if _, err := tx.Exec("INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at) VALUES (?, 'marked', 1, 'queued', ?, 'local:test', 1)", id.New(), testInstance); err != nil {
+			t.Fatalf("uncommitted insert: %v", err)
+		}
+		staged := filepath.Join(t.TempDir(), stage)
+
+		var logs bytes.Buffer
+		err = assertWithin(t, 5*time.Second, func() error {
+			return h.SnapshotTo(deadline(t, 30*time.Second), slog.New(slog.NewTextHandler(&logs, nil)), staged)
+		})
+		if err != nil {
+			t.Fatalf("SnapshotTo: %v", err)
+		}
+		assertVerifiedCopy(t, staged)
+		if got := queryInt(t, staged, "SELECT count(*) FROM jobs WHERE kind = 'marked'"); got != 0 {
+			t.Errorf("copy holds %d uncommitted rows, want 0", got)
+		}
+		if got := queryInt(t, staged, "SELECT count(*) FROM jobs WHERE kind = 'backup'"); got != 5 {
+			t.Errorf("copy holds %d committed rows, want 5", got)
+		}
+		if !strings.Contains(logs.String(), "checkpoint blocked") {
+			t.Errorf("logs %q hold no busy checkpoint record", logs.String())
+		}
+	})
+
+	// The handle's 15 s busy timeout is what a checkpoint that waited for
+	// the held reader would cost every writer.
+	t.Run("the checkpoint does not stall writers", func(t *testing.T) {
+		h, err := OpenWrite(deadline(t, 5*time.Second), currentStore(t), 15*time.Second)
+		if err != nil {
+			t.Fatalf("OpenWrite: %v", err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+		populateJobs(t, h, 5)
+		reader, err := sql.Open(sqliteDriverName, readDSN(h.path, migrateBusy))
+		if err != nil {
+			t.Fatalf("open reader: %v", err)
+		}
+		t.Cleanup(func() { _ = reader.Close() })
+		rtx, err := reader.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatalf("begin read: %v", err)
+		}
+		t.Cleanup(func() { _ = rtx.Rollback() })
+		var n int
+		if err := rtx.QueryRow("SELECT count(*) FROM jobs").Scan(&n); err != nil {
+			t.Fatalf("read inside the held transaction: %v", err)
+		}
+
+		var logs bytes.Buffer
+		w := startLoopWriter(h)
+		w.awaitCommits(t, 1)
+		before := w.committed.Load()
+		err = h.SnapshotTo(deadline(t, 60*time.Second), slog.New(slog.NewTextHandler(&logs, nil)), filepath.Join(t.TempDir(), stage))
+		during := w.committed.Load() - before
+		w.finish(t)
+		if err != nil {
+			t.Fatalf("SnapshotTo: %v", err)
+		}
+		if w.stalled.Load() {
+			t.Errorf("a commit outlasted %s while the copy ran, want every one under it", stallBound)
+		}
+		if during == 0 {
+			t.Error("the looping writer committed nothing while the copy ran")
+		}
+		if !strings.Contains(logs.String(), "checkpoint blocked") {
+			t.Errorf("logs %q hold no busy checkpoint record", logs.String())
+		}
+	})
+
+	// Only the target's folder is short of room, so a check that read the
+	// store's own folder would let the copy through.
+	t.Run("the target's folder is one byte short", func(t *testing.T) {
+		h := writeHandle(t, currentStore(t))
+		dir := t.TempDir()
+		need := uint64(queryInt(t, h.path, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size")) + 67108864
+		orig := statfsFunc
+		t.Cleanup(func() { statfsFunc = orig })
+		statfsFunc = func(path string, st *syscall.Statfs_t) error {
+			st.Bavail, st.Frsize = 1<<40, 1
+			if path == dir {
+				st.Bavail = need - 1
+			}
+			return nil
+		}
+
+		err := h.SnapshotTo(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), filepath.Join(dir, stage))
+		assertErrNames(t, err, "free space on "+dir+":",
+			strconv.FormatUint(need-1, 10)+" bytes free", "need "+strconv.FormatUint(need, 10))
+		if got := listDir(t, dir); len(got) != 0 {
+			t.Errorf("target = %q, want empty", got)
+		}
+	})
+
+	t.Run("the target file already exists", func(t *testing.T) {
+		h := writeHandle(t, currentStore(t))
+		staged := filepath.Join(t.TempDir(), stage)
+		if err := os.WriteFile(staged, []byte("leftover"), 0o600); err != nil {
+			t.Fatalf("plant: %v", err)
+		}
+		err := h.SnapshotTo(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), staged)
+		assertErrNames(t, err, staged, "file exists")
+		if got := readFile(t, staged); string(got) != "leftover" {
+			t.Errorf("planted file now reads %q, want it untouched", got)
+		}
+	})
+}
+
 // TestRemoveBackupStages removes every backup stage and no other name.
 func TestRemoveBackupStages(t *testing.T) {
 	h := writeHandle(t, currentStore(t))
