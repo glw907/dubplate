@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "unavailable",
+    "detail": "musicbrainz_unreachable"
+  }
+}

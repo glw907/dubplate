@@ -26,6 +26,7 @@ import { stripComments } from './g1.ts';
 import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
+import { DECIDE } from '../../src/lib/copy/decide.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
 import * as playback from '../../src/lib/copy/playback.ts';
 import {
@@ -176,6 +177,9 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.pl_leave_q': () => MEMBER_STATE.pl_leave_q('Sunday dub', 'New Member'),
   'MEMBER_STATE.pl_leave_named': () => MEMBER_STATE.pl_leave_named('Sunday dub'),
   'MEMBER_STATE.pl_left': () => MEMBER_STATE.pl_left('Sunday dub'),
+  'DECIDE.wrongCount': () => DECIDE.wrongCount(14, 12),
+  'DECIDE.added': () => DECIDE.added('Super Ape'),
+  'DECIDE.cancelAsk': () => DECIDE.cancelAsk('Super Ape'),
   'WAITING.count': () => WAITING.count(3),
   'WAITING.by': () => WAITING.by('Lee Perry'),
   'WAITING.tracks': () => WAITING.tracks(12),
@@ -212,6 +216,7 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
   'MEMBER_STATE.pl_meta(one)': () => MEMBER_STATE.pl_meta(1, '4 min'),
   'MEMBER_STATE.pl_editors(three)': () => MEMBER_STATE.pl_editors(['New Member', 'Root Admin', 'Third Member']),
   'MEMBER_STATE.pl_saved(no editors)': () => MEMBER_STATE.pl_saved('Sunday dub', []),
+  'DECIDE.wrongCount(one)': () => DECIDE.wrongCount(1, 12),
   'WAITING.tracks(one)': () => WAITING.tracks(1),
   'WAITING.dropped(another admin)': () => WAITING.dropped('New Member', 'Root Admin', 'December 18'),
   'WAITING.stop_changed(no library name)': () => WAITING.stop_changed('', 'December 17'),

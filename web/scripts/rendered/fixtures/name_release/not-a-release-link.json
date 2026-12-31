@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "invalid_request",
+    "detail": "not_a_release_link"
+  }
+}

@@ -29,18 +29,41 @@ export function serverURL(path: string): string {
   return baseRoot + path;
 }
 
+const DECISIONS = ['release', 'unlisted', 'back', 'reject'] as const;
+const ENDINGS = ['cancelled', 'gone'] as const;
+
+/**
+ * What a refusal says past its code and detail, each absent when the
+ * server sent none or one of another shape.
+ */
+interface RefusalFacts {
+  /** The audio tracks a named release and the upload hold, when the two differ. */
+  tracks?: { release: number; upload: number };
+  /** The admin's decision that already closed the ask. */
+  decided?: { by: string; outcome: (typeof DECISIONS)[number] };
+  /** How the ask ended with no admin's decision; `who` cancelled it, and is empty for an upload that is gone. */
+  closed?: { outcome: (typeof ENDINGS)[number]; who: string };
+}
+
+interface Refusal extends RefusalFacts {
+  code: string;
+  detail: string;
+  error: Record<string, unknown>;
+}
+
 /**
  * One call's result. `ok` carries the endpoint's answer, decoded.
  * `refused` is a JSON error body (`{ error: { code, detail? } }`), so
- * `code` and `detail` are the server's, and `error` is the whole error
- * object, for the fields an operation adds (`rejects`). `cross_origin`
+ * `code` and `detail` are the server's, `error` is the whole error
+ * object, for the fields an operation adds (`rejects`), and
+ * {@link RefusalFacts} are the ones decoded here. `cross_origin`
  * is the origin check's 403 (`internal/serve/origin.go`), `network_failure` a request
  * that never reached the server, and `failed` every other answer: one
  * that is not JSON, or not the shape its endpoint promises.
  */
 export type Result<T> =
   | { kind: 'ok'; value: T }
-  | { kind: 'refused'; status: number; code: string; detail: string; error: Record<string, unknown> }
+  | ({ kind: 'refused'; status: number } & Refusal)
   | { kind: 'cross_origin' }
   | { kind: 'network_failure' }
   | { kind: 'failed' };
@@ -95,10 +118,27 @@ export function listOf<T>(value: unknown, decode: (element: Record<string, unkno
   return list;
 }
 
-function refusalOf(body: Record<string, unknown> | null): { code: string; detail: string; error: Record<string, unknown> } | null {
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+function factsOf(error: Record<string, unknown>): RefusalFacts {
+  const facts: RefusalFacts = {};
+  const { tracks, decided, closed } = error;
+  if (isRecord(tracks) && isCount(tracks.release) && isCount(tracks.upload)) {
+    facts.tracks = { release: tracks.release, upload: tracks.upload };
+  }
+  if (isRecord(decided) && typeof decided.by === 'string' && oneOf(DECISIONS, decided.outcome)) {
+    facts.decided = { by: decided.by, outcome: decided.outcome };
+  }
+  if (isRecord(closed) && oneOf(ENDINGS, closed.outcome)) {
+    facts.closed = { outcome: closed.outcome, who: typeof closed.who === 'string' ? closed.who : '' };
+  }
+  return facts;
+}
+
+function refusalOf(body: Record<string, unknown> | null): Refusal | null {
   const error = body?.error;
   if (!isRecord(error) || typeof error.code !== 'string') return null;
-  return { code: error.code, detail: typeof error.detail === 'string' ? error.detail : '', error };
+  return { code: error.code, detail: typeof error.detail === 'string' ? error.detail : '', error, ...factsOf(error) };
 }
 
 async function jsonObject(response: Response): Promise<Record<string, unknown> | null> {

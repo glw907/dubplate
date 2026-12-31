@@ -231,25 +231,6 @@ export const WAITING = {
 };
 
 /**
- * An album MusicBrainz didn't find (deck "No match"): the panel, the
- * fold of other fixes, and the form that sends it to Unlisted music,
- * whose fields take the `NAMES` labels.
- */
-export const NO_MATCH = {
-  more: 'dubplate uses MusicBrainz, a free music database, to name and organize albums. MusicBrainz couldn’t find this one. If it’s a home recording, a bootleg, or something else MusicBrainz won’t list, add it as unlisted music.',
-  addUnlisted: 'Add as unlisted music',
-  otherWays: 'It’s a published album',
-  publishedMore:
-    'Check the artist and album names in your files, fix any typos, and upload it again. If the names are right, MusicBrainz may not have the album yet. Anyone can add it there with a free account, and then you can look it up again here.',
-  fixNames: 'Fix the names and upload again',
-  addToMusicBrainz: 'Add it to MusicBrainz',
-  formHead: 'Add as unlisted music',
-  formWhat: 'It’s added to Unlisted music under the names you enter here. You don’t need to upload it again.',
-  formFilled: 'These names come from your files. Correct any that are wrong.',
-  back: 'Back'
-};
-
-/**
  * An upload that didn't go in (deck "Didn’t go in"). The counted line
  * ("2 of 8 tracks are below CD quality") is split at its counts, with
  * the reason's own label after it; `tracksIs` and `trackIs` are its

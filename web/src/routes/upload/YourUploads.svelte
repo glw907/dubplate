@@ -8,18 +8,24 @@ fold of finished uploads; and the screen switch while any row has
 bytes to send, paused ones included, where the browser can hold the
 screen on.
 
-Focus never drops to the page while an upload is listed. A cancelled or dismissed row leaves the
-rows and focus moves to the heading, or to the picker button when the
-list is gone, as it is after "Fix the names and upload again"; a refused
-action and one that ends a row's panel (Resume, a good re-pick, a retry,
-a route to Unlisted music) focus the row itself. So does a refresh that
+Canceling an upload that waits on a person asks first, in the page's one
+dialog, which closes if the upload moves on before the answer. An upload
+still on its way ends at once.
+
+Focus never drops to the page while an upload is listed. A canceled row
+hands it to the next row's first control, or to the row itself where that
+control is a Cancel that asks nothing, or to the heading after the last one. A dismissed row hands it to the heading, and with no list left both
+go to the picker button. A refused action and one that ends a row's panel
+(Resume, a good re-pick, a retry, an answer) focus the row itself. So does a refresh that
 takes away the control in focus; any other refresh leaves focus alone.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { announce } from '#lib/announcer.svelte.js';
   import Alert from '#lib/components/Alert.svelte';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Section from '#lib/components/Section.svelte';
+  import { DECIDE } from '#lib/copy/decide.js';
   import { LIST } from '#lib/copy/upload.js';
   import { failureText } from '#lib/feedback.js';
   import Earlier from '#lib/upload/rows/Earlier.svelte';
@@ -29,6 +35,11 @@ takes away the control in focus; any other refresh leaves focus alone.
   import { WakeSwitch } from '#lib/upload/wake.svelte.js';
 
   const wake = new WakeSwitch();
+
+  /** The upload whose cancel waits on the dialog's answer, as it stood then, and the button that asked. */
+  let asking = $state.raw<{ row: Upload; state: Upload['state']; opener: HTMLElement } | null>(null);
+  /** The question goes with what it was asked about: an answer to it could delete an album an admin has since sent back. */
+  const question = $derived(asking && asking.row.state === asking.state && uploads.list.includes(asking.row) ? DECIDE.cancelAsk(asking.row.album || asking.row.name) : null);
 
   /** Rows whose bytes are still on their way: sending, waiting, or stopped. */
   const onTheirWay = $derived(uploads.list.filter((r) => r.phase === 'sending' || r.phase === 'waiting' || r.phase === 'stopped'));
@@ -54,9 +65,12 @@ takes away the control in focus; any other refresh leaves focus alone.
   // The section goes with the last row, mid-send or not, so the lock goes with it.
   $effect(() => () => void wake.hold(false));
 
+  /** Focus on the row itself, or where focus goes after a row that has left. */
   async function focusRow(row: Upload): Promise<void> {
     await tick();
-    document.getElementById(`upload-${row.submissionId}`)?.focus();
+    const at = document.getElementById(`upload-${row.submissionId}`);
+    if (at) at.focus();
+    else await focusAfterLeaving();
   }
 
   /** Focus after a row leaves the rows: the heading, or the picker button once the list is gone. */
@@ -102,33 +116,48 @@ takes away the control in focus; any other refresh leaves focus alone.
     await focusRow(row);
   }
 
-  async function fixNames(row: Upload): Promise<void> {
-    if (row.acting || row.cancelling) return;
-    const failure = await uploads.cancel(row);
-    if (failure) {
-      announce(failureText(failure), 'assertive');
-      await focusRow(row);
-      return;
-    }
-    await tick();
-    document.querySelector<HTMLElement>('#upload-choose')?.focus();
-  }
-
   function dismiss(row: Upload): void {
     uploads.dismiss(row);
     void focusAfterLeaving();
   }
 
+  function askOrCancel(row: Upload, opener: HTMLElement): void {
+    if (row.state === 'pushed_back' || row.state === 'asked') asking = { row, state: row.state, opener };
+    else void cancel(row);
+  }
+
+  /** The dialog gives focus back to the button that asked, unless a change to the row took it away. */
+  function stopAsking(): void {
+    const was = asking;
+    asking = null;
+    if (was && !was.opener.isConnected) void focusRow(was.row);
+  }
+
   async function cancel(row: Upload): Promise<void> {
     if (row.acting || row.cancelling) return;
+    const next = uploads.rows[uploads.rows.indexOf(row) + 1];
     const failure = await uploads.cancel(row);
     if (failure) {
       announce(failureText(failure), 'assertive');
       await focusRow(row);
       return;
     }
-    // The heading goes with the last row, so focus falls back to the picker button.
-    await focusAfterLeaving();
+    if (uploads.list.includes(row)) {
+      // It had stopped waiting before the cancel reached it, and the row now says where it went.
+      await focusRow(row);
+      return;
+    }
+    announce(DECIDE.canceled, 'polite');
+    await tick();
+    const after = next && document.getElementById(`upload-${next.submissionId}`);
+    // Enter held or pressed twice must not cancel the next upload too, and one still being sent has no dialog to stop it.
+    if (after) (next.state === 'uploading' ? after : (firstControl(after) ?? after)).focus();
+    else await focusAfterLeaving();
+  }
+
+  /** The first control in `row` that is drawn: a narrow row hides one of its two cancel buttons. */
+  function firstControl(row: HTMLElement): HTMLElement | undefined {
+    return Array.from(row.querySelectorAll<HTMLElement>('button, a[href], input')).find((control) => control.checkVisibility());
   }
 
   function resume(row: Upload): void {
@@ -168,9 +197,8 @@ takes away the control in focus; any other refresh leaves focus alone.
           {row}
           onresume={resume}
           onpick={(r, files) => void pick(r, files)}
-          oncancel={(r) => void cancel(r)}
+          oncancel={askOrCancel}
           onretry={(r) => void retry(r)}
-          onfixnames={(r) => void fixNames(r)}
           ondismiss={dismiss}
           onsettled={(r) => void focusRow(r)}
         />
@@ -187,3 +215,13 @@ takes away the control in focus; any other refresh leaves focus alone.
     </label>
   {/if}
 </Section>
+
+<ConfirmDialog
+  {question}
+  text={DECIDE.cancelText}
+  confirmLabel={DECIDE.cancel}
+  keepLabel={DECIDE.cancelKeep}
+  opener={asking?.opener ?? null}
+  onconfirm={() => asking && void cancel(asking.row)}
+  onclose={stopAsking}
+/>
