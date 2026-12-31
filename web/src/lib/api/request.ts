@@ -118,7 +118,10 @@ export function listOf<T>(value: unknown, decode: (element: Record<string, unkno
   return list;
 }
 
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+/** Whether `value` is a whole number from 0 up. */
+export function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
 
 function factsOf(error: Record<string, unknown>): RefusalFacts {
   const facts: RefusalFacts = {};

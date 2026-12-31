@@ -9,6 +9,7 @@
  */
 import type { Release } from '../release.js';
 import { OUTCOMES } from './queue.js';
+import { releaseOf } from './release.js';
 import { dateOf, isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
 /** The seven answers to where the music came from, as `create_submission` takes them. */
@@ -277,16 +278,6 @@ function optional<T, A>(value: unknown, absent: A, decode: (value: unknown) => T
 
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
-}
-
-function releaseOf(v: unknown): Release | undefined {
-  if (!isRecord(v)) return undefined;
-  const title = optional(v.title, '', textOf);
-  const year = countOf(v.year);
-  const country = optional(v.country, '', textOf);
-  const label = optional(v.label, '', textOf);
-  if (title === undefined || year === undefined || country === undefined || label === undefined) return undefined;
-  return { title, year, country, label };
 }
 
 function askOf(v: unknown): Ask | undefined {
