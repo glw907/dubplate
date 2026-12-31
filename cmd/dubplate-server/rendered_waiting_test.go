@@ -26,6 +26,7 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/offline-1280", consumptions: 1},
 	{id: "waiting/order", consumptions: 1},
 	{id: "waiting/words", consumptions: 1},
+	{id: "waiting/causes", consumptions: 1},
 	{id: "waiting/open-item", consumptions: 1},
 	{id: "waiting/open-settled", consumptions: 1},
 	{id: "waiting/open-bad-id", consumptions: 1},
@@ -40,6 +41,14 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/decided-first", consumptions: 1},
 	{id: "waiting/count-follows", consumptions: 1},
 	{id: "waiting/dropped", consumptions: 1},
+	{id: "waiting/report-390", consumptions: 1},
+	{id: "waiting/drop-dialog-390", consumptions: 1},
+	{id: "waiting/report-1280", consumptions: 1},
+	{id: "waiting/drop-dialog-1280", consumptions: 1},
+	{id: "waiting/report-each", consumptions: 1},
+	{id: "waiting/report-closed", consumptions: 1},
+	{id: "waiting/retry", consumptions: 1},
+	{id: "waiting/drop-stopped", consumptions: 1},
 	{id: "waiting/member", consumptions: 1},
 	{id: "waiting/real-server", consumptions: 2},
 }
@@ -48,9 +57,9 @@ var renderedWaitingRows = []renderedRow{
 // same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=waiting. Fixture state: most rows sign in as the
 // admin and answer list_waiting and get_me themselves from
-// web/scripts/rendered/fixtures/list_waiting, and the rows that decide on
-// an album answer decide_ask too. The member row and the
-// real-server row intercept nothing, and nothing waits on the fixture
+// web/scripts/rendered/fixtures/list_waiting, and the rows that settle an
+// ask, a report, or a stopped album answer that write too. The member row
+// and the real-server row intercept nothing, and nothing waits on the fixture
 // server until the member reports a seeded album.
 func TestRenderedWaiting(t *testing.T) {
 	runRenderedAlone(t, "waiting", renderedWaitingRows)

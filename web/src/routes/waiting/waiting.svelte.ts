@@ -1,11 +1,38 @@
 import { pageStatusOf, type AdminPageStatus } from '#lib/admin/admin-list.svelte.js';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap } from 'svelte/reactivity';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
-import { decideAsk, listWaiting, type Decision, type WaitingList } from '#lib/api/queue.js';
-import { readMe } from '#lib/api/me.svelte.js';
+import {
+  answerReport,
+  closedFirst,
+  decideAsk,
+  dismissReport,
+  dropStopped,
+  listWaiting,
+  retryStopped,
+  type Decision,
+  type StoppedAlbum,
+  type WaitingAsk,
+  type WaitingList,
+  type WaitingReport
+} from '#lib/api/queue.js';
+import { me, readMe } from '#lib/api/me.svelte.js';
 import { isId, type Failure } from '#lib/api/request.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { announceFeedback, failureFeedback } from '#lib/feedback.js';
+import { closedLine } from './rows.js';
+
+/** How often the list is read while the server tries a stopped album again, and for how long. */
+const POLL_MS = 3000;
+const RETRY_MS = 60_000;
+
+/** What the reader can have on its way for a row. */
+export type Sending = 'decide' | 'answer' | 'dismiss' | 'retry' | 'drop';
+
+/** A line over the list about what the reader just did: `success` when it went through as asked. */
+export interface Said {
+  tone: 'success' | 'status';
+  text: string;
+}
 
 export interface Waiting {
   readonly status: AdminPageStatus;
@@ -18,11 +45,11 @@ export interface Waiting {
   /**
    * The ask that each read asks after, so that the list says how it ended:
    * the opened one, then one that somebody else settled first. Null once
-   * the reader settles an ask, since the page then says what they did.
+   * the reader does anything else, since the page then says what came of it.
    */
   readonly named: string | null;
-  /** What the reader's last decision did, or empty. */
-  readonly said: string;
+  /** What the reader's last press did, or null. */
+  readonly said: Said | null;
   /** Whether the last read failed, so that `list` may be out of date. */
   readonly stale: boolean;
   /** Whether the address names another ask than `opened`, as after a link from this page to itself. */
@@ -34,14 +61,28 @@ export interface Waiting {
   load(): Promise<void>;
   /** Reads the list again with the last one in place, which a failed read keeps. */
   refresh(): Promise<void>;
-  /** Whether a decision on the ask is on its way. */
-  deciding(id: string): boolean;
+  /** What is on its way for the row, or undefined. A retry is until the server has tried. */
+  sending(id: string): Sending | undefined;
   /**
    * Settles the ask and takes it off the list, with `outcome` as `said`.
    * An ask that was settled first leaves too, once the list says how it
    * ended. Answers the failure of an ask that stays.
    */
-  decide(id: string, decision: Decision, outcome: string): Promise<Failure | null>;
+  decide(ask: WaitingAsk, decision: Decision, outcome: string): Promise<Failure | null>;
+  /**
+   * Closes the report and takes it off the list, also when somebody else
+   * closed it first. Answers the failure of one that stays.
+   */
+  answer(report: WaitingReport, note: string): Promise<Failure | null>;
+  dismiss(report: WaitingReport, note: string): Promise<Failure | null>;
+  /**
+   * Has the server try a stopped album again, and reads the list until it
+   * has. An album that stopped again stays, with a line that says so.
+   * Answers the failure of a retry that was not sent.
+   */
+  retry(album: StoppedAlbum): Promise<Failure | null>;
+  /** Gives up on a stopped album and takes it off the list. Answers the failure of one that stays. */
+  drop(album: StoppedAlbum): Promise<Failure | null>;
 }
 
 /** The ask the page's address names. Anything else there is dropped, and never sent. */
@@ -56,11 +97,18 @@ export function createWaiting(): Waiting {
   let list = $state.raw<WaitingList | null>(null);
   let opened = $state<string | null>(null);
   let named = $state<string | null>(null);
-  let said = $state('');
+  let said = $state.raw<Said | null>(null);
   let stale = $state(false);
-  const sent = new SvelteSet<string>();
+  const sent = new SvelteMap<string, Sending>();
   let reading = false;
   let latest = 0;
+  let left = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => () => {
+    left = true;
+    clearTimeout(timer);
+  });
 
   async function read(quiet: boolean): Promise<void> {
     const turn = ++latest;
@@ -93,28 +141,106 @@ export function createWaiting(): Waiting {
     }
   }
 
+  function tell(tone: Said['tone'], text: string): void {
+    named = null;
+    said = { tone, text };
+    announce(text, 'polite');
+  }
+
+  /** Takes the row off the list, with `text` to say why. */
+  function remove(id: string, tone: Said['tone'], text: string): void {
+    if (list !== null) {
+      list = {
+        ...list,
+        asks: list.asks.filter((ask) => ask.submissionId !== id),
+        reports: list.reports.filter((report) => report.reportId !== id),
+        stopped: list.stopped.filter((album) => album.submissionId !== id)
+      };
+    }
+    // The read below says again when the server is out of reach, and otherwise must not clear this line.
+    stale = false;
+    tell(tone, text);
+    // Any read on its way may have left before the row was settled, and this one overtakes it.
+    void read(true);
+  }
+
   const waits = (id: string): boolean => list !== null && list.asks.some((ask) => ask.submissionId === id);
 
   async function settle(id: string, decision: Decision, outcome: string): Promise<Failure | null> {
     const result = await decideAsk(id, decision);
     if (result.kind === 'ok') {
-      if (list !== null) list = { ...list, asks: list.asks.filter((ask) => ask.submissionId !== id) };
-      named = null;
-      said = outcome;
-      // The read below says again when the server is out of reach, and otherwise must not clear this line.
-      stale = false;
-      announce(said, 'polite');
-      // Any read on its way may have left before the decision, and this one overtakes it.
-      void read(true);
+      remove(id, 'success', outcome);
       return null;
     }
     if (result.kind !== 'refused') return result;
     // An ask that another admin decided is refused with `decided` and no detail.
     if (result.detail !== 'not_waiting' && result.decided === undefined) return result;
     named = id;
-    said = '';
+    said = null;
     await read(true);
     return waits(id) ? result : null;
+  }
+
+  async function close(report: WaitingReport, write: typeof answerReport, note: string, outcome: string): Promise<Failure | null> {
+    const result = await write(report.reportId, note);
+    if (result.kind === 'ok') {
+      remove(report.reportId, 'success', outcome);
+      return null;
+    }
+    const first = closedFirst(result);
+    if (first === null) return result;
+    remove(report.reportId, 'status', closedLine(first, me.name));
+    return null;
+  }
+
+  /** Whether `failure` says that the album is not stopped anymore. If so, it leaves the list. */
+  function settledElsewhere(failure: Failure, { submissionId, album }: StoppedAlbum): boolean {
+    if (failure.kind !== 'refused' || failure.detail !== 'not_waiting') return false;
+    remove(submissionId, 'status', WAITING.stop_settled(album));
+    return true;
+  }
+
+  async function giveUp(album: StoppedAlbum): Promise<Failure | null> {
+    const result = await dropStopped(album.submissionId);
+    if (result.kind !== 'ok') return settledElsewhere(result, album) ? null : result;
+    remove(album.submissionId, 'success', WAITING.dropped_stopped(album.album));
+    return null;
+  }
+
+  async function tryAgain(album: StoppedAlbum): Promise<Failure | null> {
+    said = null;
+    const result = await retryStopped(album.submissionId);
+    if (result.kind !== 'ok') return settledElsewhere(result, album) ? null : result;
+    await follow(album);
+    return null;
+  }
+
+  /** Reads the list until the server has tried `album` again, or for as long as a reader waits, and says how it went. */
+  async function follow(album: StoppedAlbum): Promise<void> {
+    const deadline = Date.now() + RETRY_MS;
+    while (!left) {
+      await new Promise((resolve) => (timer = setTimeout(resolve, POLL_MS)));
+      if (document.visibilityState !== 'visible') continue;
+      await read(true);
+      if (left || status !== 'ok' || list === null) return;
+      const now = list.stopped.find(({ submissionId }) => submissionId === album.submissionId);
+      if (now === undefined) return tell('success', WAITING.restarted(album.album));
+      if (now.stoppedAt.getTime() !== album.stoppedAt.getTime()) {
+        const same = album.cause === 'changed' && now.cause === 'changed';
+        return tell('status', same ? WAITING.stopped_same : WAITING.stopped_again);
+      }
+      if (Date.now() >= deadline) return tell('status', WAITING.still_trying);
+    }
+  }
+
+  /** Runs `write` with the row marked as busy. */
+  async function send(id: string, what: Sending, write: () => Promise<Failure | null>): Promise<Failure | null> {
+    sent.set(id, what);
+    try {
+      return await write();
+    } finally {
+      sent.delete(id);
+    }
   }
 
   return {
@@ -147,20 +273,18 @@ export function createWaiting(): Waiting {
       if (reading && asked === opened) return;
       opened = asked;
       named = asked;
-      said = '';
+      said = null;
       await read(false);
     },
     async refresh() {
       if (!reading) await read(status === 'ok');
     },
-    deciding: (id) => sent.has(id),
-    async decide(id, decision, outcome) {
-      sent.add(id);
-      try {
-        return await settle(id, decision, outcome);
-      } finally {
-        sent.delete(id);
-      }
-    }
+    sending: (id) => sent.get(id),
+    decide: (ask, decision, outcome) => send(ask.submissionId, 'decide', () => settle(ask.submissionId, decision, outcome)),
+    answer: (report, note) =>
+      send(report.reportId, 'answer', () => close(report, answerReport, note, WAITING.answered(report.who, report.title))),
+    dismiss: (report, note) => send(report.reportId, 'dismiss', () => close(report, dismissReport, note, WAITING.dismissed(report.title))),
+    retry: (album) => send(album.submissionId, 'retry', () => tryAgain(album)),
+    drop: (album) => send(album.submissionId, 'drop', () => giveUp(album))
   };
 }

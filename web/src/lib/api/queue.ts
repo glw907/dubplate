@@ -3,7 +3,7 @@
  * `internal/ops/opshttp/openapi.yaml`): the uploads members asked about,
  * the problems they reported, and an album that stopped partway in.
  */
-import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Result } from './request.js';
+import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
 
 /** An upload whose member asked an admin to choose for it. */
 export interface WaitingAsk {
@@ -142,6 +142,9 @@ export function listWaiting(named: string | null): Promise<Result<WaitingList>> 
   );
 }
 
+/** The answer to a write here, which carries nothing beyond having worked. */
+const written = (_body: unknown, ok: boolean): null | undefined => (ok ? null : undefined);
+
 /** What an admin chooses for an ask, in the request's words. */
 export type Decision =
   | { move: 'release'; release: string }
@@ -150,5 +153,41 @@ export type Decision =
 
 /** Settles an ask. `reject` deletes the uploaded files, and the server wants a recent sign-in for it. */
 export function decideAsk(submissionId: string, decision: Decision): Promise<Result<null>> {
-  return post('api/v1/decide_ask', { submission_id: submissionId, ...decision }, (_body, ok) => (ok ? null : undefined));
+  return post('api/v1/decide_ask', { submission_id: submissionId, ...decision }, written);
+}
+
+/** Closes a report with an answer, which the member who sent it reads. */
+export function answerReport(reportId: string, note: string): Promise<Result<null>> {
+  return post('api/v1/answer_report', { report_id: reportId, note }, written);
+}
+
+/** Closes a report with nothing to do. `note` may be empty. */
+export function dismissReport(reportId: string, note: string): Promise<Result<null>> {
+  return post('api/v1/dismiss_report', { report_id: reportId, ...(note !== '' && { note }) }, written);
+}
+
+/** Asks for another try at a stopped album. It answers before the server has tried. */
+export function retryStopped(submissionId: string): Promise<Result<null>> {
+  return post('api/v1/retry_stopped', { submission_id: submissionId }, written);
+}
+
+/** Gives up on a stopped album and deletes its files. The server wants a recent sign-in for it. */
+export function dropStopped(submissionId: string): Promise<Result<null>> {
+  return post('api/v1/drop_stopped', { submission_id: submissionId }, written);
+}
+
+const CLOSINGS = ['answered', 'dismissed'] as const;
+
+/** How a report was closed. */
+export interface ClosedReport {
+  outcome: (typeof CLOSINGS)[number];
+  /** The admin who closed it. */
+  by: string;
+}
+
+/** Who closed the report first and how, when `failure` refuses a write for that reason, or null. */
+export function closedFirst(failure: Failure): ClosedReport | null {
+  if (failure.kind !== 'refused' || !isRecord(failure.error.decided)) return null;
+  const { outcome, by } = failure.error.decided;
+  return oneOf(CLOSINGS, outcome) && isText(by) ? { outcome, by } : null;
 }

@@ -16,6 +16,8 @@ const HOLDS_UP = 'No other uploads can be added until you settle this one.';
 const NO_NAME = 'An upload with no name';
 const NO_NAME_INSIDE = 'an upload with no name';
 
+const quoted = (album: string): string => (album === '' ? NO_NAME_INSIDE : `“${album}”`);
+
 export const WAITING = {
   title: 'Waiting on you',
   heading: 'For you to decide',
@@ -56,6 +58,19 @@ export const WAITING = {
   chose_back: (who: string, album: string): string => `Sent your note to ${who} about ${album || NO_NAME_INSIDE}.`,
   chose_reject: (who: string, album: string): string => `${album || NO_NAME} wasn’t added. ${who} sees your note on Add music.`,
 
+  /* A report's panel. `who` sent the report. */
+  answer: 'Answer',
+  answer_field: (who: string): string => `Answer for ${who}`,
+  answer_hint: (who: string): string => `${who} sees it on Report a problem. If you dismiss the report, you can leave this empty.`,
+  answer_send: 'Send the answer',
+  answer_dismiss: 'Dismiss the report',
+  answer_blank: (who: string): string => `Write an answer for ${who}, or dismiss the report.`,
+  answered: (who: string, album: string): string => `Sent your answer to ${who} about ${album}.`,
+  dismissed: (album: string): string => `Dismissed the report on ${album}.`,
+  /* When another admin was first. `who` is a name, `you`, or `someone`. */
+  closed_answered: (who: string): string => `${who} already answered this report.`,
+  closed_dismissed: (who: string): string => `${who} already dismissed this report.`,
+
   /* Why an album stopped partway in, by the server's cause. */
   stop_changed: (library: string, on: string): string =>
     `This album stopped partway into ${library || 'the library'} on ${on} because one of its files changed on the server. ${HOLDS_UP}`,
@@ -63,11 +78,23 @@ export const WAITING = {
     `${library || 'The library'} already has ${album || 'this album'} or one of its tracks, so dubplate stopped adding the album. ${HOLDS_UP}`,
   stop_other: (album: string): string => `dubplate couldn’t finish adding ${album || 'this album'}, and the server’s log has the error. ${HOLDS_UP}`,
 
+  retry: 'Try again',
+  restarted: (album: string): string => `${album || NO_NAME} isn’t stopped anymore. Other uploads have started again.`,
+  stopped_same: 'It stopped again, on the same file.',
+  stopped_again: 'It stopped again.',
+  still_trying: 'dubplate is still trying. Reload the page to see where it is.',
+  drop: 'Don’t add it',
+  drop_question: (album: string): string => `Don’t add ${quoted(album)}?`,
+  drop_means: (library: string, who: string): string =>
+    `dubplate takes its files back out of ${library || 'the library'} and deletes them, and ${who} would have to upload it again. Other uploads start again right away.`,
+  dropped_stopped: (album: string): string => `${album || NO_NAME} wasn’t added. Other uploads have started again.`,
+  stop_settled: (album: string): string => `Another admin already settled ${quoted(album)}.`,
+
   /*
    * How an ask that no longer waits ended, by the server's outcome. `who`
    * is a name, `you`, or `someone`, and `album` comes from `quoted`.
    */
-  quoted: (album: string): string => (album === '' ? NO_NAME_INSIDE : `“${album}”`),
+  quoted,
   settled_release: (who: string, album: string): string => `${who} already chose a release for ${album}.`,
   settled_unlisted: (who: string, album: string): string => `${who} already chose Unlisted music for ${album}.`,
   settled_back: (who: string, album: string): string => `${who} already asked for a change to ${album}.`,

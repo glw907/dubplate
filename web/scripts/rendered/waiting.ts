@@ -65,15 +65,17 @@ interface Served {
   album?: string;
   /** Holds back `get_me` until it resolves. */
   meWaits?: Promise<void>;
-  /** How many things `get_me` says wait on the viewer, one fewer after each decision. Left out, it says nothing of them. */
+  /** How many things `get_me` says wait on the viewer, one fewer after each one settled. Left out, it says nothing of them. */
   waiting?: number;
-  /** The asks a decision took, which no later read lists. */
-  decided: Set<string>;
+  /** The ids of the asks, reports, and stopped albums that no later read lists. */
+  settled: Set<string>;
+  /** When and why the stopped album stopped, in place of the fixture's. */
+  stop?: { stopped_at: string; cause: string };
 }
 
 /** Answers the page's reads in `context` with the fixture `name`, to an admin called `viewer`. */
 async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): Promise<Served> {
-  const served: Served = { reads: [], name, viewer, fail: null, decided: new Set() };
+  const served: Served = { reads: [], name, viewer, fail: null, settled: new Set() };
   await context.clock.setFixedTime(NOW);
   await context.route('**/api/v1/get_me', async (route) => {
     await served.meWaits;
@@ -84,8 +86,18 @@ async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): P
     served.reads.push(sent);
     if (served.fail === 'offline') return route.abort();
     if (served.fail === 'signed-out') return route.fulfill(json({ error: { code: 'unauthenticated', message: '' } }, 401));
-    const { settled, ...answer } = JSON.parse(await fixture(served.name)) as { asks: { submission_id: string }[]; settled?: { album: string } };
-    const rest = { ...answer, asks: answer.asks.filter((ask) => !served.decided.has(ask.submission_id)) };
+    const { settled, ...answer } = JSON.parse(await fixture(served.name)) as {
+      asks: { submission_id: string }[];
+      reports: { report_id: string }[];
+      stopped: { submission_id: string }[];
+      settled?: { album: string };
+    };
+    const rest = {
+      ...answer,
+      asks: answer.asks.filter((ask) => !served.settled.has(ask.submission_id)),
+      reports: answer.reports.filter((report) => !served.settled.has(report.report_id)),
+      stopped: answer.stopped.filter((album) => !served.settled.has(album.submission_id)).map((album) => ({ ...album, ...served.stop }))
+    };
     // The server says how an ask ended only to a request that names one.
     if (settled === undefined || sent.submission_id === undefined) return route.fulfill(json(rest));
     return route.fulfill(json({ ...rest, settled: { ...settled, album: served.album ?? settled.album } }));
@@ -94,31 +106,48 @@ async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): P
   return served;
 }
 
-/** What the `decide_ask` intercept saw, and what it answers next. */
-interface Decisions extends Answering {
+/** What the intercept of one write saw, and what it answers next. */
+interface Writes extends Answering {
   /** Each body the page sent, in order. */
   sent: unknown[];
 }
 
-/** Answers `decide_ask` in `context`, and drops each ask it takes from what `served` lists. */
-async function takeDecisions(context: BrowserContext, served: Served): Promise<Decisions> {
-  const decisions: Decisions = { sent: [], refuse: null, hold: null };
-  await answerWrite<{ submission_id: string }>(
+/**
+ * Answers `operation` in `context`, and drops what it settles from what
+ * `served` lists. A retry settles nothing: the server answers it first
+ * and tries the album later.
+ */
+async function takeWrites(
+  context: BrowserContext,
+  served: Served,
+  operation: 'decide_ask' | 'answer_report' | 'dismiss_report' | 'retry_stopped' | 'drop_stopped'
+): Promise<Writes> {
+  const writes: Writes = { sent: [], refuse: null, hold: null };
+  await answerWrite<{ submission_id: string } | { report_id: string }>(
     context,
-    'decide_ask',
-    decisions,
-    (body) => void decisions.sent.push(body),
+    operation,
+    writes,
+    (body) => void writes.sent.push(body),
     (body) => {
-      served.decided.add(body.submission_id);
+      if (operation === 'retry_stopped') return;
+      served.settled.add('report_id' in body ? body.report_id : body.submission_id);
       if (served.waiting !== undefined) served.waiting--;
     }
   );
-  return decisions;
+  return writes;
 }
 
 const rowAt = (page: Page, n: number): Locator => page.locator(`#waiting-${askId(n)}`);
 
-const decideButton = (row: Locator): Locator => row.getByRole('button', { name: 'Decide', exact: true });
+const buttonOf = (row: Locator, name: string): Locator => row.getByRole('button', { name, exact: true });
+
+const decideButton = (row: Locator): Locator => buttonOf(row, 'Decide');
+
+/** Presses a busy `button` by the keyboard, which reaches it where a click falls through to the page behind. */
+const pressBusy = (button: Locator): Promise<void> => button.press('Enter');
+
+/** The stopped album's place in the fixtures. */
+const STOPPED = 0x15;
 
 /** Opens `row`'s form and picks `choice` there. */
 async function choose(row: Locator, choice: string): Promise<void> {
@@ -199,7 +228,9 @@ const SETTLED: [fixture: string, viewer: string, line: string][] = [
  *   list at night too. In `offline` the read never reaches the server.
  * - `waiting/order`: the stopped album leads, and a report older than an
  *   ask comes before it.
- * - `waiting/words`: each line a row can say that no scene shows.
+ * - `waiting/words`: each line an ask or a report can say that no scene
+ *   shows.
+ * - `waiting/causes`: why an album stopped, by each cause.
  * - `waiting/open-item`: an email's link sends its id and lands on its row.
  * - `waiting/open-settled`: a link to an ask that no longer waits says how
  *   it ended, by each outcome.
@@ -219,9 +250,21 @@ const SETTLED: [fixture: string, viewer: string, line: string][] = [
  * - `waiting/count-follows`: the header's count after a decision.
  * - `waiting/dropped`: whose release failed, the names an earlier
  *   decision left, and a release with the wrong number of tracks.
+ * - `waiting/report-{390,1280}`, `waiting/drop-dialog-{390,1280}`: the
+ *   mockup's scenes of a report's open form, and of the question that
+ *   giving up on a stopped album asks.
+ * - `waiting/report-each`: what an answer and a dismissal send and say, a
+ *   blank answer, and where the focus goes.
+ * - `waiting/report-closed`: another admin's answer, and a dismissal, each
+ *   while the form was open.
+ * - `waiting/retry`: how a new try of a stopped album ends, on a clock the
+ *   row moves, and when the page reads the list meanwhile.
+ * - `waiting/drop-stopped`: the question first, then a sign-in too old for
+ *   it, and an album that another admin settled.
  * - `waiting/member`: a member with a good link, all from the real server.
  * - `waiting/real-server`: nothing is intercepted. The member reports a
- *   seeded album and the admin sees the report, which the row dismisses.
+ *   seeded album, the admin answers in the page, and the member's reports
+ *   hold the answer.
  */
 export async function waitingRows(kit: Kit): Promise<void> {
   for (const scene of SCENES) {
@@ -288,7 +331,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
   });
 
   await guardedRow(kit, 'waiting/words', async (context) => {
-    const served = await serve(context, 'rows', 'Ana');
+    await serve(context, 'rows', 'Ana');
     const { page, ready } = await openPage(kit, context, DESKTOP);
     const dropped = (chose: string, day: number): string =>
       `Rob uploaded this, and dubplate couldn’t add it under the release ${chose} chose. Try another release, or choose something else. Sent ${december(day)}.`;
@@ -304,22 +347,27 @@ export async function waitingRows(kit: Kit): Promise<void> {
       [...live, `Mara reported another problem on track 4, “Latin Goes Ska”. Sent ${december(16)}.`],
       [...live, `Mara reported bad audio. Sent ${december(17)}.`]
     ];
+    return { fixture: ready, property: same(rows, wantRows), detail: `rows ${JSON.stringify(rows)}` };
+  });
+
+  await guardedRow(kit, 'waiting/causes', async (context) => {
+    const served = await serve(context, 'stopped');
+    const { page, ready } = await openPage(kit, context, DESKTOP);
     const causes: string[] = [];
-    for (const cause of ['held', 'other']) {
-      served.name = cause;
+    for (const name of ['stopped', 'held', 'other']) {
+      served.name = name;
       await page.reload({ waitUntil: 'load' });
       await page.locator('main .rows').waitFor();
       causes.push((await rowsOf(page))[0].at(-1) ?? '');
     }
     return {
       fixture: ready,
-      property:
-        same(rows, wantRows) &&
-        same(causes, [
-          `${kit.siteName} already has Mile High or one of its tracks, so dubplate stopped adding the album. No other uploads can be added until you settle this one.`,
-          'dubplate couldn’t finish adding Mile High, and the server’s log has the error. No other uploads can be added until you settle this one.'
-        ]),
-      detail: `rows ${JSON.stringify(rows)}; causes ${JSON.stringify(causes)}`
+      property: same(causes, [
+        `This album stopped partway into ${kit.siteName} on ${december(17)} because one of its files changed on the server. No other uploads can be added until you settle this one.`,
+        `${kit.siteName} already has Mile High or one of its tracks, so dubplate stopped adding the album. No other uploads can be added until you settle this one.`,
+        'dubplate couldn’t finish adding Mile High, and the server’s log has the error. No other uploads can be added until you settle this one.'
+      ]),
+      detail: `causes ${JSON.stringify(causes)}`
     };
   });
 
@@ -496,9 +544,8 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'waiting/decide-each', async (context) => {
     const served = await serve(context, 'rows');
-    const decisions = await takeDecisions(context, served);
+    const decisions = await takeWrites(context, served, 'decide_ask');
     const { page, ready } = await openPage(kit, context, DESKTOP);
-    const heading = page.getByRole('heading', { name: HEADING, exact: true });
     const said: string[][] = [];
     const landed: boolean[] = [];
     /** Notes what the page says once the row in place `n` is gone, and whether `next` has the focus. */
@@ -532,7 +579,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     // The names stand as an earlier decision left them.
     await choose(rowAt(page, 0x2c), 'It isn’t a published album');
     await press(rowAt(page, 0x2c), 'Add the album');
-    await leaves(0x2c, heading);
+    await leaves(0x2c, buttonOf(rowAt(page, 0x33), 'Answer'));
 
     const left = await namesOf(page);
     const wantSaid = [
@@ -542,7 +589,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
       'Heart of the Congos is being added. Tomas sees that on Add music.'
     ];
     return {
-      fixture: ready && served.decided.size === 4,
+      fixture: ready && served.settled.size === 4,
       property:
         first &&
         back &&
@@ -564,7 +611,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'waiting/note-required', async (context) => {
     const served = await serve(context, 'list');
-    const decisions = await takeDecisions(context, served);
+    const decisions = await takeWrites(context, served, 'decide_ask');
     const { page, ready } = await openPage(kit, context, DESKTOP);
     const row = rowAt(page, 1);
     const note = row.getByLabel(/^Note for Ana/);
@@ -593,7 +640,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'waiting/reject', async (context) => {
     const served = await serve(context, 'list');
-    const decisions = await takeDecisions(context, served);
+    const decisions = await takeWrites(context, served, 'decide_ask');
     const page = await openUntracked(kit, context, DESKTOP);
     const row = rowAt(page, 1);
     const send = row.getByRole('button', { name: 'Don’t add it', exact: true });
@@ -618,10 +665,10 @@ export async function waitingRows(kit: Kit): Promise<void> {
     decisions.refuse = null;
     await press(row, 'Try again');
     await row.waitFor({ state: 'detached' });
-    const next = await takesFocus(decideButton(rowAt(page, 2)));
+    const next = await takesFocus(buttonOf(rowAt(page, 0x0b), 'Answer'));
     const body = { submission_id: '0190a000000070008000000000000001', move: 'reject', note: 'We have this one.' };
     return {
-      fixture: served.decided.size === 1,
+      fixture: served.settled.size === 1,
       property:
         same(asked, ['Don’t add “Black Ark Dubplates, Vol. 2”?', 'dubplate deletes the uploaded files, and Ana sees your note.']) &&
         kept &&
@@ -630,13 +677,13 @@ export async function waitingRows(kit: Kit): Promise<void> {
         typed === 'We have this one.' &&
         same(decisions.sent, [body, body]) &&
         next,
-      detail: `asked ${JSON.stringify(asked)}; Cancel sends nothing and gives the focus back ${kept}; told to sign in ${told}, ${link} link, note still ${JSON.stringify(typed)}; sent ${JSON.stringify(decisions.sent)}; focus on the next Decide ${next}`
+      detail: `asked ${JSON.stringify(asked)}; Cancel sends nothing and gives the focus back ${kept}; told to sign in ${told}, ${link} link, note still ${JSON.stringify(typed)}; sent ${JSON.stringify(decisions.sent)}; focus on the next row's Answer ${next}`
     };
   });
 
   await guardedRow(kit, 'waiting/decided-first', async (context) => {
     const served = await serve(context, 'list');
-    const decisions = await takeDecisions(context, served);
+    const decisions = await takeWrites(context, served, 'decide_ask');
     const page = await openUntracked(kit, context, DESKTOP);
     const seen: unknown[] = [];
     const cases = [
@@ -676,7 +723,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
   await guardedRow(kit, 'waiting/count-follows', async (context) => {
     const served = await serve(context, 'list');
     served.waiting = 3;
-    await takeDecisions(context, served);
+    await takeWrites(context, served, 'decide_ask');
     const { page, ready } = await openPage(kit, context, DESKTOP);
     const count = page.locator('#name-menu .nav-count');
     const before = (await count.textContent())?.trim();
@@ -690,7 +737,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
   await guardedRow(kit, 'waiting/dropped', async (context) => {
     const served = await serve(context, 'dropped');
-    const decisions = await takeDecisions(context, served);
+    const decisions = await takeWrites(context, served, 'decide_ask');
     const page = await openUntracked(kit, context, DESKTOP);
     await page.locator('main .rows').waitFor();
     const lines = (await rowsOf(page)).map((row) => row[3]);
@@ -718,6 +765,299 @@ export async function waitingRows(kit: Kit): Promise<void> {
     };
   });
 
+  for (const width of WIDTHS) {
+    await guardedRow(kit, `waiting/report-${width}`, async (context) => {
+      await serve(context, 'list');
+      const { page, ready } = await openPage(kit, context, { width, height: 1400 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      const row = rowAt(page, 0x0b);
+      await buttonOf(row, 'Answer').click();
+      const hint = await appears(row.getByText('Rob sees it on Report a problem. If you dismiss the report, you can leave this empty.', { exact: true }));
+      const buttons = await row.locator('form').getByRole('button').allInnerTexts();
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      await captureScene(page, SCENE_DIR, `report-${width}`);
+      return {
+        fixture: ready && same(await namesOf(page), LIST),
+        property: hint && same(buttons, ['Send the answer', 'Dismiss the report', 'Close']) && wide === width,
+        detail: `the note's hint ${hint}; buttons ${JSON.stringify(buttons)}; ${wide} px wide`
+      };
+    });
+
+    await guardedRow(kit, `waiting/drop-dialog-${width}`, async (context) => {
+      await serve(context, 'stopped');
+      const { page, ready } = await openPage(kit, context, { width, height: 900 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await buttonOf(rowAt(page, STOPPED), 'Don’t add it').click();
+      const dialog = page.getByRole('alertdialog');
+      const shown = await appears(dialog);
+      await captureScene(page, SCENE_DIR, `drop-dialog-${width}`);
+      const buttons = await dialog.getByRole('button').allInnerTexts();
+      return { fixture: ready, property: shown && buttons.includes('Don’t add it') && buttons.includes('Cancel'), detail: `dialog ${shown}, buttons ${JSON.stringify(buttons)}` };
+    });
+  }
+
+  await guardedRow(kit, 'waiting/report-each', async (context) => {
+    const served = await serve(context, 'list');
+    const answers = await takeWrites(context, served, 'answer_report');
+    const dismissals = await takeWrites(context, served, 'dismiss_report');
+    const { page, ready } = await openPage(kit, context, DESKTOP);
+    const row = rowAt(page, 0x0b);
+    const note = row.getByLabel(/^Answer for Rob/);
+    const blank = row.getByText('Write an answer for Rob, or dismiss the report.', { exact: true });
+    const seen: Record<string, boolean> = {};
+    const said: string[][] = [];
+    const leaves = async (n: number, next: Locator): Promise<void> => {
+      await rowAt(page, n).waitFor({ state: 'detached' });
+      seen[`focus goes on from ${n}`] = await takesFocus(next);
+      said.push([...(await alertText(page)), await politeAnnouncement(page)]);
+    };
+
+    await buttonOf(row, 'Answer').click();
+    seen['opening goes to the answer'] = await takesFocus(note);
+    await press(row, 'Close');
+    seen['Close goes back'] = await takesFocus(buttonOf(row, 'Answer'));
+    await buttonOf(row, 'Answer').click();
+    await note.fill('   ');
+    await press(row, 'Send the answer');
+    seen['a blank answer says why'] = await appears(blank);
+    seen['focus on the answer'] = await takesFocus(note);
+    seen['marked wrong'] = (await note.getAttribute('aria-invalid')) === 'true';
+    seen['sends nothing'] = answers.sent.length === 0;
+    await note.fill('The names are <b>fixed</b> now.');
+    seen['typing clears it'] = (await blank.count()) === 0;
+    const answering = held();
+    answers.hold = answering.until;
+    await press(row, 'Send the answer');
+    seen['a spinner while it sends'] = await appears(row.locator('.loading'));
+    await pressBusy(buttonOf(row, 'Send the answer'));
+    await pressBusy(buttonOf(row, 'Dismiss the report'));
+    // An impatient second click takes the focus off the button, and the next row still gets it.
+    await buttonOf(row, 'Send the answer').click({ force: true });
+    seen['a second click leaves the button'] = !(await focused(buttonOf(row, 'Dismiss the report')));
+    answering.release();
+    await leaves(0x0b, decideButton(rowAt(page, 2)));
+
+    await buttonOf(rowAt(page, 0x0c), 'Answer').click();
+    await press(rowAt(page, 0x0c), 'Dismiss the report');
+    await leaves(0x0c, decideButton(rowAt(page, 3)));
+
+    // The last row on the page, so the focus has no row to go on to.
+    served.name = 'rows';
+    await comeBack(page);
+    await buttonOf(rowAt(page, 0x36), 'Answer').click();
+    await rowAt(page, 0x36).getByLabel(/^Answer for Mara/).fill('It plays fine here.');
+    await press(rowAt(page, 0x36), 'Dismiss the report');
+    await leaves(0x36, page.getByRole('heading', { name: HEADING, exact: true }));
+
+    const wantSaid = [
+      'Sent your answer to Rob about Live at Fabrik Hamburg.',
+      'Dismissed the report on My Boy Lollipop.',
+      'Dismissed the report on Live at Fabrik Hamburg.'
+    ];
+    return {
+      fixture: ready,
+      property:
+        Object.values(seen).every(Boolean) &&
+        same(answers.sent, [{ report_id: '0190a00000007000800000000000000b', note: 'The names are <b>fixed</b> now.' }]) &&
+        same(dismissals.sent, [
+          { report_id: '0190a00000007000800000000000000c' },
+          { report_id: '0190a000000070008000000000000036', note: 'It plays fine here.' }
+        ]) &&
+        same(
+          said,
+          wantSaid.map((line) => [line, line])
+        ),
+      detail: `${JSON.stringify(seen)}; answers ${JSON.stringify(answers.sent)}; dismissals ${JSON.stringify(dismissals.sent)}; said ${JSON.stringify(said)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/report-closed', async (context) => {
+    const served = await serve(context, 'list');
+    const answers = await takeWrites(context, served, 'answer_report');
+    const page = await openUntracked(kit, context, DESKTOP);
+    const row = rowAt(page, 0x0b);
+    const seen: unknown[] = [];
+    for (const decided of [
+      { outcome: 'answered', by: 'Ana' },
+      { outcome: 'dismissed', by: 'Ana' },
+      { outcome: 'answered', by: 'Geoff' }
+    ]) {
+      served.settled.clear();
+      await page.reload({ waitUntil: 'load' });
+      await buttonOf(row, 'Answer').click();
+      await row.getByLabel(/^Answer for Rob/).fill('The names are fixed now.');
+      served.reads = [];
+      served.settled.add(askId(0x0b));
+      answers.refuse = { status: 409, code: 'conflict', decided };
+      await press(row, 'Send the answer');
+      await row.waitFor({ state: 'detached' });
+      const next = await takesFocus(decideButton(rowAt(page, 2)));
+      seen.push([await alertText(page), await politeAnnouncement(page), served.reads.length, (await namesOf(page)).length, next]);
+    }
+    const want = ['Ana already answered this report.', 'Ana already dismissed this report.', 'You already answered this report.'];
+    return {
+      fixture: answers.sent.length === 3,
+      property: same(
+        seen,
+        want.map((line) => [[line], line, 1, 4, true])
+      ),
+      detail: `alerts, spoken, reads, rows left, focus on the next Decide: ${JSON.stringify(seen)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/retry', async (context) => {
+    const served = await serve(context, 'stopped');
+    const retries = await takeWrites(context, served, 'retry_stopped');
+    await context.clock.install({ time: NOW });
+    const page = await openUntracked(kit, context, DESKTOP);
+    const row = rowAt(page, STOPPED);
+    const retry = buttonOf(row, 'Try again');
+    await row.waitFor();
+    // From here only the row moves the page's clock.
+    await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
+    const seen: Record<string, boolean> = {};
+    const reads: number[] = [];
+    /** Moves the clock three seconds on `times` times, and gives each read it starts time to land. */
+    const pass = async (times: number): Promise<void> => {
+      for (let i = 0; i < times; i++) {
+        await page.clock.runFor(3000);
+        await page.waitForTimeout(100);
+      }
+    };
+    /** Presses "Try again", and counts the reads from there. */
+    const begin = async (): Promise<void> => {
+      served.reads = [];
+      await retry.click();
+      await row.locator('.loading').waitFor();
+      await page.waitForTimeout(100);
+    };
+    /** Notes how many reads the wait made, and that none follows it. */
+    const ends = async (name: string, line: string): Promise<void> => {
+      seen[name] = await reported(page, line);
+      reads.push(served.reads.length);
+      await pass(3);
+      seen[`${name}: reads stop`] = served.reads.length === reads.at(-1);
+    };
+
+    const answering = held();
+    retries.hold = answering.until;
+    await begin();
+    await pressBusy(buttonOf(row, 'Don’t add it'));
+    await pressBusy(retry);
+    seen['a second press does nothing'] = (await page.locator('dialog[open]').count()) === 0;
+    answering.release();
+    await page.waitForTimeout(100);
+    await pass(1);
+    seen['still waiting'] = (await alertText(page)).length === 0;
+    served.stop = { stopped_at: '2026-12-22T20:01:05Z', cause: 'changed' };
+    await pass(1);
+    await ends('same file', 'It stopped again, on the same file.');
+    seen['focus stays'] = await focused(retry);
+
+    await begin();
+    served.stop = { stopped_at: '2026-12-22T20:01:20Z', cause: 'held' };
+    await pass(1);
+    await ends('another cause', 'It stopped again.');
+
+    await begin();
+    await pass(2);
+    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+    await pass(3);
+    seen['no read while hidden'] = served.reads.length === 2;
+    await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'));
+    await pass(14);
+    seen['nothing said before the minute is up'] = (await alertText(page)).length === 0;
+    await pass(1);
+    await ends('a minute', 'dubplate is still trying. Reload the page to see where it is.');
+
+    await begin();
+    served.settled.add(askId(STOPPED));
+    await pass(1);
+    await ends('admitted', 'Mile High isn’t stopped anymore. Other uploads have started again.');
+    seen['focus goes on'] = await takesFocus(decideButton(rowAt(page, 1)));
+    const tried = [...retries.sent];
+
+    served.settled.clear();
+    await comeBack(page);
+    await row.waitFor();
+    served.reads = [];
+    served.settled.add(askId(STOPPED));
+    retries.refuse = { status: 409, code: 'conflict', detail: 'not_waiting' };
+    await retry.click();
+    await row.waitFor({ state: 'detached' });
+    await ends('settled first', 'Another admin already settled “Mile High”.');
+
+    const body = { submission_id: '0190a000000070008000000000000015' };
+    return {
+      fixture: retries.sent.length === 5,
+      property: Object.values(seen).every(Boolean) && same(tried, [body, body, body, body]) && same(reads, [2, 1, 17, 1, 1]),
+      detail: `${JSON.stringify(seen)}; reads by wait ${JSON.stringify(reads)}; sent ${JSON.stringify(tried)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/drop-stopped', async (context) => {
+    const served = await serve(context, 'stopped');
+    const drops = await takeWrites(context, served, 'drop_stopped');
+    const page = await openUntracked(kit, context, DESKTOP);
+    const row = rowAt(page, STOPPED);
+    const drop = buttonOf(row, 'Don’t add it');
+    const dialog = page.getByRole('alertdialog');
+    await drop.click();
+    await dialog.waitFor();
+    const asked = await dialog.locator('p').allTextContents();
+    await press(dialog, 'Cancel');
+    await dialog.waitFor({ state: 'hidden' });
+    const kept = (await takesFocus(drop)) && drops.sent.length === 0;
+
+    drops.refuse = { status: 403, code: 'reauthentication_required' };
+    await drop.click();
+    await press(dialog, 'Don’t add it');
+    const told = await reported(page, 'This change needs a recent sign-in. Sign in again in this browser, then try it again.');
+    const link = await row.getByRole('link', { name: /^Sign in again/ }).count();
+
+    drops.refuse = null;
+    const dropping = held();
+    drops.hold = dropping.until;
+    await press(row.locator('.alert'), 'Try again');
+    const busy = (await appears(drop.locator('.loading'))) && (await focused(drop));
+    await pressBusy(drop);
+    const once = (await page.locator('dialog[open]').count()) === 0;
+    dropping.release();
+    await row.waitFor({ state: 'detached' });
+    const gone = await reported(page, 'Mile High wasn’t added. Other uploads have started again.');
+    const next = await takesFocus(decideButton(rowAt(page, 1)));
+    const sent = [...drops.sent];
+
+    served.settled.clear();
+    await page.reload({ waitUntil: 'load' });
+    await drop.click();
+    drops.refuse = { status: 409, code: 'conflict', detail: 'not_waiting' };
+    served.reads = [];
+    served.settled.add(askId(STOPPED));
+    await press(dialog, 'Don’t add it');
+    await row.waitFor({ state: 'detached' });
+    const settled = (await reported(page, 'Another admin already settled “Mile High”.')) && served.reads.length === 1;
+    const body = { submission_id: '0190a000000070008000000000000015' };
+    return {
+      fixture: drops.sent.length === 3,
+      property:
+        same(asked, [
+          'Don’t add “Mile High”?',
+          `dubplate takes its files back out of ${kit.siteName} and deletes them, and Rob would have to upload it again. Other uploads start again right away.`
+        ]) &&
+        kept &&
+        told &&
+        link === 1 &&
+        busy &&
+        once &&
+        gone &&
+        next &&
+        settled &&
+        same(sent, [body, body]),
+      detail: `asked ${JSON.stringify(asked)}; Cancel sends nothing and gives the focus back ${kept}; told to sign in ${told}, ${link} link; busy ${busy}, no second question ${once}; said so ${gone}; focus on the next Decide ${next}; settled first ${settled}; sent ${JSON.stringify(sent)}`
+    };
+  });
+
   await guardedRow(kit, 'waiting/member', async (context) => {
     const { page, ready } = await openAs(kit, context, 'member', `waiting?open=${askId(1)}`, TITLE, DESKTOP);
     const none = await appears(page.getByText(NONE, { exact: true }));
@@ -737,19 +1077,27 @@ export async function waitingRows(kit: Kit): Promise<void> {
       const sent = await callOperation(theirs, kit.base, 'report_problem', { album_id: album.album_id, kind: 'cover', note: 'The cover is of another album.' });
       await page.reload({ waitUntil: 'load' });
       const shown = await appears(page.locator('main .rows'));
-      const [row] = await rowsOf(page);
-      const dismissed = await callOperation(page, kit.base, 'dismiss_report', { report_id: sent.json.report_id });
-      await page.reload({ waitUntil: 'load' });
+      const [lines] = await rowsOf(page);
+      const row = page.locator('main .rows > li');
+      await buttonOf(row, 'Answer').click();
+      await row.getByLabel(/^Answer for Fixture Member/).fill('The cover is right now. <b>Thanks</b>.');
+      await press(row, 'Send the answer');
+      const said = await reported(page, 'Sent your answer to Fixture Member about Album 05.');
       const gone = await appears(page.getByText(NONE, { exact: true }));
+      const mine = await callOperation(theirs, kit.base, 'list_my_reports', {});
+      const [{ outcome, answer }] = mine.json.reports as { outcome: string; answer: string }[];
       return {
-        fixture: ready && sent.status === 200 && dismissed.status === 200,
+        fixture: ready && sent.status === 200 && mine.status === 200,
         property:
           shown &&
-          same(row.slice(0, 2), ['Album 05', 'by Fixture Artist']) &&
-          /^Fixture Member reported a wrong cover\. Sent [A-Z][a-z]+\u00a0\d{1,2}\.$/.test(row[2]) &&
-          row[3] === '“The cover is of another album.”' &&
-          gone,
-        detail: `report ${sent.status}, dismissal ${dismissed.status}; row ${JSON.stringify(row)}; gone after ${gone}`
+          same(lines.slice(0, 2), ['Album 05', 'by Fixture Artist']) &&
+          /^Fixture Member reported a wrong cover\. Sent [A-Z][a-z]+\u00a0\d{1,2}\.$/.test(lines[2]) &&
+          lines[3] === '“The cover is of another album.”' &&
+          said &&
+          gone &&
+          outcome === 'answered' &&
+          answer === 'The cover is right now. <b>Thanks</b>.',
+        detail: `report ${sent.status}; row ${JSON.stringify(lines)}; said so ${said}, gone ${gone}; the member's report ${outcome}, answer ${JSON.stringify(answer)}`
       };
     } finally {
       await other.close();
