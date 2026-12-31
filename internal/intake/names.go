@@ -12,6 +12,11 @@ import (
 // maxEnteredName is the longest entered name, in bytes.
 const maxEnteredName = 512
 
+// maxEnteredNamesBytes caps the bytes, as trimmed, that the names one
+// create carries may total. An answer about an upload repeats its names
+// as well as its paths, so each has a cap of this size.
+const maxEnteredNamesBytes = 512 << 10
+
 // A nameField is one name a member enters, with the details that refuse
 // it.
 type nameField struct {

@@ -1,6 +1,7 @@
 package intake
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -709,5 +710,76 @@ func TestCreateUnlistedRefusesATwin(t *testing.T) {
 	}
 	if _, reason := lastEvent(t, f.h, second); reason != "already_in_library" {
 		t.Errorf("reason = %q, want already_in_library", reason)
+	}
+}
+
+// TestEnteredNamesTotalIsBounded: the names one create carries, the
+// album's two and each file's two, may total 524,288 bytes once trimmed.
+// One byte more is refused with no detail and nothing stored.
+//
+// Mutation: no-sum, create takes names of any total.
+// Mutation: off-by-one, create refuses a total at the limit.
+// Mutation: the total leaves out one of the four names.
+// Mutation: the total counts the space around a name.
+func TestEnteredNamesTotalIsBounded(t *testing.T) {
+	full := strings.Repeat("é", 256)
+	names := func(files int, last ...[2]string) ops.CreateSubmissionRequest {
+		return tracksNamed(append(slices.Repeat([][2]string{{full, full}}, files), last...)...)
+	}
+	underAlbum := func(req ops.CreateSubmissionRequest) ops.CreateSubmissionRequest {
+		req.EnteredArtist, req.EnteredAlbum = full, full
+		return req
+	}
+	padded := func(req ops.CreateSubmissionRequest) ops.CreateSubmissionRequest {
+		req.EnteredAlbum += " "
+		req.Files[0].EnteredTitle = "\t" + req.Files[0].EnteredTitle
+		return req
+	}
+	tests := []struct {
+		name     string
+		req      ops.CreateSubmissionRequest
+		maxFiles int
+		total    int // of the trimmed names, in bytes
+		refused  bool
+	}{
+		{name: "file ceiling", req: names(2000), maxFiles: 2000, total: 2_048_000, refused: true},
+		{name: "at the limit", req: underAlbum(names(511)), maxFiles: 2000, total: 524_288},
+		{name: "at the limit in padded names", req: padded(underAlbum(names(511))), maxFiles: 2000, total: 524_288},
+		{name: "one byte over", req: underAlbum(names(510, [2]string{full, full[:510]}, [2]string{"a", "bc"})),
+			maxFiles: 2000, total: 524_289, refused: true},
+		{name: "default file count", req: names(500), maxFiles: 500, total: 512_000},
+		{name: "default file count under an album's names", req: underAlbum(names(500)), maxFiles: 500, total: 513_024},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			total := len(strings.TrimSpace(tt.req.EnteredArtist)) + len(strings.TrimSpace(tt.req.EnteredAlbum))
+			for _, f := range tt.req.Files {
+				total += len(strings.TrimSpace(f.EnteredArtist)) + len(strings.TrimSpace(f.EnteredTitle))
+			}
+			if total != tt.total {
+				t.Fatalf("the names total %d bytes, want %d", total, tt.total)
+			}
+			h, seam := newTestService(t)
+			lim := testLimits()
+			lim.policy.MaxFiles = tt.maxFiles
+			seam.limits = func(context.Context) (limits, error) { return lim, nil }
+
+			_, err := seam.CreateSubmission(deadline(t), actorOf(member(t, h)), tt.req)
+
+			wantStored := 1
+			if tt.refused {
+				wantStored = 0
+				if err == nil {
+					t.Error("CreateSubmission took names past the limit")
+				} else if e := opsError(t, err); e.Code != ops.CodeInvalidRequest || e.Detail != "" || e.Rejects != nil {
+					t.Errorf("error = %+v, want invalid_request, no detail, no rejects", e)
+				}
+			} else if err != nil {
+				t.Errorf("CreateSubmission: %v", err)
+			}
+			if n := countSubmissions(t, h); n != wantStored {
+				t.Errorf("create stored %d submissions, want %d", n, wantStored)
+			}
+		})
 	}
 }
