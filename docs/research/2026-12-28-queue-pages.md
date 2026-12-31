@@ -174,6 +174,7 @@ Each is a pinned value that this work replaces. A reviewer reads this table befo
 | `upload/refresh-keeps-focus` | The same claims after a cancel | Final focus is on `uploads-heading` | `upload-decide` |
 | Scene `upload-admitted` | The catalog uploads, with Earlier open | The only upload, added, with "All done" | `upload-states` |
 | Scene `upload-matched` | Earlier reads "In this library", "Cancelled", and "Expired. …" | Earlier reads "Found. It’s being added to this library." and the dated lines | `upload-states` |
+| `waiting/open-item` | A screen 500 px tall | 700 px, since the open form is 657 px | `waiting-asks` |
 
 The capture guard in `run.ts` failed every `.btn-outline` button; since `upload-decide` it allows one that is also
 `btn-error`, on any page. `run.ts`, `app-passwords.ts`, `admin-playback.ts`, and `playlists.ts` pin a
