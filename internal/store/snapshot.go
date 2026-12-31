@@ -415,11 +415,12 @@ func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance s
 }
 
 // SnapshotTo writes a verified copy of the store to staged, a path in
-// any existing directory, at mode 0600. It keeps [Handle.BackupCopy]'s
-// contract: writers commit across the copy, and staged is refused when
-// it exists or when its directory's filesystem lacks the room, and is
-// removed on a failure. The copy is durable once SnapshotTo returns;
-// staged's directory entry is not until the caller syncs it.
+// any existing directory, at mode 0600. Writers in this or any other
+// process keep committing across the copy. It refuses before it creates
+// anything when staged exists or when the filesystem holding its
+// directory lacks room for one copy, and it removes staged on any later
+// failure. The copy's bytes are durable once SnapshotTo returns, and its
+// directory entry once the caller syncs the directory.
 func (h *Handle) SnapshotTo(ctx context.Context, logger *slog.Logger, staged string) error {
 	if err := h.backupCopy(ctx, logger, staged); err != nil {
 		return fmt.Errorf("snapshot %s: %w", staged, err)

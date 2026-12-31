@@ -56,7 +56,7 @@ func newServedState(t *testing.T) servedState {
 	}
 	s := servedState{environ: environ, stateDir: environValue(environ, "DUBPLATE_STATE_DIR"),
 		library: environValue(environ, "DUBPLATE_LIBRARY_ROOT")}
-	s.store = filepath.Join(s.stateDir, "store", "db", "dubplate.db")
+	s.store = storeDBPath(s.stateDir)
 	seedMembers(t, s.stateDir, seedMember{address: rosterMemberAddress, displayName: "Member", username: "member"})
 	for _, body := range []string{"the first picture", "the second picture"} {
 		sum := sha256.Sum256([]byte(body))
@@ -95,26 +95,12 @@ func queryInt(t *testing.T, path, query string) int {
 	return n
 }
 
-// topNames lists the names at the top of dir.
-func topNames(t *testing.T, dir string) []string {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return names
-}
-
 // checkSnapshot asserts dir holds s's whole snapshot and nothing else at
 // its top: the database at the store's version with its one member and a
 // clean integrity check, and each picture under its bytes' SHA-256.
 func checkSnapshot(t *testing.T, s servedState, dir string) {
 	t.Helper()
-	if got, want := topNames(t, dir), []string{"dubplate.db", "pictures"}; !slices.Equal(got, want) {
+	if got, want := readDirNames(t, dir), []string{"dubplate.db", "pictures"}; !slices.Equal(got, want) {
 		t.Errorf("the snapshot's top holds %q, want %q", got, want)
 	}
 	copied := filepath.Join(dir, "dubplate.db")
@@ -212,7 +198,7 @@ func TestSnapshotCmd(t *testing.T) {
 				holds := statErr == nil && info.IsDir()
 				var before []string
 				if holds {
-					before = topNames(t, dir)
+					before = readDirNames(t, dir)
 				}
 				stdout, stderr, code := runSnapshotCmd(t, s.environ, "--to", dir)
 				if code != 1 {
@@ -222,7 +208,7 @@ func TestSnapshotCmd(t *testing.T) {
 					t.Errorf("stderr = %q, want it to hold %q", stderr, tt.want)
 				}
 				if holds {
-					if after := topNames(t, dir); !slices.Equal(after, before) {
+					if after := readDirNames(t, dir); !slices.Equal(after, before) {
 						t.Errorf("DIR holds %q after the refusal, want %q", after, before)
 					}
 				}
@@ -257,7 +243,7 @@ func TestSnapshotCmd(t *testing.T) {
 		if code != 75 {
 			t.Errorf("exit = %d, want 75; stderr:\n%s", code, stderr)
 		}
-		if got := topNames(t, dir); !slices.Equal(got, []string{"dubplate.db.new"}) {
+		if got := readDirNames(t, dir); !slices.Equal(got, []string{"dubplate.db.new"}) {
 			t.Errorf("DIR holds %q, want the other run's file alone", got)
 		}
 	})
