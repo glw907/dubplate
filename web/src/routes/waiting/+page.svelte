@@ -59,11 +59,26 @@ read that fails keeps the last list and says it may be out of date.
   /** The stopped album the dialog asks about, and the button that focus returns to. */
   let dropping = $state.raw<{ album: StoppedAlbum; opener: HTMLElement } | null>(null);
   /** Why the last press on a stopped album's row did nothing. */
-  let refusal = $state.raw<{ id: string; notice: Notice } | null>(null);
+  let refusal = $state.raw<{ id: string; title: string | undefined; notice: Notice } | null>(null);
 
   $effect(() => {
     if (settled !== '') announce(settled, 'polite');
   });
+
+  // Any read can move or drop the row that has the focus, so each new list notes the focus before it is drawn.
+  $effect.pre(() => {
+    if (waiting.list === null) return;
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && held.closest('.rows') !== null) void restoreFocus(held);
+  });
+
+  /** Gives the focus back to `held` if drawing the list took it, or to the heading once `held` is gone. */
+  async function restoreFocus(held: HTMLElement): Promise<void> {
+    await tick();
+    if (document.activeElement !== document.body) return;
+    if (held.isConnected) held.focus({ preventScroll: true });
+    else document.getElementById(HEADING_ID)?.focus();
+  }
 
   const rowId = (id: string): string => `waiting-${id}`;
   /** The id of a row's first control, which takes focus when the row above leaves. */
@@ -96,13 +111,44 @@ read that fails keeps the last list and says it may be out of date.
     return null;
   }
 
-  /** Runs a stopped album's `write`, sent from `button`, and shows on the row why it failed. */
-  async function settleStopped(album: StoppedAlbum, button: HTMLElement, write: () => Promise<Failure | null>): Promise<void> {
+  async function retryStopped(album: StoppedAlbum, button: HTMLElement): Promise<void> {
+    await settleStopped(album, () => waiting.retry(album), (failure) => ({
+      title: undefined,
+      notice: noticeOf(failure, button, () => retryStopped(album, button))
+    }));
+  }
+
+  async function dropStopped(album: StoppedAlbum, opener: HTMLElement): Promise<void> {
+    await settleStopped(album, () => waiting.drop(album), (failure) => ({
+      // The row's own "Try again" is about the album. This title says that the notice's is not.
+      title: WAITING.drop_question(album.album),
+      notice: noticeOf(failure, opener, async () => askToDrop(album, opener))
+    }));
+  }
+
+  /** Asks before the album is dropped, also when a refused drop is tried again. */
+  function askToDrop(album: StoppedAlbum, opener: HTMLElement): void {
+    if (waiting.sending(album.submissionId) === undefined) dropping = { album, opener };
+  }
+
+  /** The dialog gives the focus back to the button that asked, unless a read took its row away meanwhile. */
+  function stopAsking(): void {
+    const opener = dropping?.opener;
+    dropping = null;
+    if (opener?.isConnected === false) document.getElementById(HEADING_ID)?.focus();
+  }
+
+  /** Runs a stopped album's `write`, and shows on the row why it failed, as `refused` words it. */
+  async function settleStopped(
+    album: StoppedAlbum,
+    write: () => Promise<Failure | null>,
+    refused: (failure: Failure) => { title: string | undefined; notice: Notice }
+  ): Promise<void> {
     const id = album.submissionId;
     if (waiting.sending(id) !== undefined) return;
     refusal = null;
     const failure = await leaving(id, write);
-    if (failure !== null) refusal = { id, notice: noticeOf(failure, button, () => settleStopped(album, button, write)) };
+    if (failure !== null) refusal = { id, ...refused(failure) };
   }
 
   function movesFor(ask: WaitingAsk) {
@@ -150,14 +196,7 @@ read that fails keeps the last list and says it may be out of date.
     if (document.visibilityState !== 'visible') return;
     // With no list up yet, the read that brings one lands on the opened row.
     if (waiting.status !== 'ok') return shell.load();
-    const held = document.activeElement;
-    const inRow = held instanceof HTMLElement && held.closest('.rows') !== null;
     await waiting.refresh();
-    await tick();
-    if (!inRow || document.activeElement !== document.body || waiting.status !== 'ok') return;
-    // A row that moved lost its focus on the way; one decided elsewhere is gone, and the heading takes its place.
-    if (held.isConnected) held.focus({ preventScroll: true });
-    else document.getElementById(HEADING_ID)?.focus();
   }
 </script>
 
@@ -188,7 +227,7 @@ read that fails keeps the last list and says it may be out of date.
           {@const nameId = `${rowId(row.id)}-name`}
           {@const sending = waiting.sending(row.id)}
           {@const opened = row.kind !== 'stopped' && open.has(row.id)}
-          {@const refused = refusal?.id === row.id ? refusal.notice : null}
+          {@const refused = refusal?.id === row.id ? refusal : null}
           {#snippet action()}
             <button
               id={buttonId(row.id)}
@@ -212,7 +251,7 @@ read that fails keeps the last list and says it may be out of date.
                 class="btn"
                 aria-describedby={nameId}
                 aria-disabled={sending !== undefined}
-                onclick={(event) => void settleStopped(album, event.currentTarget, () => waiting.retry(album))}
+                onclick={(event) => void retryStopped(album, event.currentTarget)}
               >
                 {@render spinner(sending === 'retry')}{WAITING.retry}
               </button>
@@ -221,9 +260,7 @@ read that fails keeps the last list and says it may be out of date.
                 class="btn btn-ghost"
                 aria-describedby={nameId}
                 aria-disabled={sending !== undefined}
-                onclick={(event) => {
-                  if (sending === undefined) dropping = { album, opener: event.currentTarget };
-                }}
+                onclick={(event) => askToDrop(album, event.currentTarget)}
               >
                 {@render spinner(sending === 'drop')}{WAITING.drop}
               </button>
@@ -262,7 +299,7 @@ read that fails keeps the last list and says it may be out of date.
                 />
               </div>
             {:else}
-              <WriteNotice notice={refused} id={`${rowId(row.id)}-notice`} />
+              <WriteNotice notice={refused?.notice ?? null} title={refused?.title} id={`${rowId(row.id)}-notice`} />
             {/if}
           {/snippet}
           <ListRow
@@ -297,7 +334,7 @@ read that fails keeps the last list and says it may be out of date.
   onconfirm={() => {
     if (dropping === null) return;
     const { album, opener } = dropping;
-    void settleStopped(album, opener, () => waiting.drop(album));
+    void dropStopped(album, opener);
   }}
-  onclose={() => (dropping = null)}
+  onclose={stopAsking}
 />

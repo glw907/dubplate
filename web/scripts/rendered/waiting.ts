@@ -851,8 +851,8 @@ export async function waitingRows(kit: Kit): Promise<void> {
 
     const wantSaid = [
       'Sent your answer to Rob about Live at Fabrik Hamburg.',
-      'Dismissed the report on My Boy Lollipop.',
-      'Dismissed the report on Live at Fabrik Hamburg.'
+      'Dismissed the report on My Boy Lollipop. Mara sees that.',
+      'Dismissed the report on Live at Fabrik Hamburg. Mara sees that.'
     ];
     return {
       fixture: ready,
@@ -894,14 +894,26 @@ export async function waitingRows(kit: Kit): Promise<void> {
       const next = await takesFocus(decideButton(rowAt(page, 2)));
       seen.push([await alertText(page), await politeAnnouncement(page), served.reads.length, (await namesOf(page)).length, next]);
     }
+    // Somebody else settles the next row too, so the read that follows takes the row that just got the focus.
+    served.settled.clear();
+    answers.refuse = null;
+    await page.reload({ waitUntil: 'load' });
+    await buttonOf(row, 'Answer').click();
+    await row.getByLabel(/^Answer for Rob/).fill('The names are fixed now.');
+    served.settled.add(askId(2));
+    await press(row, 'Send the answer');
+    await rowAt(page, 2).waitFor({ state: 'detached' });
+    const kept = await takesFocus(page.getByRole('heading', { name: HEADING, exact: true }));
     const want = ['Ana already answered this report.', 'Ana already dismissed this report.', 'You already answered this report.'];
     return {
-      fixture: answers.sent.length === 3,
-      property: same(
-        seen,
-        want.map((line) => [[line], line, 1, 4, true])
-      ),
-      detail: `alerts, spoken, reads, rows left, focus on the next Decide: ${JSON.stringify(seen)}`
+      fixture: answers.sent.length === 4,
+      property:
+        kept &&
+        same(
+          seen,
+          want.map((line) => [[line], line, 1, 4, true])
+        ),
+      detail: `alerts, spoken, reads, rows left, focus on the next Decide: ${JSON.stringify(seen)}; focus kept when the next row leaves too: ${kept}`
     };
   });
 
@@ -960,17 +972,25 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await ends('another cause', 'It stopped again.');
 
     await begin();
+    await buttonOf(rowAt(page, 0x0b), 'Answer').click();
+    await rowAt(page, 0x0b).getByLabel('Answer for Rob').fill('Which track?');
+    served.settled.add(askId(0x0b));
     await pass(2);
+    seen['focus outlives a row that a read takes'] = await focused(page.getByRole('heading', { name: HEADING, exact: true }));
     await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
     await pass(3);
-    seen['no read while hidden'] = served.reads.length === 2;
+    seen['no read while hidden'] = served.reads.length === 3;
     await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'));
     await pass(14);
     seen['nothing said before the minute is up'] = (await alertText(page)).length === 0;
     await pass(1);
     await ends('a minute', 'dubplate is still trying. Reload the page to see where it is.');
 
+    // The try before this one stops the album after the page has given up on it.
+    served.stop = { stopped_at: '2026-12-22T20:02:30Z', cause: 'held' };
     await begin();
+    await pass(1);
+    seen['an earlier try’s stop is not this one’s'] = (await alertText(page)).length === 0;
     served.settled.add(askId(STOPPED));
     await pass(1);
     await ends('admitted', 'Mile High isn’t stopped anymore. Other uploads have started again.');
@@ -990,7 +1010,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const body = { submission_id: '0190a000000070008000000000000015' };
     return {
       fixture: retries.sent.length === 5,
-      property: Object.values(seen).every(Boolean) && same(tried, [body, body, body, body]) && same(reads, [2, 1, 17, 1, 1]),
+      property: Object.values(seen).every(Boolean) && same(tried, [body, body, body, body]) && same(reads, [3, 2, 18, 3, 2]),
       detail: `${JSON.stringify(seen)}; reads by wait ${JSON.stringify(reads)}; sent ${JSON.stringify(tried)}`
     };
   });
@@ -1018,7 +1038,12 @@ export async function waitingRows(kit: Kit): Promise<void> {
     drops.refuse = null;
     const dropping = held();
     drops.hold = dropping.until;
+    // The retry deletes the album, so it asks again, and its title tells it from the row's own "Try again".
+    const titled = await appears(row.locator('.alert').getByText('Don’t add “Mile High”?', { exact: true }));
     await press(row.locator('.alert'), 'Try again');
+    await dialog.waitFor();
+    const askedAgain = titled && drops.sent.length === 1;
+    await press(dialog, 'Don’t add it');
     const busy = (await appears(drop.locator('.loading'))) && (await focused(drop));
     await pressBusy(drop);
     const once = (await page.locator('dialog[open]').count()) === 0;
@@ -1037,6 +1062,17 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await press(dialog, 'Don’t add it');
     await row.waitFor({ state: 'detached' });
     const settled = (await reported(page, 'Another admin already settled “Mile High”.')) && served.reads.length === 1;
+
+    // Somebody else settles the album while the dialog is open, so Cancel has no button to go back to.
+    served.settled.clear();
+    await page.reload({ waitUntil: 'load' });
+    await drop.click();
+    await dialog.waitFor();
+    served.settled.add(askId(STOPPED));
+    await comeBack(page);
+    await row.waitFor({ state: 'detached' });
+    await press(dialog, 'Cancel');
+    const landed = await takesFocus(page.getByRole('heading', { name: HEADING, exact: true }));
     const body = { submission_id: '0190a000000070008000000000000015' };
     return {
       fixture: drops.sent.length === 3,
@@ -1046,6 +1082,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
           `dubplate takes its files back out of ${kit.siteName} and deletes them, and Rob would have to upload it again. Other uploads start again right away.`
         ]) &&
         kept &&
+        askedAgain &&
         told &&
         link === 1 &&
         busy &&
@@ -1053,8 +1090,9 @@ export async function waitingRows(kit: Kit): Promise<void> {
         gone &&
         next &&
         settled &&
+        landed &&
         same(sent, [body, body]),
-      detail: `asked ${JSON.stringify(asked)}; Cancel sends nothing and gives the focus back ${kept}; told to sign in ${told}, ${link} link; busy ${busy}, no second question ${once}; said so ${gone}; focus on the next Decide ${next}; settled first ${settled}; sent ${JSON.stringify(sent)}`
+      detail: `asked ${JSON.stringify(asked)}; Cancel sends nothing and gives the focus back ${kept}; told to sign in ${told}, ${link} link; busy ${busy}, no second question ${once}; said so ${gone}; focus on the next Decide ${next}; settled first ${settled}; Cancel after the row left focuses the heading ${landed}; sent ${JSON.stringify(sent)}`
     };
   });
 

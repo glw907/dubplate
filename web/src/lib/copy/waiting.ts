@@ -66,7 +66,7 @@ export const WAITING = {
   answer_dismiss: 'Dismiss the report',
   answer_blank: (who: string): string => `Write an answer for ${who}, or dismiss the report.`,
   answered: (who: string, album: string): string => `Sent your answer to ${who} about ${album}.`,
-  dismissed: (album: string): string => `Dismissed the report on ${album}.`,
+  dismissed: (who: string, album: string): string => `Dismissed the report on ${album}. ${who} sees that.`,
   /* When another admin was first. `who` is a name, `you`, or `someone`. */
   closed_answered: (who: string): string => `${who} already answered this report.`,
   closed_dismissed: (who: string): string => `${who} already dismissed this report.`,

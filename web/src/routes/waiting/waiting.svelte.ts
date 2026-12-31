@@ -101,6 +101,7 @@ export function createWaiting(): Waiting {
   let stale = $state(false);
   const sent = new SvelteMap<string, Sending>();
   let reading = false;
+  let newest: Promise<void> = Promise.resolve();
   let latest = 0;
   let left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,12 +111,18 @@ export function createWaiting(): Waiting {
     clearTimeout(timer);
   });
 
-  async function read(quiet: boolean): Promise<void> {
+  /** Reads the list. A read that a later one overtakes ends with that one, so the list is never older than the call. */
+  function read(quiet: boolean): Promise<void> {
+    newest = readOnce(quiet);
+    return newest;
+  }
+
+  async function readOnce(quiet: boolean): Promise<void> {
     const turn = ++latest;
     reading = true;
     if (!quiet) status = 'loading';
     const result = await listWaiting(named);
-    if (turn !== latest) return;
+    if (turn !== latest) return newest;
     reading = false;
     if (result.kind === 'ok') {
       list = result.value;
@@ -207,11 +214,17 @@ export function createWaiting(): Waiting {
     return null;
   }
 
+  const stoppedAs = ({ submissionId }: StoppedAlbum): StoppedAlbum | undefined =>
+    list?.stopped.find((album) => album.submissionId === submissionId);
+
   async function tryAgain(album: StoppedAlbum): Promise<Failure | null> {
     said = null;
+    // The album may have stopped again since the list was read, and that stop is not this try's.
+    await read(true);
+    const held = stoppedAs(album) ?? album;
     const result = await retryStopped(album.submissionId);
     if (result.kind !== 'ok') return settledElsewhere(result, album) ? null : result;
-    await follow(album);
+    await follow(held);
     return null;
   }
 
@@ -220,10 +233,10 @@ export function createWaiting(): Waiting {
     const deadline = Date.now() + RETRY_MS;
     while (!left) {
       await new Promise((resolve) => (timer = setTimeout(resolve, POLL_MS)));
-      if (document.visibilityState !== 'visible') continue;
+      if (left || document.visibilityState !== 'visible') continue;
       await read(true);
       if (left || status !== 'ok' || list === null) return;
-      const now = list.stopped.find(({ submissionId }) => submissionId === album.submissionId);
+      const now = stoppedAs(album);
       if (now === undefined) return tell('success', WAITING.restarted(album.album));
       if (now.stoppedAt.getTime() !== album.stoppedAt.getTime()) {
         const same = album.cause === 'changed' && now.cause === 'changed';
@@ -283,7 +296,7 @@ export function createWaiting(): Waiting {
     decide: (ask, decision, outcome) => send(ask.submissionId, 'decide', () => settle(ask.submissionId, decision, outcome)),
     answer: (report, note) =>
       send(report.reportId, 'answer', () => close(report, answerReport, note, WAITING.answered(report.who, report.title))),
-    dismiss: (report, note) => send(report.reportId, 'dismiss', () => close(report, dismissReport, note, WAITING.dismissed(report.title))),
+    dismiss: (report, note) => send(report.reportId, 'dismiss', () => close(report, dismissReport, note, WAITING.dismissed(report.who, report.title))),
     retry: (album) => send(album.submissionId, 'retry', () => tryAgain(album)),
     drop: (album) => send(album.submissionId, 'drop', () => giveUp(album))
   };

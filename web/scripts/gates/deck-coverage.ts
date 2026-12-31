@@ -205,7 +205,7 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'WAITING.answer_hint': () => WAITING.answer_hint('New Member'),
   'WAITING.answer_blank': () => WAITING.answer_blank('New Member'),
   'WAITING.answered': () => WAITING.answered('New Member', 'Super Ape'),
-  'WAITING.dismissed': () => WAITING.dismissed('Super Ape'),
+  'WAITING.dismissed': () => WAITING.dismissed('New Member', 'Super Ape'),
   'WAITING.closed_answered': () => WAITING.closed_answered('Root Admin'),
   'WAITING.closed_dismissed': () => WAITING.closed_dismissed('Root Admin'),
   'WAITING.restarted': () => WAITING.restarted('Mile High'),
