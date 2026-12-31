@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -17,16 +19,20 @@ import (
 	"github.com/glw907/dubplate/internal/opensubsonic"
 )
 
+// ErrPicturesBusy is a picture that was not sized because too many
+// others wait.
+var ErrPicturesBusy = errors.New("too many pictures are being sized")
+
 // Pictures reads the library's stored pictures, each named by its
-// SHA-256. *pictures.Store is the one implementation; the music API
+// SHA-256. *pictures.Store does the reading; the music API
 // reaches it through this seam because the pictures package imports
 // intake, which the API must not reach.
 type Pictures interface {
 	// Sized returns the picture whose hash is hash with its longer side
 	// at most side pixels, the stored bytes for a side of 0, and nil
-	// when no stored file has that hash. It answers an error when
-	// too many calls already wait for the one sizing slot, or when this
-	// one has waited too long.
+	// when no stored file has that hash. It answers an error wrapping
+	// [ErrPicturesBusy] when too many calls already wait for the one
+	// sizing slot, or when this one has waited too long.
 	Sized(ctx context.Context, hash []byte, side int) ([]byte, error)
 	// ArtistPhoto returns the hash of the photo kept for the artist with
 	// MusicBrainz id mbid, or nil when none is kept.
@@ -92,7 +98,11 @@ func getCoverArt(c *call) {
 		return // the client has gone; nothing reads an answer
 	}
 	if err != nil {
-		c.s.cfg.Logger.Error("subsonic: size a picture", "id", v.String(), "error", err)
+		level := slog.LevelError
+		if errors.Is(err, ErrPicturesBusy) {
+			level = slog.LevelWarn
+		}
+		c.s.cfg.Logger.Log(ctx, level, "subsonic: size a picture", "id", v.String(), "error", err)
 		c.fail(opensubsonic.CodeGeneric, "The server could not read the picture.")
 		return
 	}

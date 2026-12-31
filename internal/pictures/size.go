@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/image/draw"
+
+	"github.com/glw907/dubplate/internal/ops"
 )
 
 // sizeSlot is the one decode [Store.Sized] runs at a time. It is apart
@@ -28,28 +30,59 @@ var sizeSlot = make(chan struct{}, 1)
 // several members' music apps to each open a page of covers.
 const maxSizeWaiters = 64
 
-// sizeWait bounds how long a call waits for sizeSlot. A sizing takes 0.1
-// to 0.4 s on a 2021 desktop CPU, more for a larger side, so a full queue
-// of the slowest outlasts it. It ends inside the server's 30 s write
-// timeout, past which an answer is lost.
+// shareSizeSlot is the one decode [Store.SizedForShare] runs at a time.
+// It is apart from sizeSlot, so requests from a share link's holder, who
+// has not signed in, never hold up a member's covers.
+var shareSizeSlot = make(chan struct{}, 1)
+
+// maxShareSizeWaiters bounds the calls that wait for shareSizeSlot at
+// once. A share page asks for one cover, and 16 of the slowest sizings
+// end inside sizeWait.
+const maxShareSizeWaiters = 16
+
+// sizeWait bounds how long a call waits for its slot. A sizing takes 0.1
+// to 0.4 s on a 2021 desktop CPU, more for a larger side, so a full
+// member queue of the slowest outlasts it. It ends inside the server's
+// 30 s write timeout, past which an answer is lost.
 const sizeWait = 20 * time.Second
 
 // sizeWaiters holds a place for each call waiting for sizeSlot.
 var sizeWaiters = make(chan struct{}, maxSizeWaiters)
+
+// shareSizeWaiters holds a place for each call waiting for shareSizeSlot.
+var shareSizeWaiters = make(chan struct{}, maxShareSizeWaiters)
 
 // Sized returns the stored picture whose SHA-256 is hash as a JPEG
 // whose longer side is at most side pixels. A side of 0, or one at or
 // past the stored picture's, returns the stored bytes, and a hash no
 // stored file has returns nil. The smaller copy is made on each call
 // and never stored. A call with a side waits for the one sizing slot
-// before it reads the file. It answers busy at once when maxSizeWaiters
-// calls already wait, and after sizeWait when the slot never came free.
+// before it reads the file. It answers busy, which [SizingBusy] reports,
+// at once when maxSizeWaiters calls already wait, and after sizeWait when
+// the slot never came free.
 func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error) {
+	return s.sized(ctx, hash, side, sizeSlot, sizeWaiters)
+}
+
+// SizedForShare is [Store.Sized] for a share link's holder: it waits for
+// a slot of its own, behind at most maxShareSizeWaiters calls, so neither
+// method's callers can make the other's wait.
+func (s *Store) SizedForShare(ctx context.Context, hash []byte, side int) ([]byte, error) {
+	return s.sized(ctx, hash, side, shareSizeSlot, shareSizeWaiters)
+}
+
+// SizingBusy reports whether err is a sizing refused because its queue
+// was full or its slot never came free.
+func SizingBusy(err error) bool {
+	return errors.Is(err, ops.CodeUnavailable)
+}
+
+func (s *Store) sized(ctx context.Context, hash []byte, side int, slot, waiters chan struct{}) ([]byte, error) {
 	if len(hash) != sha256.Size {
 		return nil, nil
 	}
 	if side > 0 {
-		release, err := acquireSizing(ctx)
+		release, err := acquireSizing(ctx, slot, waiters)
 		if err != nil {
 			return nil, err
 		}
@@ -101,21 +134,21 @@ func (s *Store) Sized(ctx context.Context, hash []byte, side int) ([]byte, error
 	return buf.Bytes(), nil
 }
 
-// acquireSizing takes the sizing slot, waiting at most sizeWait, and
-// returns the function that frees it. It answers busy, with no wait,
-// when maxSizeWaiters calls already wait.
-func acquireSizing(ctx context.Context) (func(), error) {
+// acquireSizing takes slot, waiting at most sizeWait, and returns the
+// function that frees it. It answers busy, with no wait, when waiters
+// has no place left.
+func acquireSizing(ctx context.Context, slot, waiters chan struct{}) (func(), error) {
 	select {
-	case sizeWaiters <- struct{}{}:
-		defer func() { <-sizeWaiters }()
+	case waiters <- struct{}{}:
+		defer func() { <-waiters }()
 	default:
 		return nil, busy("too many covers to size at once; try again")
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, sizeWait)
 	defer cancel()
 	select {
-	case sizeSlot <- struct{}{}:
-		return func() { <-sizeSlot }, nil
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
 	case <-waitCtx.Done():
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

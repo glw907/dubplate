@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -321,16 +321,19 @@ func TestCoverArt(t *testing.T) {
 type busyPictures struct{ Pictures }
 
 func (busyPictures) Sized(context.Context, []byte, int) ([]byte, error) {
-	return nil, errors.New("unavailable: too many covers to size at once; try again")
+	return nil, fmt.Errorf("%w: too many covers to size at once", ErrPicturesBusy)
 }
 
 // TestCoverArtAnswersAFullQueue proves getCoverArt answers a full sizing
-// queue as error 0 that no client caches, never as the placeholder.
+// queue as error 0 that no client caches, never as the placeholder, and
+// logs no error.
 // Fixture state: populated, Blue Train with a stored cover.
 func TestCoverArtAnswersAFullQueue(t *testing.T) {
 	l := openArtLibrary(t)
 	s := l.server(t)
 	s.cfg.Pictures = busyPictures{s.cfg.Pictures}
+	var logs bytes.Buffer
+	s.cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	rec := coverArt(s, "f=json&size=300&id="+l.blueTrain.String())
 	if want := jsonFailed("0", "The server could not read the picture."); rec.Body.String() != want {
 		t.Errorf("got  %s\nwant %s", rec.Body.String(), want)
@@ -339,5 +342,8 @@ func TestCoverArtAnswersAFullQueue(t *testing.T) {
 		if v := rec.Header().Get(h); v != "" {
 			t.Errorf("a busy answer carries %s: %s", h, v)
 		}
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Errorf("a busy answer logs an error:\n%s", logs.String())
 	}
 }

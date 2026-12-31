@@ -3,6 +3,8 @@ package share
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -306,5 +308,60 @@ func TestShareCountsListenersAtTheAudio(t *testing.T) {
 		if n, paused := f.listeners(t); n != s.wantCounted || paused != s.wantPaused {
 			t.Errorf("%s: %d listeners, paused %v; want %d, %v", s.name, n, paused, s.wantCounted, s.wantPaused)
 		}
+	}
+}
+
+// TestShareCoverAnswersAFullQueue proves a cover the sizing queue has no
+// room for answers 429 busy with a second's wait and logs no error,
+// while any other sizing failure answers 500 and logs one. Fixture
+// state: bo's share of one song whose album has a cover hash, and a
+// stand-in picture reader that answers each failure.
+func TestShareCoverAnswersAFullQueue(t *testing.T) {
+	f := newRouteFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := f.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE albums SET cover_hash = zeroblob(32)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name       string
+		err        error
+		want       int
+		body       string
+		retryAfter string
+		level      string
+	}{
+		{"the queue is full", fmt.Errorf("%w: too many covers to size at once", ErrCoverBusy),
+			http.StatusTooManyRequests, `{"state":"busy"}`, "1", "level=WARN"},
+		{"the picture cannot be read", errors.New("the disk is gone"),
+			http.StatusInternalServerError, `{"state":"error"}`, "", "level=ERROR"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			rt, ok := f.handler.(*route)
+			if !ok {
+				t.Fatalf("the fixture's handler is a %T, want *route", f.handler)
+			}
+			rt.cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			rt.cfg.Picture = func(context.Context, []byte, int) ([]byte, error) { return nil, tt.err }
+			w := httptest.NewRecorder()
+			f.handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/dubplate/share/"+f.share.Token+"/art", nil))
+			if w.Code != tt.want || strings.TrimSpace(w.Body.String()) != tt.body {
+				t.Errorf("the cover = %d %s, want %d %s", w.Code, w.Body, tt.want, tt.body)
+			}
+			if got := w.Header().Get("Retry-After"); got != tt.retryAfter {
+				t.Errorf("Retry-After = %q, want %q", got, tt.retryAfter)
+			}
+			if got := w.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+			if got := logs.String(); strings.Count(got, "level=") != 1 || !strings.Contains(got, tt.level) {
+				t.Errorf("logged %q, want one line at %s", got, tt.level)
+			}
+		})
 	}
 }

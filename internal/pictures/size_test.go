@@ -26,17 +26,23 @@ type sizeCall struct {
 // its own, takes the slot, and returns the function that frees it.
 func holdSizing(t *testing.T) (free func()) {
 	t.Helper()
-	slot, waiters := sizeSlot, sizeWaiters
+	return holdQueue(t, &sizeSlot, &sizeWaiters)
+}
+
+// holdQueue is holdSizing for the queue whose slot and waiters are given.
+func holdQueue(t *testing.T, slot, waiters *chan struct{}) (free func()) {
+	t.Helper()
+	oldSlot, oldWaiters := *slot, *waiters
 	t.Cleanup(func() {
 		// The test's context has ended, so every call still waiting
 		// returns, and it must release the channels it took.
 		synctest.Wait()
-		sizeSlot, sizeWaiters = slot, waiters
+		*slot, *waiters = oldSlot, oldWaiters
 	})
-	sizeSlot = make(chan struct{}, cap(slot))
-	sizeWaiters = make(chan struct{}, cap(waiters))
-	sizeSlot <- struct{}{}
-	return func() { <-sizeSlot }
+	*slot = make(chan struct{}, cap(oldSlot))
+	*waiters = make(chan struct{}, cap(oldWaiters))
+	*slot <- struct{}{}
+	return func() { <-*slot }
 }
 
 // putPicture stores data as s's file for hash. It removes any file
@@ -55,10 +61,15 @@ func putPicture(t *testing.T, s *Store, hash, data []byte) {
 // startSizing starts n calls to Sized at a side of 100, and returns once
 // each has answered or waits. The channel holds every answer.
 func startSizing(ctx context.Context, s *Store, hash []byte, n int) <-chan sizeCall {
+	return startCalls(ctx, s.Sized, hash, n)
+}
+
+// startCalls is startSizing for either of the store's sizing methods.
+func startCalls(ctx context.Context, sized func(context.Context, []byte, int) ([]byte, error), hash []byte, n int) <-chan sizeCall {
 	calls := make(chan sizeCall, n)
 	for range n {
 		go func() {
-			data, err := s.Sized(ctx, hash, 100)
+			data, err := sized(ctx, hash, 100)
 			calls <- sizeCall{data, err}
 		}()
 	}
@@ -169,6 +180,79 @@ func TestSizingQueueBound(t *testing.T) {
 			}
 		})
 	})
+}
+
+// TestShareSizingHasItsOwnQueue proves a full queue of share covers
+// refuses the next share call at once and leaves a member's sizing
+// free, and that a full member queue leaves a share's free. Fixture
+// state: a stored 150 x 100 picture; each row holds one queue's slot
+// and fills its places, 16 for shares and 64 for members.
+func TestShareSizingHasItsOwnQueue(t *testing.T) {
+	stored := encodeJPEG(t, gradient(150, 100))
+	hash := sha256Of(stored)
+	s := &Store{dir: t.TempDir()}
+	putPicture(t, s, hash, stored)
+
+	type sizing struct {
+		name          string
+		sized         func(context.Context, []byte, int) ([]byte, error)
+		slot, waiters *chan struct{}
+	}
+	shares := sizing{"share", s.SizedForShare, &shareSizeSlot, &shareSizeWaiters}
+	members := sizing{"member", s.Sized, &sizeSlot, &sizeWaiters}
+	tests := []struct {
+		name        string
+		full, other sizing
+		places      int
+	}{
+		{"shares full", shares, members, 16},
+		{"members full", members, shares, 64},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				free := holdQueue(t, tt.full.slot, tt.full.waiters)
+				waiting := startCalls(t.Context(), tt.full.sized, hash, tt.places)
+				if got := len(waiting); got != 0 {
+					t.Fatalf("%d of %d %s calls answered while the slot was held, want all to wait", got, tt.places, tt.full.name)
+				}
+				over := startCalls(t.Context(), tt.full.sized, hash, 1)
+				if len(over) != 1 {
+					t.Errorf("%s call %d waits, want it to answer busy at once", tt.full.name, tt.places+1)
+				} else {
+					wantBusy(t, "the call past the bound", (<-over).err)
+				}
+
+				other := startCalls(t.Context(), tt.other.sized, hash, 1)
+				if len(other) != 1 {
+					t.Fatalf("a %s call waits on the full %s queue", tt.other.name, tt.full.name)
+				}
+				wantPicture(t, "the "+tt.other.name+" call", <-other)
+
+				free()
+				for range tt.places {
+					wantPicture(t, "a "+tt.full.name+" waiter", <-waiting)
+				}
+			})
+		})
+	}
+}
+
+// wantPicture checks c answered the 150 x 100 picture sized to 100.
+func wantPicture(t *testing.T, who string, c sizeCall) {
+	t.Helper()
+	if c.err != nil {
+		t.Errorf("%s answers error %v, want its picture", who, c.err)
+		return
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(c.data))
+	if err != nil {
+		t.Errorf("%s answers no JPEG: %v", who, err)
+		return
+	}
+	if got := image.Pt(cfg.Width, cfg.Height); got != image.Pt(100, 67) {
+		t.Errorf("%s answers a picture of %v, want (100,67)", who, got)
+	}
 }
 
 // TestFitSide proves a size keeps its shape and brings its longer side,

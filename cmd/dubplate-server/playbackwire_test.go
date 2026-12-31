@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,10 @@ import (
 
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/ops"
+	"github.com/glw907/dubplate/internal/share"
 	"github.com/glw907/dubplate/internal/store"
+	"github.com/glw907/dubplate/internal/subsonic"
 )
 
 // TestServeMetersAStream proves serve wires the meter into the music
@@ -177,5 +181,43 @@ func TestServeBuildsShareLinksFromThePublicURL(t *testing.T) {
 	}
 	if url := answer.Response.Shares.Share[0].URL; !strings.HasPrefix(url, origin+"/dubplate/listen#s=") {
 		t.Errorf("url = %q, want it under %s/dubplate/listen#s=", url, origin)
+	}
+}
+
+// failingPictures is a picture store whose every sizing answers err.
+type failingPictures struct {
+	subsonic.Pictures
+	err error
+}
+
+func (p failingPictures) Sized(context.Context, []byte, int) ([]byte, error) { return nil, p.err }
+
+// TestCoverBusyReachesTheRoutes proves the wiring hands each route a full
+// sizing queue as that route's sentinel, and every other failure as it
+// came. Fixture state: a stand-in picture store that answers each error.
+func TestCoverBusyReachesTheRoutes(t *testing.T) {
+	busy := ops.NewError(ops.CodeUnavailable, "too many covers to size at once; try again").WithDetail(ops.DetailBusy)
+	damaged := errors.New("the stored picture is damaged")
+	routes := []struct {
+		name     string
+		sized    func(error) func(context.Context, []byte, int) ([]byte, error)
+		sentinel error
+	}{
+		{"share", func(err error) func(context.Context, []byte, int) ([]byte, error) {
+			return shareCover(failingPictures{err: err}.Sized)
+		}, share.ErrCoverBusy},
+		{"music API", func(err error) func(context.Context, []byte, int) ([]byte, error) {
+			return musicPictures{failingPictures{err: err}}.Sized
+		}, subsonic.ErrPicturesBusy},
+	}
+	for _, r := range routes {
+		t.Run(r.name, func(t *testing.T) {
+			if _, err := r.sized(busy)(t.Context(), nil, 300); !errors.Is(err, r.sentinel) {
+				t.Errorf("a busy sizing answers %v, want it to wrap %q", err, r.sentinel)
+			}
+			if _, err := r.sized(damaged)(t.Context(), nil, 300); err != damaged {
+				t.Errorf("another failure answers %v, want %v unchanged", err, damaged)
+			}
+		})
 	}
 }
