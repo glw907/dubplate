@@ -423,7 +423,7 @@ export function retrySubmission(submissionId: string): Promise<Result<Submission
 }
 
 /** `ask_admin` and `name_release` answer an empty object: the upload is read again for where it stands. */
-const accepted = (): null => null;
+const accepted = (_answer: unknown, ok: boolean): null | undefined => (ok ? null : undefined);
 
 /** Asks the admins about a pushed-back album, with the member's `note` when it says anything. */
 export function askAdmin(submissionId: string, note: string): Promise<Result<null>> {

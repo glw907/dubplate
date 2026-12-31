@@ -24,6 +24,7 @@ and gets the button that focus returns to.
   import { API_DETAILS } from '#lib/copy/deck.js';
   import { DECIDE } from '#lib/copy/decide.js';
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
+  import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, type Feedback } from '#lib/feedback.js';
 
   interface Props {
@@ -116,12 +117,17 @@ and gets the button that focus returns to.
     errors = found;
     await tick();
     const first = FIELDS.find((name) => found[name]);
-    if (first) document.getElementById(`${id}-${first}`)?.focus();
+    if (!first) return;
+    // Enter in the field leaves focus where it was, and nothing else would read the error out.
+    announce(found[first] ?? '', 'assertive');
+    document.getElementById(`${id}-${first}`)?.focus();
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy || move === undefined) return;
+    // Enter on a radio submits too, and the radios are disabled while the answer is out.
+    if (event.submitter instanceof HTMLElement && document.activeElement?.matches('input[type="radio"]')) event.submitter.focus();
     if (move === 'cancel') {
       if (event.submitter instanceof HTMLElement) moves.cancel(event.submitter);
       return;
@@ -133,8 +139,6 @@ and gets the button that focus returns to.
       return;
     }
     errors = {};
-    // Enter on a radio sends too, and the radios are disabled while the answer is out.
-    if (event.submitter instanceof HTMLElement && document.activeElement?.matches('input[type="radio"]')) event.submitter.focus();
     const failure = await send();
     if (failure === null) {
       onsettled();

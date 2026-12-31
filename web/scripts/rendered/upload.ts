@@ -2615,6 +2615,10 @@ async function verdictRows(kit: Kit): Promise<void> {
       const at = { invalid: await field.getAttribute('aria-invalid'), value: await field.inputValue(), times: await row.getByText(line, { exact: true }).count() };
       if (!shown || !same(at, { invalid: null, value: typed, times: 1 })) wrong.push({ fixture, shown, at });
     }
+    // Enter in the field moves no focus, so the line has to be announced.
+    answers.name_release = { fixture: 'no-such-release' };
+    await field.press('Enter');
+    const heard = await shows(page.locator('#announce-assertive'), 'MusicBrainz has no release at that address. Check that you copied all of it.');
     answers.name_release = { fixture: 'not-waiting', then: { state: 'accepted', route: 'unlisted', expires_at: undefined } };
     await send.click();
     const moved = await wentTo(row, STATUS_LINES.acceptedUnlisted);
@@ -2626,8 +2630,8 @@ async function verdictRows(kit: Kit): Promise<void> {
     const namesMoved = (await wentTo(other, STATUS_LINES.acceptedUnlisted)) && (await other.locator('form').count()) === 0;
     return {
       fixture: ok,
-      property: wrong.length === 0 && moved && namesMoved && form === 0 && unexpected.length === 0,
-      detail: `${detail}; refusals that did not hold ${json(wrong)}; read again once it stopped waiting ${moved}, and after a refusal with no reason ${namesMoved}, forms left ${form}; console ${json(unexpected)}`
+      property: wrong.length === 0 && heard && moved && namesMoved && form === 0 && unexpected.length === 0,
+      detail: `${detail}; refusals that did not hold ${json(wrong)}; announced after Enter in the field ${heard}; read again once it stopped waiting ${moved}, and after a refusal with no reason ${namesMoved}, forms left ${form}; console ${json(unexpected)}`
     };
   });
 

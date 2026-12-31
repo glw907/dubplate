@@ -44,7 +44,7 @@ export const DECIDE = {
   cancel: 'Cancel the upload',
   cancelMeans: 'dubplate deletes the uploaded files.',
   /** The dialog a waiting upload's cancel asks in. */
-  cancelAsk: (album: string): string => `Cancel “${album}”?`,
+  cancelAsk: (album: string): string => (album === '' ? 'Cancel the upload with no name?' : `Cancel “${album}”?`),
   cancelText: 'dubplate deletes the uploaded files. Your own copies stay where they are.',
   cancelKeep: 'Keep it',
   /** Announced once the upload is gone. */
