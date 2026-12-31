@@ -77,6 +77,7 @@ var routeInventory = map[string]routeRow{
 	webapp.AlbumsRouteName:       {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.AlbumsRouteName},
 	webapp.PlaylistsRouteName:    {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.PlaylistsRouteName},
 	webapp.WaitingRouteName:      {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.WaitingRouteName},
+	webapp.ReportRouteName:       {class: routeMemberPage, method: http.MethodGet, path: "/" + webapp.ReportRouteName},
 
 	// A share's link is the credential, so the subtree is public; a
 	// token that names no standing share answers 404 (TestShareRoute).
@@ -319,7 +320,7 @@ func TestAdminPlaybackRoutes_ServeAdminsOnly(t *testing.T) {
 }
 
 // TestMemberStateRoutes_ServeMembers proves "Your albums", "Playlists",
-// and "Waiting on you" each answer any signed-in member with the page,
+// "Waiting on you", and "Report a problem" each answer any signed-in member with the page,
 // send a visitor with no session or a forged one to the sign-in page,
 // and answer a deeper path the not-found document. Neither the page nor
 // the redirect is ever cached.
@@ -338,7 +339,7 @@ func TestMemberStateRoutes_ServeMembers(t *testing.T) {
 	member := mintServeSession(t, environ, rosterMemberAddress, time.Now())
 	admin := mintServeSession(t, environ, rosterAdminAddress, time.Now())
 	unclaimed := get("/dubplate/no-such-route", "")
-	for _, page := range []string{"/dubplate/albums", "/dubplate/playlists", "/dubplate/waiting"} {
+	for _, page := range []string{"/dubplate/albums", "/dubplate/playlists", "/dubplate/waiting", "/dubplate/report"} {
 		for who, session := range map[string]string{"a member": member, "an admin": admin} {
 			rec := get(page, session)
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {

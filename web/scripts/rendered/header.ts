@@ -11,6 +11,7 @@ import { AUTH_OUTCOMES, SIGN_OUT_CONTROL, TITLES } from '../../src/lib/copy/deck
 import { COVERS_TITLE } from '../../src/lib/copy/covers.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { APP_PASSWORDS_TITLE, LISTENING_VOLUME_TITLE, MEMBERS_APP_PASSWORDS_TITLE } from '../../src/lib/copy/playback.ts';
+import { REPORT } from '../../src/lib/copy/report.ts';
 import { UPLOAD_TITLE } from '../../src/lib/copy/upload.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
 import {
@@ -42,6 +43,7 @@ const PHONE = { width: 390, height: 900 };
 const REPEATED = [
   [MEMBER_STATE.nav_add, UPLOAD_TITLE],
   [MEMBER_STATE.nav_apps, APP_PASSWORDS_TITLE],
+  [MEMBER_STATE.nav_report, REPORT.title],
   [MEMBER_STATE.nav_waiting, WAITING.title],
   [MEMBER_STATE.nav_sign_out, SIGN_OUT_CONTROL]
 ];
@@ -54,7 +56,10 @@ const PLACES = [
 ];
 
 /** What every member's name menu links to. */
-const MEMBER_LINKS = [['App passwords', 'app-passwords']];
+const MEMBER_LINKS = [
+  ['App passwords', 'app-passwords'],
+  ['Report a problem', 'report']
+];
 
 /** What the button says until a read gives it the member's name. */
 const UNREAD_NAME = 'Account';
@@ -72,9 +77,9 @@ const ADMIN_PLACES = [
 ];
 
 const ADMIN_LINKS = ADMIN_PLACES.map(([label, path]) => [label, path]);
-const MEMBER_ITEMS = ['App passwords', 'Sign out'];
+const MEMBER_ITEMS = ['App passwords', 'Report a problem', 'Sign out'];
 /** An admin's items when the server's answer counts nothing for them. */
-const UNCOUNTED_ITEMS = ['App passwords', 'Run the server', ...ADMIN_PLACES.map((p) => p[0]), 'Sign out'];
+const UNCOUNTED_ITEMS = ['App passwords', 'Report a problem', 'Run the server', ...ADMIN_PLACES.map((p) => p[0]), 'Sign out'];
 /** An admin's items, with `count` after "Waiting on you". */
 const adminItems = (count = '') => ['Music', `Waiting on you${count === '' ? '' : ` ${count}`}`, 'Settings', ...UNCOUNTED_ITEMS];
 const ADMIN_ITEMS = adminItems();
@@ -233,7 +238,7 @@ async function capture(page: Page, name: string): Promise<void> {
  *   header is 44px and one line at 320px, and a menu taller than its
  *   window scrolls to its last item.
  * - `site-header/failed-read`: with `get_me` failing the button says
- *   Account and the menu holds App passwords and Sign out, which still
+ *   Account and the menu holds a member's own items, which still
  *   signs out; an admin already read keeps their name and links through a
  *   later failure.
  * - `site-header/refused-read`: the server's own error on `get_me` keeps
@@ -421,7 +426,7 @@ export async function headerRows(kit: Kit): Promise<void> {
     });
     const oneLine = (b: { height: number; lines: number }) => Math.abs(b.height - 44) < 0.5 && b.lines === 1;
     return {
-      fixture: ready && adminRead && items.length === 8 && places.length === 3,
+      fixture: ready && adminRead && items.length === 9 && places.length === 3,
       property: items.every((b) => oneLine(b) && Math.abs(b.above - b.below) <= 2) && places.every(oneLine) && panelFits && same(short, { scrolls: true, panel: true, last: true }),
       detail: `320px: items ${JSON.stringify(items)}, places ${JSON.stringify(places)}, fits ${panelFits}; in a 320px-high window ${JSON.stringify(short)}`
     };
@@ -683,6 +688,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     want('ends on the content edge', Math.abs(edges - gutter) < 1 ? 'yes' : `${edges}px in, gutter ${gutter}px`, 'yes');
     want('focus on opening', await focused(), 'App passwords');
     const steps: [string, string][] = [
+      ['ArrowDown', 'Report a problem'],
       ['ArrowDown', 'Members'],
       ['ArrowDown', 'Server settings'],
       ['ArrowUp', 'Members'],
@@ -705,8 +711,7 @@ export async function nameMenuRow(kit: Kit): Promise<void> {
     want('a link at rest', await itemAnswer(members), { line: 'none', tinted: false });
     want('Sign out focused', await itemAnswer(signOut), { line: 'none', tinted: true });
     await page.keyboard.press('Home');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
     want('a link focused', await itemAnswer(members), { line: 'underline', tinted: true });
     await page.keyboard.press('Home');
     await members.hover();

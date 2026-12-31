@@ -602,6 +602,7 @@ func requestLogBuildFS() fstest.MapFS {
 		"albums.html":              doc("./_app/0.css"),
 		"playlists.html":           doc("./_app/0.css"),
 		"waiting.html":             doc("./_app/0.css"),
+		"report.html":              doc("./_app/0.css"),
 		"app-passwords.html":       doc("./_app/0.css"),
 		"app-passwords/admin.html": doc("../_app/0.css"),
 		"listening-volume.html":    doc("./_app/0.css"),

@@ -19,7 +19,7 @@ focus, and ignores a second press.
   import { DECIDE } from '#lib/copy/decide.js';
   import { WAITING } from '#lib/copy/waiting.js';
   import { announce } from '#lib/announcer.svelte.js';
-  import { noticeOf } from './notice.js';
+  import { noticeOf } from '#lib/notice.js';
   import type { Sending } from './waiting.svelte.js';
 
   interface Props {

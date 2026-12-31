@@ -1,0 +1,55 @@
+{
+  "reports": [
+    {
+      "report_id": "0190b000000070008000000000000011",
+      "kind": "names",
+      "album": {
+        "album_id": "0190b000000070008000000000000001",
+        "title": "Coast to Coast Motel",
+        "artist": "G. Love & Special Sauce",
+        "cover_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "track": {
+        "track_id": "0190b000000070008000000000000102",
+        "disc": 1,
+        "number": 3,
+        "title": "Nancy"
+      },
+      "reported_at": "2026-12-22T18:00:00Z",
+      "outcome": "open",
+      "note": "The title is missing its second half."
+    },
+    {
+      "report_id": "0190b000000070008000000000000012",
+      "kind": "names",
+      "album": {
+        "album_id": "0190b000000070008000000000000003",
+        "title": "Special Beat Service",
+        "artist": "The Beat",
+        "cover_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "reported_at": "2026-12-08T18:00:00Z",
+      "outcome": "answered",
+      "by": "Ana",
+      "closed_at": "2026-12-10T18:00:00Z",
+      "answer": "Fixed. It now matches the 1982 UK release, so the track titles are right.",
+      "note": "Track titles are from the US version."
+    },
+    {
+      "report_id": "0190b000000070008000000000000013",
+      "kind": "cover",
+      "album": {
+        "album_id": "0190b000000070008000000000000004",
+        "title": "Speak & Spell",
+        "artist": "Depeche Mode",
+        "cover_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "reported_at": "2026-12-03T18:00:00Z",
+      "outcome": "dismissed",
+      "by": "Ana",
+      "closed_at": "2026-12-05T18:00:00Z",
+      "answer": "That’s how the original sleeve looks. I checked it against my copy.",
+      "note": "The cover looks too dark."
+    }
+  ]
+}

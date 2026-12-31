@@ -1,7 +1,9 @@
 /**
  * The admins' queue (`internal/ops/queue.go`, contract
  * `internal/ops/opshttp/openapi.yaml`): the uploads members asked about,
- * the problems they reported, and an album that stopped partway in.
+ * the problems they reported, and an album that stopped partway in. The
+ * member's side of the reports is here too: finding the album, reporting
+ * it, and what became of it.
  */
 import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
 
@@ -26,14 +28,19 @@ export interface WaitingAsk {
   droppedBy: string;
 }
 
-const REPORT_KINDS = ['names', 'audio', 'cover', 'missing', 'other'] as const;
+/** Every kind of problem a member can report. */
+export const REPORT_KINDS = ['names', 'audio', 'cover', 'missing', 'other'] as const;
+
+export type ReportKind = (typeof REPORT_KINDS)[number];
+
+export const isReportKind = (value: unknown): value is ReportKind => oneOf(REPORT_KINDS, value);
 
 /** A problem a member reported with an album in the library. */
 export interface WaitingReport {
   reportId: string;
   who: string;
   reportedAt: Date;
-  kind: (typeof REPORT_KINDS)[number];
+  kind: ReportKind;
   title: string;
   artist: string;
   coverHash: string | null;
@@ -90,18 +97,32 @@ function askOf(value: Record<string, unknown>): WaitingAsk | undefined {
   return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, enteredYear, droppedBy };
 }
 
-function reportOf(value: Record<string, unknown>): WaitingReport | undefined {
-  const { report_id: reportId, who, kind, note, album, track = null } = value;
-  const reportedAt = dateOf(value.reported_at);
-  if (!isId(reportId) || reportedAt === undefined || !oneOf(REPORT_KINDS, kind) || !isText(who) || !isText(note)) return undefined;
-  if (!isRecord(album)) return undefined;
-  const { title, artist, cover_hash: coverHash } = album;
+/** What an album is drawn by, or undefined when `value` lacks any of it. */
+function sleeveOf(value: unknown): { title: string; artist: string; coverHash: string | null } | undefined {
+  if (!isRecord(value)) return undefined;
+  const { title, artist, cover_hash: coverHash } = value;
   if (!isText(title) || !isText(artist)) return undefined;
   if (coverHash !== null && !isCoverHash(coverHash)) return undefined;
-  const report = { reportId, who, reportedAt, kind, title, artist, coverHash, note };
-  if (track === null) return { ...report, track };
+  return { title, artist, coverHash };
+}
+
+/** What a report's row says of the problem itself, to an admin or to the member who sent it. */
+function problemOf(value: Record<string, unknown>): Omit<WaitingReport, 'who' | 'note'> | undefined {
+  const { report_id: reportId, kind, track = null } = value;
+  const reportedAt = dateOf(value.reported_at);
+  const sleeve = sleeveOf(value.album);
+  if (!isId(reportId) || reportedAt === undefined || !isReportKind(kind) || sleeve === undefined) return undefined;
+  const problem = { reportId, reportedAt, kind, ...sleeve };
+  if (track === null) return { ...problem, track };
   if (!isRecord(track) || typeof track.number !== 'number' || !isText(track.title)) return undefined;
-  return { ...report, track: { number: track.number, title: track.title } };
+  return { ...problem, track: { number: track.number, title: track.title } };
+}
+
+function reportOf(value: Record<string, unknown>): WaitingReport | undefined {
+  const { who, note } = value;
+  const problem = problemOf(value);
+  if (problem === undefined || !isText(who) || !isText(note)) return undefined;
+  return { ...problem, who, note };
 }
 
 function stoppedOf(value: Record<string, unknown>): StoppedAlbum | undefined {
@@ -181,7 +202,7 @@ const CLOSINGS = ['answered', 'dismissed'] as const;
 /** How a report was closed. */
 export interface ClosedReport {
   outcome: (typeof CLOSINGS)[number];
-  /** The admin who closed it. */
+  /** The admin who closed it, or empty to its sender when that admin is gone. */
   by: string;
 }
 
@@ -190,4 +211,85 @@ export function closedFirst(failure: Failure): ClosedReport | null {
   if (failure.kind !== 'refused' || !isRecord(failure.error.decided)) return null;
   const { outcome, by } = failure.error.decided;
   return oneOf(CLOSINGS, outcome) && isText(by) ? { outcome, by } : null;
+}
+
+/** An album in the library that a member can report. */
+export interface FoundAlbum {
+  albumId: string;
+  title: string;
+  artist: string;
+  coverHash: string | null;
+  year: number | null;
+  /** In the album's order. `number` starts over on each disc. */
+  tracks: { trackId: string; disc: number; number: number; title: string }[];
+}
+
+function trackOf(value: Record<string, unknown>): FoundAlbum['tracks'][number] | undefined {
+  const { track_id: trackId, disc, number, title } = value;
+  if (!isId(trackId) || typeof disc !== 'number' || typeof number !== 'number' || !isText(title)) return undefined;
+  return { trackId, disc, number, title };
+}
+
+function foundOf(value: Record<string, unknown>): FoundAlbum | undefined {
+  const { album_id: albumId, year = null } = value;
+  const sleeve = sleeveOf(value);
+  const tracks = listOf(value.tracks, trackOf);
+  if (!isId(albumId) || sleeve === undefined || tracks === undefined) return undefined;
+  if (year !== null && typeof year !== 'number') return undefined;
+  return { albumId, ...sleeve, year, tracks };
+}
+
+/** Finds the library's albums whose artist or title matches `query`. The server answers the first few. */
+export function findAlbums(query: string): Promise<Result<FoundAlbum[]>> {
+  return post(
+    'api/v1/find_albums',
+    { q: query },
+    (body, ok) => (ok && isRecord(body) ? listOf(body.albums, foundOf) : undefined),
+    AbortSignal.timeout(READ_TIMEOUT_MS)
+  );
+}
+
+/** A problem to report. */
+interface NewReport {
+  albumId: string;
+  /** Empty for the whole album. */
+  trackId: string;
+  kind: ReportKind;
+  /** May be empty. */
+  note: string;
+}
+
+/** Reports a problem to the admins. */
+export function reportProblem({ albumId, trackId, kind, note }: NewReport): Promise<Result<null>> {
+  return post(
+    'api/v1/report_problem',
+    { album_id: albumId, ...(trackId !== '' && { track_id: trackId }), kind, ...(note !== '' && { note }) },
+    written
+  );
+}
+
+/** A problem the caller reported. */
+export interface MyReport extends Omit<WaitingReport, 'who'> {
+  /** How it was closed, or null while it waits. */
+  closed: (ClosedReport & { at: Date; answer: string }) | null;
+}
+
+function myReportOf(value: Record<string, unknown>): MyReport | undefined {
+  const { note = '', outcome, by = '', answer = '' } = value;
+  const problem = problemOf(value);
+  if (problem === undefined || !isText(note)) return undefined;
+  if (outcome === 'open') return { ...problem, note, closed: null };
+  const at = dateOf(value.closed_at);
+  if (!oneOf(CLOSINGS, outcome) || at === undefined || !isText(by) || !isText(answer)) return undefined;
+  return { ...problem, note, closed: { outcome, by, at, answer } };
+}
+
+/** Reads the problems the caller reported, newest first. */
+export function listMyReports(): Promise<Result<MyReport[]>> {
+  return post(
+    'api/v1/list_my_reports',
+    {},
+    (body, ok) => (ok && isRecord(body) ? listOf(body.reports, myReportOf) : undefined),
+    AbortSignal.timeout(READ_TIMEOUT_MS)
+  );
 }

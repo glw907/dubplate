@@ -208,7 +208,7 @@ type ListMyReportsResponse struct {
 // A MyReport is one of the caller's reports. Outcome is "open",
 // "answered", or "dismissed". By, the deciding admin's display name, and
 // ClosedAt are absent while it is open, and Answer when the admin wrote
-// none.
+// none. Note is the caller's own, absent when they wrote none.
 type MyReport struct {
 	ReportID   id.ID         `json:"report_id"`
 	Kind       string        `json:"kind"`
@@ -219,6 +219,7 @@ type MyReport struct {
 	By         string        `json:"by,omitempty"`
 	ClosedAt   *time.Time    `json:"closed_at,omitempty"`
 	Answer     string        `json:"answer,omitempty"`
+	Note       string        `json:"note,omitempty"`
 }
 
 // An AnswerReportRequest closes a report with Note as its answer.
