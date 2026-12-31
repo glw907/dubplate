@@ -33,7 +33,7 @@ and gets the button that focus returns to.
   import { DECIDE } from '#lib/copy/decide.js';
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
-  import { announceFeedback, failureFeedback, failureText, needsReauthentication } from '#lib/feedback.js';
+  import { announceFeedback, failureFeedback, failureText, needsReauthentication, releaseFieldText } from '#lib/feedback.js';
   import { releaseSearch } from '#lib/release.js';
 
   type Sent = Promise<Failure | null>;
@@ -94,8 +94,6 @@ and gets the button that focus returns to.
 
   /** In the order they are drawn, which is the order an error takes focus in. */
   const FIELDS: readonly FieldName[] = ['release', 'artist', 'album', 'year', 'note'];
-  /** The refusals that are about the address, and not about reaching MusicBrainz to check it. */
-  const RELEASE_DETAILS: readonly string[] = ['not_a_release_link', 'no_such_release', 'release_weak', 'release_held'];
   const YEAR = /^\d{4}$/;
 
   interface Option extends Choice {
@@ -160,8 +158,8 @@ and gets the button that focus returns to.
   function fieldError(failure: Failure): Partial<Record<FieldName, string>> | null {
     if (failure.kind !== 'refused') return null;
     if (move === 'release') {
-      if (failure.tracks) return { release: DECIDE.wrongCount(failure.tracks.release, failure.tracks.upload, uploader ?? null) };
-      return RELEASE_DETAILS.includes(failure.detail) ? { release: failureText(failure) } : null;
+      const line = releaseFieldText(failure, (release, upload) => DECIDE.wrongCount(release, upload, uploader ?? null));
+      return line === null ? null : { release: line };
     }
     if (failure.detail.endsWith('_entered_artist')) return { artist: failureText(failure) };
     if (failure.detail.endsWith('_entered_album')) return { album: failureText(failure) };

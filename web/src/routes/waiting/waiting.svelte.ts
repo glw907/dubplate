@@ -11,6 +11,7 @@ import {
   listWaiting,
   readAlbum,
   retryStopped,
+  type AlbumRepair,
   type Decision,
   type FixableAlbum,
   type StoppedAlbum,
@@ -42,9 +43,7 @@ export interface Said {
 
 /** How a reported album's files get on after a fix. */
 export type Fixing =
-  /** `total` is 0 until the server has counted the files. */
-  | { state: 'updating'; done: number; total: number }
-  | { state: 'failed' }
+  | AlbumRepair
   /** They match `release`, and this page saw them get there. */
   | { state: 'done'; release: string };
 
@@ -128,21 +127,20 @@ export function createWaiting(): Waiting {
   let newest: Promise<void> = Promise.resolve();
   let latest = 0;
   let left = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  /** The reported albums as last read, and how their files get on, by album id. */
-  const albums = new SvelteMap<string, FixableAlbum>();
+  /** The address of each reported album's release, and how its files get on, by album id. */
+  const addresses = new SvelteMap<string, string>();
   const files = new SvelteMap<string, Fixing>();
   /** The latest read of each album, for which an earlier answer is dropped. An album with none was not read since the page was shown. */
   const looks = new Map<string, number>();
   let looked = 0;
   let watching = false;
-  let watchTimer: ReturnType<typeof setTimeout> | undefined;
 
   $effect(() => () => {
     left = true;
-    clearTimeout(timer);
-    clearTimeout(watchTimer);
   });
+
+  /** The time between two reads of how the server gets on. Whoever waits checks `left` after it. */
+  const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 
   /** Reads the list. A read that a later one overtakes ends with that one, so the list is never older than the call. */
   function read(quiet: boolean): Promise<void> {
@@ -164,6 +162,7 @@ export function createWaiting(): Waiting {
       if (stale) clearAnnouncements();
       stale = false;
       status = 'ok';
+      if (left) return;
       for (const { albumId } of list.reports) if (!looks.has(albumId)) void look(albumId);
       void watch();
       return;
@@ -267,7 +266,7 @@ export function createWaiting(): Waiting {
   async function follow(album: StoppedAlbum): Promise<void> {
     const deadline = Date.now() + RETRY_MS;
     while (!left) {
-      await new Promise((resolve) => (timer = setTimeout(resolve, POLL_MS)));
+      await pause();
       if (left || document.visibilityState !== 'visible') continue;
       await read(true);
       if (left || status !== 'ok' || list === null) return;
@@ -291,17 +290,15 @@ export function createWaiting(): Waiting {
     const album = result.value;
     const watched = files.get(albumId)?.state;
     if (album === null) {
-      albums.delete(albumId);
+      addresses.delete(albumId);
       files.delete(albumId);
       return true;
     }
-    albums.set(albumId, album);
-    if (album.repair === 'failed') {
-      files.set(albumId, { state: 'failed' });
-      if (watched === 'updating') announce(WAITING.fix_failed, 'assertive');
-    } else if (album.repair !== null) {
-      files.set(albumId, { state: 'updating', ...album.repair });
-      void watch();
+    addresses.set(albumId, releaseAddress(album.releaseId));
+    if (album.repair !== null) {
+      files.set(albumId, album.repair);
+      if (album.repair.state === 'updating') void watch();
+      else if (watched === 'updating') announce(WAITING.fix_failed, 'assertive');
     } else if (watched === 'updating') {
       finish(albumId, album);
     } else if (watched === 'failed') {
@@ -330,12 +327,18 @@ export function createWaiting(): Waiting {
   async function watch(): Promise<void> {
     if (watching) return;
     watching = true;
+    let unread = false;
     for (let turn = 0; !left && status === 'ok' && updating().length > 0; turn++) {
-      await new Promise((resolve) => (watchTimer = setTimeout(resolve, POLL_MS)));
+      await pause();
       const waits = updating();
       if (left || document.visibilityState !== 'visible' || waits.length === 0) continue;
-      // The list says why the server can't be reached, and the page shows that.
-      if (stale || !(await look(waits[turn % waits.length] ?? ''))) await read(true);
+      if (stale || unread) {
+        // After a read that failed, the list says whether the server is out of reach, and the page shows that.
+        await read(true);
+        unread = false;
+      } else {
+        unread = !(await look(waits[turn % waits.length] ?? ''));
+      }
     }
     watching = false;
   }
@@ -351,8 +354,7 @@ export function createWaiting(): Waiting {
     }
     if (result.kind !== 'refused') return result;
     if (result.detail === 'album_gone') {
-      tell('status', API_DETAILS.album_gone);
-      void read(true);
+      remove(reportId, 'status', API_DETAILS.album_gone);
       return null;
     }
     // The server says neither who closed the report nor how.
@@ -420,7 +422,7 @@ export function createWaiting(): Waiting {
     dismiss: (report, note) => send(report.reportId, 'dismiss', () => close(report, dismissReport, note, WAITING.dismissed(report.who, report.title))),
     retry: (album) => send(album.submissionId, 'retry', () => tryAgain(album)),
     drop: (album) => send(album.submissionId, 'drop', () => giveUp(album)),
-    releaseOf: (albumId) => releaseAddress(albums.get(albumId)?.releaseId ?? ''),
+    releaseOf: (albumId) => addresses.get(albumId) ?? '',
     fixing: (albumId) => files.get(albumId),
     fix: (report, release) => send(report.reportId, 'fix', () => change(report, release))
   };

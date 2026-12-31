@@ -5,7 +5,8 @@
  * member's side of the reports is here too: finding the album, reporting
  * it, and what became of it.
  */
-import { dateOf, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
+import { releaseOf } from './release.js';
+import { dateOf, isCount, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
 import type { Release } from '#lib/release.js';
 
 /** An upload whose member asked an admin to choose for it. */
@@ -253,11 +254,10 @@ export function findAlbums(query: string): Promise<Result<FoundAlbum[]>> {
 }
 
 /** How far an album's latest repair is, or that it failed. `total` is 0 until the server has counted the files. */
-export type AlbumRepair = { done: number; total: number } | 'failed';
+export type AlbumRepair = { state: 'updating'; done: number; total: number } | { state: 'failed' };
 
 /** An album as an admin fixes it. */
 export interface FixableAlbum {
-  title: string;
   /** The release's id as the library stores it, which need not be a MusicBrainz one, or empty. */
   releaseId: string;
   release: Release | null;
@@ -265,29 +265,21 @@ export interface FixableAlbum {
   repair: AlbumRepair | null;
 }
 
-const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
-
-function releaseOf(value: Record<string, unknown>): Release | undefined {
-  const { title = '', year = 0, country = '', label = '' } = value;
-  if (!isText(title) || !isCount(year) || !isText(country) || !isText(label)) return undefined;
-  return { title, year, country, label };
-}
-
 function repairOf(value: unknown): AlbumRepair | undefined {
   if (!isRecord(value)) return undefined;
-  if (dateOf(value.failed_at) !== undefined) return 'failed';
+  if (dateOf(value.failed_at) !== undefined) return { state: 'failed' };
   const { done, total } = value;
-  return isCount(done) && isCount(total) ? { done, total } : undefined;
+  return isCount(done) && isCount(total) ? { state: 'updating', done, total } : undefined;
 }
 
 function fixableOf(value: Record<string, unknown>): FixableAlbum | undefined {
-  const { title, release: named = null, repair: latest = null } = value;
+  const { release: named = null, repair: latest = null } = value;
   const repair = latest === null ? null : repairOf(latest);
-  if (!isText(title) || repair === undefined) return undefined;
-  if (named === null) return { title, releaseId: '', release: null, repair };
+  if (repair === undefined) return undefined;
+  if (named === null) return { releaseId: '', release: null, repair };
   if (!isRecord(named) || !isText(named.release_id)) return undefined;
   const release = releaseOf(named);
-  return release === undefined ? undefined : { title, releaseId: named.release_id, release, repair };
+  return release === undefined ? undefined : { releaseId: named.release_id, release, repair };
 }
 
 /** Reads one album's release and how its repair goes, or null when the library doesn't have the album anymore. */

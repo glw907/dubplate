@@ -22,7 +22,7 @@ nowhere to show.
   import { API_DETAILS, CONFIRM_CANCEL, SETTING_SAVE } from '#lib/copy/deck.js';
   import { DECIDE } from '#lib/copy/decide.js';
   import { WAITING } from '#lib/copy/waiting.js';
-  import { failureText, type Feedback } from '#lib/feedback.js';
+  import { releaseFieldText, type Feedback } from '#lib/feedback.js';
   import { noticeOf } from '#lib/notice.js';
   import { releaseSearch } from '#lib/release.js';
 
@@ -39,9 +39,6 @@ nowhere to show.
   }
 
   const { title, artist, current, busy, save, onclose }: Props = $props();
-
-  /** The refusals that are about the address, and not about reaching MusicBrainz to check it. */
-  const ADDRESS_DETAILS: readonly string[] = ['not_a_release_link', 'no_such_release', 'release_weak', 'release_held'];
 
   const uid = $props.id();
   const noticeText = `${uid}-notice-text`;
@@ -74,16 +71,14 @@ nowhere to show.
     if (address.trim() === '') return refuse(API_DETAILS.not_a_release_link);
     const failure = await save(address);
     if (failure === null) return;
-    if (failure.kind === 'refused') {
-      if (failure.tracks) return refuse(WAITING.fix_wrong_count(failure.tracks.release, failure.tracks.upload));
-      if (ADDRESS_DETAILS.includes(failure.detail)) return refuse(failureText(failure));
-      if (failure.code === 'invalid_request' && failure.detail === '') {
-        separate = true;
-        notice = { tone: 'error', text: WAITING.fix_separate };
-        await tick();
-        document.getElementById(noticeText)?.focus();
-        return;
-      }
+    const line = releaseFieldText(failure, WAITING.fix_wrong_count);
+    if (line !== null) return refuse(line);
+    if (failure.kind === 'refused' && failure.code === 'invalid_request' && failure.detail === '') {
+      separate = true;
+      notice = { tone: 'error', text: WAITING.fix_separate };
+      await tick();
+      document.getElementById(noticeText)?.focus();
+      return;
     }
     notice = noticeOf(failure, sender, send);
   }

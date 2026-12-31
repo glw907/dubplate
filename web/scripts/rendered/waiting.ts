@@ -1258,13 +1258,15 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await save.click();
     check('a gone album', await reported(page, 'That album isn’t in this library anymore. Search again.'));
     check('closes the dialog', (await dialog.count()) === 0);
+    check('hands the focus on', await takesFocus(decideButton(rowAt(page, 2))));
     await page.waitForTimeout(200);
     check('and reads the list', served.reads.length === 1);
 
+    // The list still has the report, whose row that read brings back with its panel closed.
+    await openFix(page);
     served.settled.add(askId(REPORTED));
     served.reads = [];
     fixes.refuse = { status: 404, code: 'not_found' };
-    await press(rowAt(page, REPORTED), 'Fix this album');
     await save.click();
     check('a closed report', await reported(page, 'This report is already closed.'));
     check('leaves with the dialog', (await dialog.count()) === 0 && (await rowAt(page, REPORTED).count()) === 0);
@@ -1289,13 +1291,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
     const seen: Record<string, boolean> = {};
     const reads: number[] = [];
-    /** Moves the clock three seconds on `times` times, and gives each read it starts time to land. */
-    const pass = async (times: number): Promise<void> => {
-      for (let i = 0; i < times; i++) {
-        await page.clock.runFor(3000);
-        await page.waitForTimeout(100);
-      }
-    };
+    const pass = (times: number): Promise<void> => passThrees(page, times);
     /** Presses "Try again", and counts the reads from there. */
     const begin = async (): Promise<void> => {
       served.reads = [];
@@ -1337,10 +1333,10 @@ export async function waitingRows(kit: Kit): Promise<void> {
     served.settled.add(askId(0x0b));
     await pass(2);
     seen['focus outlives a row that a read takes'] = await focused(page.getByRole('heading', { name: HEADING, exact: true }));
-    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+    await hide(page, true);
     await pass(3);
     seen['no read while hidden'] = served.reads.length === 3;
-    await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'));
+    await hide(page, false);
     await pass(14);
     seen['nothing said before the minute is up'] = (await alertText(page)).length === 0;
     await pass(1);

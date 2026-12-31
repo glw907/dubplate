@@ -145,10 +145,9 @@ read that fails keeps the last list and says it may be out of date.
     if (opener?.isConnected === false) document.getElementById(HEADING_ID)?.focus();
   }
 
-  const updating = (report: WaitingReport): boolean => waiting.fixing(report.albumId)?.state === 'updating';
-
   function askToFix(report: WaitingReport, opener: HTMLElement): void {
-    if (waiting.sending(report.reportId) === undefined && !updating(report)) fixing = { report, opener };
+    if (waiting.sending(report.reportId) !== undefined || waiting.fixing(report.albumId)?.state === 'updating') return;
+    fixing = { report, opener };
   }
 
   /** Removes the dialog and gives the focus back to the button that opened it, unless its row left meanwhile. */
@@ -331,8 +330,8 @@ read that fails keeps the last list and says it may be out of date.
                     <button
                       type="button"
                       class="btn"
-                      aria-describedby={updating(report) ? `${nameId} ${filesId}` : nameId}
-                      aria-disabled={sending !== undefined || updating(report)}
+                      aria-describedby={files?.state === 'updating' ? `${nameId} ${filesId}` : nameId}
+                      aria-disabled={sending !== undefined || files?.state === 'updating'}
                       onclick={(event) => askToFix(report, event.currentTarget)}
                     >
                       {WAITING.fix}
