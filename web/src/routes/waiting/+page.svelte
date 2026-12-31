@@ -33,7 +33,7 @@ read that fails keeps the last list and says it may be out of date.
   import { servedSiteName } from '#lib/copy/title.js';
   import { WAITING } from '#lib/copy/waiting.js';
   import DecideForm from '#lib/upload/DecideForm.svelte';
-  import { rowsOf, settledLine } from './rows.js';
+  import { albumOf, rowsOf, settledLine } from './rows.js';
   import { createWaiting } from './waiting.svelte.js';
 
   const HEADING_ID = 'waiting-heading';
@@ -83,8 +83,8 @@ read that fails keeps the last list and says it may be out of date.
   }
 
   function movesFor(ask: WaitingAsk) {
-    const { who, album } = ask;
-    const name = album || ask.enteredAlbum;
+    const { who } = ask;
+    const name = albumOf(ask);
     return {
       release: (release: string) => decide(ask, { move: 'release', release }, WAITING.chose_release(who, name)),
       unlisted: ({ enteredArtist, enteredAlbum, enteredYear }: UnlistedNames) =>
@@ -181,7 +181,7 @@ read that fails keeps the last list and says it may be out of date.
                   {nameId}
                   who="admin"
                   uploader={ask.who}
-                  title={ask.album || ask.enteredAlbum}
+                  title={albumOf(ask)}
                   holdDays={waiting.list?.holdDays ?? 0}
                   artist={ask.enteredArtist || ask.artist}
                   album={ask.enteredAlbum || ask.album}

@@ -22,13 +22,16 @@ const factsOf = (artist: string, more = ''): string => [artist && WAITING.by(art
 
 const noteOf = (note: string): string => (note === '' ? '' : WAITING.note(note));
 
+/** The album as its row names it, or empty when it has no name. */
+export const albumOf = (ask: WaitingAsk): string => ask.album || ask.enteredAlbum;
+
 function askRow(ask: WaitingAsk, reader: string, now: Date): WaitingRow {
   const on = dayOf(ask.askedAt, now);
   const dropped = ask.droppedBy !== '';
   return {
     id: ask.submissionId,
     tone: dropped ? 'need' : undefined,
-    name: ask.album || ask.enteredAlbum || WAITING.no_name,
+    name: albumOf(ask) || WAITING.no_name,
     facts: factsOf(ask.artist || ask.enteredArtist, ask.trackCount > 0 ? WAITING.tracks(ask.trackCount) : ''),
     line: dropped ? WAITING.dropped(ask.who, ask.droppedBy === reader ? null : ask.droppedBy, on) : WAITING.ask(ask.who, on),
     note: noteOf(ask.note),

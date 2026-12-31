@@ -33,7 +33,7 @@ and gets the button that focus returns to.
   import { DECIDE } from '#lib/copy/decide.js';
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
   import { announce } from '#lib/announcer.svelte.js';
-  import { announceFeedback, failureFeedback, failureText, needsReauthentication, type Feedback } from '#lib/feedback.js';
+  import { announceFeedback, failureFeedback, failureText, needsReauthentication } from '#lib/feedback.js';
 
   type Sent = Promise<Failure | null>;
 
@@ -97,7 +97,15 @@ and gets the button that focus returns to.
   const RELEASE_DETAILS: readonly string[] = ['not_a_release_link', 'no_such_release', 'release_weak', 'release_held'];
   const YEAR = /^\d{4}$/;
 
-  const choices = $derived<(Choice & { value: Move; send: string })[]>([
+  interface Option extends Choice {
+    value: Move;
+    /** The words on its send button. */
+    send: string;
+    /** The note it takes. One with a `blank` line needs the note, and says so when it is empty. */
+    note?: { label: string; hint: string; blank?: string };
+  }
+
+  const choices = $derived<Option[]>([
     { value: 'release', label: DECIDE.release, description: DECIDE.releaseMeans, send: DECIDE.releaseSend },
     {
       value: 'unlisted',
@@ -107,12 +115,30 @@ and gets the button that focus returns to.
     },
     ...(who === 'member'
       ? ([
-          { value: 'ask', label: DECIDE.ask, description: DECIDE.askMeans, send: DECIDE.askSend },
+          {
+            value: 'ask',
+            label: DECIDE.ask,
+            description: DECIDE.askMeans,
+            send: DECIDE.askSend,
+            note: { label: DECIDE.askField, hint: DECIDE.askHint }
+          },
           { value: 'cancel', label: DECIDE.cancel, description: DECIDE.cancelMeans, send: DECIDE.cancel }
         ] as const)
       : ([
-          { value: 'back', label: DECIDE.back(uploader), description: DECIDE.backMeans, send: DECIDE.back(uploader) },
-          { value: 'reject', label: DECIDE.reject, description: DECIDE.rejectMeans, send: DECIDE.reject }
+          {
+            value: 'back',
+            label: DECIDE.back(uploader),
+            description: DECIDE.backMeans,
+            send: DECIDE.back(uploader),
+            note: { label: DECIDE.noteFor(uploader), hint: DECIDE.backHint(uploader, holdDays), blank: DECIDE.backBlank(uploader) }
+          },
+          {
+            value: 'reject',
+            label: DECIDE.reject,
+            description: DECIDE.rejectMeans,
+            send: DECIDE.reject,
+            note: { label: DECIDE.noteFor(uploader), hint: DECIDE.rejectHint(uploader), blank: DECIDE.rejectBlank(uploader) }
+          }
         ] as const))
   ]);
 
@@ -122,7 +148,7 @@ and gets the button that focus returns to.
   // The names fill the form once: a refresh must not write over what was typed.
   let typed = $state(untrack(() => ({ release: '', artist, album, year: year === null ? '' : String(year), note: '' })));
   let errors = $state<Partial<Record<FieldName, string>>>({});
-  let notice = $state<Feedback | Notice | null>(null);
+  let notice = $state<Notice | null>(null);
   let sender = $state<HTMLButtonElement | null>(null);
   /** Whether the dialog is asking about turning the album away. */
   let asking = $state(false);
@@ -144,10 +170,8 @@ and gets the button that focus returns to.
   /** What is wrong with the fields before anything is sent. */
   function check(): Partial<Record<FieldName, string>> {
     if (move === 'release') return typed.release.trim() === '' ? { release: API_DETAILS.not_a_release_link } : {};
-    if (who === 'admin' && (move === 'back' || move === 'reject')) {
-      if (typed.note.trim() !== '') return {};
-      return { note: move === 'back' ? DECIDE.backBlank(uploader) : DECIDE.rejectBlank(uploader) };
-    }
+    const blank = choice?.note?.blank;
+    if (blank !== undefined && typed.note.trim() === '') return { note: blank };
     if (move !== 'unlisted') return {};
     const found: Partial<Record<FieldName, string>> = {};
     const year = typed.year.trim();
@@ -238,8 +262,8 @@ and gets the button that focus returns to.
   }
 </script>
 
-{#snippet noteField(label: string, hint: string)}
-  <Field id={`${id}-note`} {label} marker={who === 'member' ? SOURCE.optional : ''} {hint} notesFirst error={errors.note}>
+{#snippet noteField({ label, hint, blank }: NonNullable<Option['note']>)}
+  <Field id={`${id}-note`} {label} marker={blank === undefined ? SOURCE.optional : ''} {hint} notesFirst error={errors.note}>
     {#snippet control(describedBy)}
       <textarea
         id={`${id}-note`}
@@ -249,7 +273,7 @@ and gets the button that focus returns to.
         readonly={busy}
         value={typed.note}
         oninput={(event) => edit('note', event.currentTarget.value)}
-        aria-required={who === 'admin' ? 'true' : undefined}
+        aria-required={blank === undefined ? undefined : 'true'}
         aria-invalid={errors.note ? 'true' : undefined}
         aria-describedby={describedBy}
       ></textarea>
@@ -293,12 +317,8 @@ and gets the button that focus returns to.
       {@render field('year', NAMES.year)}
     </div>
     <p class="opacity-80">{DECIDE.unlistedNames}</p>
-  {:else if move === 'ask'}
-    {@render noteField(DECIDE.askField, DECIDE.askHint)}
-  {:else if who === 'admin' && move === 'back'}
-    {@render noteField(DECIDE.noteFor(uploader), DECIDE.backHint(uploader, holdDays))}
-  {:else if who === 'admin' && move === 'reject'}
-    {@render noteField(DECIDE.noteFor(uploader), DECIDE.rejectHint(uploader))}
+  {:else if choice?.note}
+    {@render noteField(choice.note)}
   {/if}
   <WriteNotice {notice} id={`${id}-notice`} />
   <div class="flex flex-wrap gap-2 pt-1">

@@ -274,8 +274,8 @@ export function held(): { until: Promise<void>; release: () => void } {
 
 /** How the writes a row answers itself behave, which the row changes as it goes. */
 export interface Answering {
-  /** What a write answers next in place of going through, or null to let it. */
-  refuse: { status: number; code: string; detail?: string } | null;
+  /** What a write answers next in place of going through, or null to let it. All but the status goes in the error. */
+  refuse: { status: number; code: string; detail?: string; [fact: string]: unknown } | null;
   /** What a write waits on before it answers, or null to answer at once. */
   hold: Promise<void> | null;
 }

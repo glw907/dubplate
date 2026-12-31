@@ -14,6 +14,7 @@ import type { BrowserContext, Locator, Page } from 'playwright';
 import {
   alertText,
   answerCovers,
+  answerWrite,
   appears,
   callOperation,
   captureScene,
@@ -26,7 +27,7 @@ import {
   press,
   reported,
   same,
-  WRITE_TIMEOUT_MS,
+  type Answering,
   type Kit
 } from './rows.ts';
 
@@ -94,24 +95,24 @@ async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): P
 }
 
 /** What the `decide_ask` intercept saw, and what it answers next. */
-interface Decisions {
+interface Decisions extends Answering {
   /** Each body the page sent, in order. */
   sent: unknown[];
-  /** The error the next decisions get, or null to take them. */
-  refuse: { status: number; error: Record<string, unknown> } | null;
 }
 
-/** Answers `decide_ask` in `context` as the server would, and drops each ask it takes from what `served` lists. */
+/** Answers `decide_ask` in `context`, and drops each ask it takes from what `served` lists. */
 async function takeDecisions(context: BrowserContext, served: Served): Promise<Decisions> {
-  const decisions: Decisions = { sent: [], refuse: null };
-  await context.route('**/api/v1/decide_ask', (route) => {
-    const body = route.request().postDataJSON() as { submission_id: string };
-    decisions.sent.push(body);
-    if (decisions.refuse !== null) return route.fulfill(json({ error: { message: '', ...decisions.refuse.error } }, decisions.refuse.status));
-    served.decided.add(body.submission_id);
-    if (served.waiting !== undefined) served.waiting--;
-    return route.fulfill(json({}));
-  });
+  const decisions: Decisions = { sent: [], refuse: null, hold: null };
+  await answerWrite<{ submission_id: string }>(
+    context,
+    'decide_ask',
+    decisions,
+    (body) => void decisions.sent.push(body),
+    (body) => {
+      served.decided.add(body.submission_id);
+      if (served.waiting !== undefined) served.waiting--;
+    }
+  );
   return decisions;
 }
 
@@ -126,12 +127,7 @@ async function choose(row: Locator, choice: string): Promise<void> {
 }
 
 /** Whether `locator`'s element comes to hold the focus. */
-const takesFocus = (locator: Locator): Promise<boolean> =>
-  locator
-    .and(locator.page().locator(':focus'))
-    .waitFor({ timeout: WRITE_TIMEOUT_MS })
-    .then(() => true)
-    .catch(() => false);
+const takesFocus = (locator: Locator): Promise<boolean> => appears(locator.and(locator.page().locator(':focus')));
 
 const openPage = (kit: Kit, context: BrowserContext, viewport: { width: number; height: number }, path = 'waiting') =>
   openAs(kit, context, 'admin', path, TITLE, viewport);
@@ -612,7 +608,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await dialog.waitFor({ state: 'hidden' });
     const kept = (await takesFocus(send)) && decisions.sent.length === 0;
 
-    decisions.refuse = { status: 403, error: { code: 'reauthentication_required' } };
+    decisions.refuse = { status: 403, code: 'reauthentication_required' };
     await send.click();
     await press(dialog, 'Don’t add it');
     const told = await reported(page, 'This change needs a recent sign-in. Sign in again in this browser, then try it again.');
@@ -655,7 +651,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
       await row.getByLabel(/^Note for Ana/).fill('Track 3 is cut off.');
       served.reads = [];
       served.name = then;
-      decisions.refuse = { status: 409, error: { code: 'conflict', detail: 'not_waiting', ...facts } };
+      decisions.refuse = { status: 409, code: 'conflict', detail: 'not_waiting', ...facts };
       await press(row, 'Ask Ana to change it');
       await row.waitFor({ state: 'detached' });
       await page.locator('main .alert').waitFor();
@@ -699,7 +695,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const mine = rowAt(page, 1);
     await choose(mine, 'It’s a published album');
     await mine.getByLabel('MusicBrainz release', { exact: true }).fill('c0ffee00-0000-4000-8000-00000000000a');
-    decisions.refuse = { status: 400, error: { code: 'invalid_request', tracks: { release: 14, upload: 12 } } };
+    decisions.refuse = { status: 400, code: 'invalid_request', tracks: { release: 14, upload: 12 } };
     await press(mine, 'Check this release');
     const counted = await appears(mine.getByText('That release doesn’t match Rob’s files. It has 14 tracks, and the upload has 12.', { exact: true }));
 

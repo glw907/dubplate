@@ -48,7 +48,8 @@ var renderedWaitingRows = []renderedRow{
 // same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=waiting. Fixture state: most rows sign in as the
 // admin and answer list_waiting and get_me themselves from
-// web/scripts/rendered/fixtures/list_waiting. The member row and the
+// web/scripts/rendered/fixtures/list_waiting, and the rows that decide on
+// an album answer decide_ask too. The member row and the
 // real-server row intercept nothing, and nothing waits on the fixture
 // server until the member reports a seeded album.
 func TestRenderedWaiting(t *testing.T) {
