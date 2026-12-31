@@ -60,7 +60,8 @@ type RouteConfig struct {
 	StateDir string
 	// Picture returns the stored picture whose hash is hash with its
 	// longer side at most side pixels, and nil when no stored file has
-	// that hash.
+	// that hash. It answers an error wrapping [ErrCoverBusy] when too
+	// many covers are being sized.
 	Picture func(ctx context.Context, hash []byte, side int) ([]byte, error)
 	Meter   *volume.Meter
 	// Admins lists the live admins' addresses, for the pause notice.
@@ -109,6 +110,10 @@ type standing struct {
 
 // errGone is a token that names no standing share.
 var errGone = errors.New("no standing share has that token")
+
+// ErrCoverBusy is a cover that was not sized because too many others
+// wait. The listener may ask again.
+var ErrCoverBusy = errors.New("too many share covers are being sized")
 
 // errPaused is a share paused before a listener's first byte.
 var errPaused = errors.New("the share is paused")
@@ -343,6 +348,12 @@ func (rt *route) art(w http.ResponseWriter, r *http.Request, sh standing) {
 		return
 	}
 	data, err := rt.cfg.Picture(ctx, a.Cover, coverSide)
+	if errors.Is(err, ErrCoverBusy) {
+		rt.cfg.Logger.Warn("share: size a share's cover", "error", err)
+		h.Set("Retry-After", "1")
+		answerState(w, http.StatusTooManyRequests, "busy")
+		return
+	}
 	if err != nil {
 		rt.failed(w, "size a share's cover", err)
 		return

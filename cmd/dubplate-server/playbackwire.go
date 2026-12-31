@@ -64,7 +64,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Version:       version,
 		PublicURL:     publicURL,
 		Store:         h,
-		Pictures:      pics,
+		Pictures:      musicPictures{pics},
 		LibraryRoot:   cfg.LibraryRoot,
 		StateDir:      cfg.StateDir,
 		Send:          send,
@@ -79,7 +79,7 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Store:    h,
 		Prefix:   prefix.String(),
 		StateDir: cfg.StateDir,
-		Picture:  pics.Sized,
+		Picture:  shareCover(pics.SizedForShare),
 		Meter:    meter,
 		Admins:   liveAdminAddresses(roster),
 		Send:     send,
@@ -87,6 +87,34 @@ func wirePlayback(routes registrar, h *store.Handle, pics *pictures.Store, cfg *
 		Now:      time.Now,
 		Logger:   logger,
 	}))
+}
+
+// musicPictures is the picture store as the music API reads it, a full
+// sizing queue answered as [subsonic.ErrPicturesBusy]. The API may not
+// import the pictures package, so the wiring translates.
+type musicPictures struct{ subsonic.Pictures }
+
+func (p musicPictures) Sized(ctx context.Context, hash []byte, side int) ([]byte, error) {
+	data, err := p.Pictures.Sized(ctx, hash, side)
+	return data, busyAs(subsonic.ErrPicturesBusy, err)
+}
+
+// shareCover is sized as the share route reads it, a full sizing queue
+// answered as [share.ErrCoverBusy].
+func shareCover(sized func(ctx context.Context, hash []byte, side int) ([]byte, error)) func(context.Context, []byte, int) ([]byte, error) {
+	return func(ctx context.Context, hash []byte, side int) ([]byte, error) {
+		data, err := sized(ctx, hash, side)
+		return data, busyAs(share.ErrCoverBusy, err)
+	}
+}
+
+// busyAs wraps sentinel around err when err is a full sizing queue, and
+// returns any other err unchanged.
+func busyAs(sentinel, err error) error {
+	if pictures.SizingBusy(err) {
+		return fmt.Errorf("%w: %v", sentinel, err)
+	}
+	return err
 }
 
 // appPasswordSignIn builds the Authenticator over the app passwords in
