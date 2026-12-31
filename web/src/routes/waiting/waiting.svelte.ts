@@ -121,6 +121,8 @@ export function createWaiting(): Waiting {
   let opened = $state<string | null>(null);
   let named = $state<string | null>(null);
   let said = $state.raw<Said | null>(null);
+  /** The album whose files `said` calls updating. The line goes when they are not. */
+  let savedFor: string | null = null;
   let stale = $state(false);
   const sent = new SvelteMap<string, Sending>();
   let reading = false;
@@ -184,6 +186,7 @@ export function createWaiting(): Waiting {
 
   function tell(tone: Said['tone'], text: string): void {
     named = null;
+    savedFor = null;
     said = { tone, text };
     announce(text, 'polite');
   }
@@ -286,9 +289,14 @@ export function createWaiting(): Waiting {
     looks.set(albumId, turn);
     const result = await readAlbum(albumId);
     if (left || looks.get(albumId) !== turn) return true;
-    if (result.kind !== 'ok') return false;
-    const album = result.value;
     const watched = files.get(albumId)?.state;
+    if (result.kind !== 'ok') {
+      // `watch` reads an updating album again. For any other, the next read of the list does.
+      if (watched !== 'updating') looks.delete(albumId);
+      return false;
+    }
+    const album = result.value;
+    if (savedFor === albumId && album?.repair?.state !== 'updating') said = null;
     if (album === null) {
       addresses.delete(albumId);
       files.delete(albumId);
@@ -348,11 +356,16 @@ export function createWaiting(): Waiting {
     if (result.kind === 'ok') {
       files.set(albumId, { state: 'updating', done: 0, total: 0 });
       tell('success', WAITING.fix_saved(title));
+      savedFor = albumId;
       void look(albumId);
       void watch();
       return null;
     }
-    if (result.kind !== 'refused') return result;
+    if (result.kind !== 'refused') {
+      // The save may have gone through with its answer lost, and then the files are updating.
+      void look(albumId);
+      return result;
+    }
     if (result.detail === 'album_gone') {
       remove(reportId, 'status', API_DETAILS.album_gone);
       return null;

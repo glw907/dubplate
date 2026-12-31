@@ -338,15 +338,18 @@ read that fails keeps the last list and says it may be out of date.
                     </button>
                   </p>
                 </div>
-                <ReportForm
-                  id={`${rowId(row.id)}-form`}
-                  {nameId}
-                  who={report.who}
-                  {sending}
-                  answer={(note) => leaving(row.id, () => waiting.answer(report, note))}
-                  dismiss={(note) => leaving(row.id, () => waiting.dismiss(report, note))}
-                  onclose={() => void toggle(row.id)}
-                />
+                <!-- The form is a flow with a smaller step, which would also set the space over it. -->
+                <div>
+                  <ReportForm
+                    id={`${rowId(row.id)}-form`}
+                    {nameId}
+                    who={report.who}
+                    {sending}
+                    answer={(note) => leaving(row.id, () => waiting.answer(report, note))}
+                    dismiss={(note) => leaving(row.id, () => waiting.dismiss(report, note))}
+                    onclose={() => void toggle(row.id)}
+                  />
+                </div>
               </div>
             {:else}
               <WriteNotice notice={refused?.notice ?? null} title={refused?.title} id={`${rowId(row.id)}-notice`} />

@@ -76,6 +76,8 @@ interface Served {
   settled: Set<string>;
   /** When and why the stopped album stopped, in place of the fixture's. */
   stop?: { stopped_at: string; cause: string };
+  /** The title of every report's album, in place of the fixture's. */
+  title?: string;
 }
 
 /** Answers the page's reads in `context` with the fixture `name`, to an admin called `viewer`. */
@@ -93,14 +95,16 @@ async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): P
     if (served.fail === 'signed-out') return route.fulfill(json({ error: { code: 'unauthenticated', message: '' } }, 401));
     const { settled, ...answer } = JSON.parse(await fixture(served.name)) as {
       asks: { submission_id: string }[];
-      reports: { report_id: string }[];
+      reports: { report_id: string; album: object }[];
       stopped: { submission_id: string }[];
       settled?: { album: string };
     };
     const rest = {
       ...answer,
       asks: answer.asks.filter((ask) => !served.settled.has(ask.submission_id)),
-      reports: answer.reports.filter((report) => !served.settled.has(report.report_id)),
+      reports: answer.reports
+        .filter((report) => !served.settled.has(report.report_id))
+        .map((report) => ({ ...report, album: { ...report.album, ...(served.title !== undefined && { title: served.title }) } })),
       stopped: answer.stopped.filter((album) => !served.settled.has(album.submission_id)).map((album) => ({ ...album, ...served.stop }))
     };
     // The server says how an ask ended only to a request that names one.
@@ -1067,7 +1071,13 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.mouse.click(5, 5);
+    // With the focus on the body, the dialog hears no key and the browser closes it, as Back does on a phone.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
     seen['stays while it saves'] = await fixDialog(page).isVisible();
+    served.albums[REPORTED_ALBUM] = 'fix-queued';
     saving.release();
     seen['says it saved'] = await reported(page, 'Saved. dubplate is updating the files of Live at Fabrik Hamburg.');
     seen['goes back'] = (await fixDialog(page).count()) === 0 && (await takesFocus(opener));
@@ -1128,6 +1138,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await page.clock.runFor(100);
     seen['and says it'] = (await politeAnnouncement(page)) === 'The files now match London Calling, 1979, UK, CBS.';
     seen['no bar'] = (await row.locator('progress').count()) === 0;
+    seen['nothing says it still updates'] = (await alertText(page)).length === 0;
     seen['reads the list once'] = served.reads.length === 1;
     looks.push(served.looks.length);
     await passThrees(page, 3);
@@ -1135,6 +1146,19 @@ export async function waitingRows(kit: Kit): Promise<void> {
     seen['the list too'] = served.reads.length === 1;
     seen['Fix this album works again'] = (await fix.getAttribute('aria-disabled')) !== 'true';
     seen['the answer is still there'] = (await note.inputValue()) === 'The names are fixed now.' && (await buttonOf(row, 'Send the answer').isVisible());
+
+    // The files end while the page is hidden, and the list it reads first has the album's new title.
+    served.albums[REPORTED_ALBUM] = 'fix-queued';
+    await fix.click();
+    await press(fixDialog(page), 'Save');
+    seen['says it saved again'] = await reported(page, 'Saved. dubplate is updating the files of Live at Fabrik Hamburg.');
+    await page.waitForTimeout(100);
+    served.albums[REPORTED_ALBUM] = 'fix';
+    served.title = 'London Calling';
+    await comeBack(page);
+    seen['the new title'] = await appears(row.getByText('London Calling', { exact: true }).first());
+    seen['a renamed album ends too'] = (await shows('The files now match London Calling, 1979, UK, CBS.')) && (await alertText(page)).length === 0;
+    delete served.title;
 
     // A page opened meanwhile follows the files of both reports' albums, and reads one of them at a time.
     served.albums = { [REPORTED_ALBUM]: 'fix-updating', [OTHER_ALBUM]: 'fix-updating' };
@@ -1145,7 +1169,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await passThrees(page, 4);
     const both = [...served.looks].sort();
     return {
-      fixture: fixes.sent.length === 1,
+      fixture: fixes.sent.length === 2,
       property:
         Object.values(seen).every(Boolean) &&
         same(looks, [1, 2, 2, 4, 5, 5]) &&

@@ -91,6 +91,12 @@ nowhere to show.
   function leave(): void {
     if (!busy) onclose();
   }
+
+  /** The browser can close the dialog with no key that it hears, such as Back on a phone. */
+  function closed(): void {
+    if (busy) dialog.showModal();
+    else onclose();
+  }
 </script>
 
 <!-- `mt-0`, as in ConfirmDialog. A press on the dialog itself is one outside its box. -->
@@ -101,7 +107,7 @@ nowhere to show.
   onpointerdown={(event) => (pressed = event.target)}
   onclick={(event) => event.target === dialog && pressed === dialog && leave()}
   onkeydown={(event) => event.key === 'Escape' && busy && event.preventDefault()}
-  {onclose}
+  onclose={closed}
 >
   <form class="modal-box" novalidate onsubmit={submit}>
     <h2 id={`${uid}-title`} class="text-xl font-bold wrap-anywhere">{WAITING.fix_title(title)}</h2>
