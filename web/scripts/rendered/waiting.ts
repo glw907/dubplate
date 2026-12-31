@@ -640,10 +640,12 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const page = await openUntracked(kit, context, DESKTOP);
     const seen: unknown[] = [];
     const cases = [
-      { facts: { decided: { by: 'Ana', outcome: 'release' } }, then: 'settled-release' },
-      { facts: { closed: { outcome: 'cancelled', who: 'Ana' } }, then: 'settled-cancelled' }
+      // The server's answer for a decided ask carries no detail (askWaits in internal/intake/decideops.go).
+      { refusal: { decided: { by: 'Ana', outcome: 'release' } }, then: 'settled-release' },
+      { refusal: { detail: 'not_waiting', decided: { by: 'Ana', outcome: 'release' } }, then: 'settled-release' },
+      { refusal: { detail: 'not_waiting', closed: { outcome: 'cancelled', who: 'Ana' } }, then: 'settled-cancelled' }
     ];
-    for (const { facts, then } of cases) {
+    for (const { refusal, then } of cases) {
       served.name = 'list';
       await page.reload({ waitUntil: 'load' });
       const row = rowAt(page, 1);
@@ -651,7 +653,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
       await row.getByLabel(/^Note for Ana/).fill('Track 3 is cut off.');
       served.reads = [];
       served.name = then;
-      decisions.refuse = { status: 409, code: 'conflict', detail: 'not_waiting', ...facts };
+      decisions.refuse = { status: 409, code: 'conflict', ...refusal };
       await press(row, 'Ask Ana to change it');
       await row.waitFor({ state: 'detached' });
       await page.locator('main .alert').waitFor();
@@ -661,8 +663,9 @@ export async function waitingRows(kit: Kit): Promise<void> {
     const canceled = 'Ana canceled “Black Ark Dubplates, Vol. 2”, so there’s nothing left to decide.';
     const read = [{ submission_id: '0190a000000070008000000000000001' }];
     return {
-      fixture: decisions.sent.length === 2,
+      fixture: decisions.sent.length === 3,
       property: same(seen, [
+        [read, [released], released, ['Dub to Africa'], true],
         [read, [released], released, ['Dub to Africa'], true],
         [read, [canceled], canceled, ['Dub to Africa'], true]
       ]),

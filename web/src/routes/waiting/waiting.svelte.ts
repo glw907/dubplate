@@ -79,7 +79,8 @@ export function createWaiting(): Waiting {
       return;
     }
     const failed = pageStatusOf(result);
-    if (quiet && failed === 'unreachable') {
+    // A quiet read can overtake a load, and then there is no page to keep.
+    if (quiet && status === 'ok' && failed === 'unreachable') {
       if (!stale) announce(WAITING.stale, 'assertive');
       stale = true;
       return;
@@ -107,7 +108,9 @@ export function createWaiting(): Waiting {
       void read(true);
       return null;
     }
-    if (result.kind !== 'refused' || result.detail !== 'not_waiting') return result;
+    if (result.kind !== 'refused') return result;
+    // An ask that another admin decided is refused with `decided` and no detail.
+    if (result.detail !== 'not_waiting' && result.decided === undefined) return result;
     named = id;
     said = '';
     await read(true);
