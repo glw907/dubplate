@@ -191,6 +191,7 @@ func TestSnapshotCmd(t *testing.T) {
 				}
 				return link
 			}},
+			{"no folder named", "--to names no folder", func(*testing.T) string { return "" }},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				dir := tt.dir(t)
@@ -218,6 +219,31 @@ func TestSnapshotCmd(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+
+	// A pictures leaf that is a link elsewhere is still the server's.
+	t.Run("DIR around a linked pictures leaf", func(t *testing.T) {
+		s := newServedState(t)
+		dir := t.TempDir()
+		leaf := filepath.Join(s.stateDir, "pictures")
+		if err := os.Rename(leaf, filepath.Join(dir, "pictures")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(dir, "pictures"), leaf); err != nil {
+			t.Fatal(err)
+		}
+		upload := filepath.Join(dir, s.pictures[0]+".tmp-55")
+		writeSnapshotFile(t, upload, "an upload being written")
+		_, stderr, code := runSnapshotCmd(t, s.environ, "--to", dir)
+		if code != 1 || !strings.Contains(stderr, "overlaps the server's directory") {
+			t.Errorf("exit = %d, stderr = %q, want 1 and an overlap refusal", code, stderr)
+		}
+		if _, err := os.Stat(upload); err != nil {
+			t.Errorf("the server's unfinished upload: %v", err)
+		}
+		if got := readDirNames(t, dir); !slices.Equal(got, []string{"pictures"}) {
+			t.Errorf("DIR holds %q, want the pictures leaf alone", got)
 		}
 	})
 
@@ -274,6 +300,11 @@ func TestSnapshotCmd(t *testing.T) {
 		}
 		if string(got) != "the earlier snapshot" {
 			t.Errorf("the earlier database changed before the pictures were copied; it now holds %d bytes", len(got))
+		}
+		// The run removed the leftover it found, so this one is its own:
+		// the database was copied before the pictures.
+		if _, err := os.Stat(filepath.Join(dir, "dubplate.db.new")); err != nil {
+			t.Errorf("the new database's copy when the pictures failed: %v", err)
 		}
 
 		if err := os.Chmod(blocked, 0o600); err != nil {

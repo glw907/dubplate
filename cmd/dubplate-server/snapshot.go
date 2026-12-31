@@ -40,11 +40,12 @@ A snapshot leaves out the music, the lossy copies, the transliteration table,
 the source tokens, and the auth folder. Back up the music folder on its own.
 For a restore, follow docs/server-runbook.md.
 
-A run that fails leaves the earlier database in place, and the next run
-removes what it left unfinished.
+The new database takes the earlier one's place in the last step, so a run
+that fails before then leaves the earlier one there. The next run removes
+what it left unfinished.
 
 Exit statuses:
-  0    DIR holds a whole snapshot
+  0    the database and every stored picture are in DIR
   1    the run failed, or DIR was refused
   75   another snapshot is running`,
 		Args: cobra.NoArgs,
@@ -57,9 +58,11 @@ Exit statuses:
 	return cmd
 }
 
-// runSnapshot writes one snapshot into the folder to. The database's
-// rename comes last, after every picture its rows name is in place, so
-// the database in to is always one whose pictures are there too.
+// runSnapshot writes one snapshot into the folder to. The database is
+// copied before the pictures, so the store holds the file of every
+// picture its rows name by the time the pictures are read. Its rename
+// comes last, once they are in place. Nothing compares the rows with the
+// files, so a picture the store had already lost is missing here too.
 func runSnapshot(ctx context.Context, environ []string, reg *config.Registry, to string, stdout, stderr io.Writer) (err error) {
 	storeCtx, cancelStore := context.WithTimeout(ctx, storeWait)
 	defer cancelStore()
@@ -69,8 +72,15 @@ func runSnapshot(ctx context.Context, environ []string, reg *config.Registry, to
 	}
 	defer func() { err = errors.Join(err, h.Close()) }()
 
+	if to == "" {
+		return errors.New("--to names no folder")
+	}
 	dir, err := folderToRead(to, cfg.LibraryRoot, cfg.StateDir)
 	if err != nil {
+		return err
+	}
+	// The pictures leaf may be a link out of the state directory.
+	if _, err := folderToRead(dir, cfg.LibraryRoot, pictures.Dir(cfg.StateDir)); err != nil {
 		return err
 	}
 	info, err := os.Stat(dir)
@@ -137,7 +147,7 @@ func unfinishedSnapshot(dir string) ([]string, error) {
 			left = append(left, path)
 		case e.Type().IsRegular() && name == snapshotDB:
 		default:
-			return nil, fmt.Errorf("%s is not part of a snapshot; name a folder that is empty or holds an earlier snapshot", path)
+			return nil, fmt.Errorf("%q is not part of a snapshot; name a folder that is empty or holds an earlier snapshot", path)
 		}
 	}
 	unfinished, err := pictures.UnfinishedCopies(dir)

@@ -2,6 +2,8 @@ package pictures
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
 )
@@ -27,17 +30,21 @@ var (
 // were already there. Files are 0600 and the folders it creates 0700.
 //
 // A name is its bytes' hash, so a target file of the source's size is
-// kept unread and one of another size is rewritten. CopyTo passes over
-// any source entry outside the stored form. It expects a target that
-// [UnfinishedCopies] accepts, and replaces each file atomically, so an
-// interrupted run leaves whole pictures and at most one unfinished file.
+// kept unread and one of another size is rewritten. A source whose bytes
+// no longer hash to its name is an error, and the target's file stands.
+// CopyTo passes over any source entry outside the stored form. It expects
+// a target that [UnfinishedCopies] accepts, and replaces each file
+// atomically, so an interrupted run leaves whole pictures and at most one
+// unfinished file. Every picture in the target is durable once CopyTo
+// returns nil, those an interrupted run copied included; the pictures
+// folder's entry in to is durable once the caller syncs to.
 func CopyTo(ctx context.Context, stateDir, to string) (copied, kept int, err error) {
 	from, target := Dir(stateDir), Dir(to)
 	folders, err := os.ReadDir(from)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read the stored pictures: %w", err)
 	}
-	if err := makeSyncedDir(target); err != nil {
+	if err := makeDir(target); err != nil {
 		return 0, 0, err
 	}
 	for _, folder := range folders {
@@ -48,6 +55,7 @@ func CopyTo(ctx context.Context, stateDir, to string) (copied, kept int, err err
 		if err != nil {
 			return copied, kept, fmt.Errorf("read the stored pictures: %w", err)
 		}
+		had := copied + kept
 		for _, file := range files {
 			if stored, unfinished := copyFile(folder.Name(), file); !stored || unfinished {
 				continue
@@ -66,8 +74,14 @@ func CopyTo(ctx context.Context, stateDir, to string) (copied, kept int, err err
 				kept++
 			}
 		}
+		if copied+kept == had {
+			continue
+		}
+		if err := atomicfile.SyncDir(filepath.Join(target, folder.Name())); err != nil {
+			return copied, kept, err
+		}
 	}
-	return copied, kept, nil
+	return copied, kept, atomicfile.SyncDir(target)
 }
 
 // UnfinishedCopies returns the paths of the files an interrupted
@@ -84,7 +98,7 @@ func UnfinishedCopies(to string) ([]string, error) {
 		return nil, err
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a folder of pictures", target)
+		return nil, fmt.Errorf("%q is not a folder of pictures", target)
 	}
 	folders, err := os.ReadDir(target)
 	if err != nil {
@@ -94,7 +108,7 @@ func UnfinishedCopies(to string) ([]string, error) {
 	for _, folder := range folders {
 		path := filepath.Join(target, folder.Name())
 		if !folder.IsDir() || !copyFolderPattern.MatchString(folder.Name()) {
-			return nil, fmt.Errorf("%s is not a stored picture", path)
+			return nil, fmt.Errorf("%q is not a stored picture", path)
 		}
 		files, err := os.ReadDir(path)
 		if err != nil {
@@ -104,7 +118,7 @@ func UnfinishedCopies(to string) ([]string, error) {
 			filePath := filepath.Join(path, file.Name())
 			stored, unfinished := copyFile(folder.Name(), file)
 			if !stored {
-				return nil, fmt.Errorf("%s is not a stored picture", filePath)
+				return nil, fmt.Errorf("%q is not a stored picture", filePath)
 			}
 			if unfinished {
 				left = append(left, filePath)
@@ -125,7 +139,9 @@ func copyFile(folder string, file fs.DirEntry) (stored, unfinished bool) {
 }
 
 // copyPicture copies the file at from to path and reports whether it
-// wrote: a file at path of the same size is left alone.
+// wrote: a file at path of the same size is left alone. It refuses bytes
+// that do not hash to the name, so a damaged source never replaces a
+// good copy.
 func copyPicture(from, path string) (wrote bool, err error) {
 	source, err := os.Open(from)
 	if err != nil {
@@ -139,12 +155,18 @@ func copyPicture(from, path string) (wrote bool, err error) {
 	if have, err := os.Lstat(path); err == nil && have.Mode().IsRegular() && have.Size() == want.Size() {
 		return false, nil
 	}
-	if err := makeSyncedDir(filepath.Dir(path)); err != nil {
+	if err := makeDir(filepath.Dir(path)); err != nil {
 		return false, err
 	}
 	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
-		_, err := io.Copy(w, source)
-		return err
+		sum := sha256.New()
+		if _, err := io.Copy(io.MultiWriter(w, sum), source); err != nil {
+			return err
+		}
+		if hex.EncodeToString(sum.Sum(nil)) != strings.TrimSuffix(filepath.Base(from), ".jpg") {
+			return fmt.Errorf("%s is damaged: its bytes do not match its name", from)
+		}
+		return nil
 	})
 	if err != nil {
 		return false, fmt.Errorf("copy a picture: %w", err)
@@ -152,15 +174,10 @@ func copyPicture(from, path string) (wrote bool, err error) {
 	return true, nil
 }
 
-// makeSyncedDir creates dir at 0700 and syncs its parent, or leaves an
-// existing dir as it is.
-func makeSyncedDir(dir string) error {
-	err := os.Mkdir(dir, 0o700)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	if err != nil {
+// makeDir creates dir at 0700, or leaves an existing dir as it is.
+func makeDir(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("create a pictures folder: %w", err)
 	}
-	return atomicfile.SyncDir(filepath.Dir(dir))
+	return nil
 }

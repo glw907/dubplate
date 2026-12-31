@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-// Two stored names, and the bytes the tests plant under them. CopyTo
-// reads names and sizes only, so the names need not be the bytes'
-// hashes.
+// Two stored pictures. Each name is its bytes' SHA-256.
 const (
-	copyNameA = "aa11111111111111111111111111111111111111111111111111111111111111"
-	copyNameB = "bb22222222222222222222222222222222222222222222222222222222222222"
+	copyNameA = "aa994c8875fd06e6278abd078f643009686f99fab326dbc6b1eb801a10c60047"
+	copyBodyA = "picture 1102"
+	copyNameB = "bb0f7d202626d8ef203f3877cd3d165d16af35c5b7b1442a59c0dfc50fbcc1c5"
+	copyBodyB = "picture 575"
 )
 
 // plant writes body at path, making its folders.
@@ -50,8 +50,8 @@ func TestCopyTo(t *testing.T) {
 
 	stateDir, to := t.TempDir(), t.TempDir()
 	leaf := filepath.Join(stateDir, "pictures")
-	plant(t, filepath.Join(leaf, "aa", copyNameA+".jpg"), "picture a")
-	plant(t, filepath.Join(leaf, "bb", copyNameB+".jpg"), "picture b")
+	plant(t, filepath.Join(leaf, "aa", copyNameA+".jpg"), copyBodyA)
+	plant(t, filepath.Join(leaf, "bb", copyNameB+".jpg"), copyBodyB)
 	for _, foreign := range []string{
 		"notes.txt",
 		"aa/" + copyNameA + ".jpg.tmp-123",
@@ -79,7 +79,7 @@ func TestCopyTo(t *testing.T) {
 		if got := treeUnder(t, to); !slices.Equal(got, stored) {
 			t.Errorf("target holds %q, want %q", got, stored)
 		}
-		for name, want := range map[string]string{stored[2]: "picture a", stored[4]: "picture b"} {
+		for name, want := range map[string]string{stored[2]: copyBodyA, stored[4]: copyBodyB} {
 			got, err := os.ReadFile(filepath.Join(to, name))
 			if err != nil {
 				t.Fatal(err)
@@ -106,6 +106,28 @@ func TestCopyTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(1, 1)
+
+	t.Run("a damaged source", func(t *testing.T) {
+		source := filepath.Join(stateDir, stored[2])
+		for _, body := range []string{"", copyBodyA + " and more"} {
+			if err := os.WriteFile(source, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := CopyTo(t.Context(), stateDir, to); err == nil || !strings.Contains(err.Error(), source) {
+				t.Errorf("CopyTo from a source of %d bytes: error = %v, want one naming %s", len(body), err, source)
+			}
+			got, err := os.ReadFile(filepath.Join(to, stored[2]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != copyBodyA {
+				t.Errorf("the good copy now holds %q, want %q", got, copyBodyA)
+			}
+			if got := treeUnder(t, to); !slices.Equal(got, stored) {
+				t.Errorf("target holds %q, want %q", got, stored)
+			}
+		}
+	})
 
 	t.Run("no pictures leaf", func(t *testing.T) {
 		if _, _, err := CopyTo(t.Context(), t.TempDir(), t.TempDir()); err == nil {
