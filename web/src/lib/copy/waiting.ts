@@ -44,6 +44,14 @@ export const WAITING = {
   report_track: (who: string, problem: string, track: number, title: string, on: string): string =>
     `${who} reported ${problem} on track ${track}, “${title}”. Sent ${on}.`,
 
+  decide: 'Decide',
+  /* After a decision, over the list. `who` uploaded the album, and `album` may be empty. */
+  chose_release: (who: string, album: string): string =>
+    `Checking the release you chose for ${album || 'an upload with no name'}. ${who} sees that on Add music.`,
+  chose_unlisted: (who: string, album: string): string => `${album} is being added. ${who} sees that on Add music.`,
+  chose_back: (who: string, album: string): string => `Sent your note to ${who} about ${album || 'an upload with no name'}.`,
+  chose_reject: (who: string, album: string): string => `${album || 'An upload with no name'} wasn’t added. ${who} sees your note on Add music.`,
+
   /* Why an album stopped partway in, by the server's cause. */
   stop_changed: (library: string, on: string): string =>
     `This album stopped partway into ${library || 'the library'} on ${on} because one of its files changed on the server. ${HOLDS_UP}`,

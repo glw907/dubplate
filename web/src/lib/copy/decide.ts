@@ -20,15 +20,17 @@ export const DECIDE = {
   releaseSearch: 'Search MusicBrainz for it',
   releaseMissing: 'If it isn’t there, anyone can add it with a free account. Then look it up again here.',
   releaseSend: 'Check this release',
-  /** Under the address, when the release and the upload hold different numbers of tracks. */
-  wrongCount: (release: number, upload: number): string =>
-    `That release doesn’t match your files. It has ${plural(release, 'track')}, and the upload has ${upload.toLocaleString('en-US')}.`,
+  /** Under the address, when the release and the upload hold different numbers of tracks. `who` uploaded it, and null is the reader. */
+  wrongCount: (release: number, upload: number, who: string | null): string =>
+    `That release doesn’t match ${who === null ? 'your' : `${who}’s`} files. It has ${plural(release, 'track')}, and the upload has ${upload.toLocaleString('en-US')}.`,
   /** Announced once the release is on its way to its check. */
   checking: 'Checking the release you chose.',
 
   unlisted: 'It isn’t a published album',
   unlistedMeans: 'For example, a live tape or a demo. You enter the names.',
   unlistedNames: 'These names come from the files. Correct any that are wrong.',
+  /** To an admin, who decides on someone else's album. */
+  unlistedWhere: 'It’s added to Unlisted music under the names you enter here.',
   unlistedSend: 'Add the album',
   /** Announced once the album is on its way into Unlisted music. */
   added: (album: string): string => `${album} is being added.`,
@@ -48,5 +50,19 @@ export const DECIDE = {
   cancelText: 'dubplate deletes the uploaded files. Your own copies stay where they are.',
   cancelKeep: 'Keep it',
   /** Announced once the upload is gone. */
-  canceled: 'Canceled the upload.'
+  canceled: 'Canceled the upload.',
+
+  /* An admin's other two choices. `who` is the member who uploaded the album. */
+  noteFor: (who: string): string => `Note for ${who}`,
+  back: (who: string): string => `Ask ${who} to change it`,
+  backMeans: 'With a note saying what to change.',
+  backHint: (who: string, days: number): string => `${who} sees it on Add music and has ${plural(days, 'more day')} to act on it.`,
+  backBlank: (who: string): string => `Write a note so ${who} knows what to change.`,
+  reject: 'Don’t add it',
+  rejectMeans: 'dubplate deletes the uploaded files.',
+  rejectHint: (who: string): string => `${who} sees it on Add music.`,
+  rejectBlank: (who: string): string => `Write a note so ${who} knows why.`,
+  /** The dialog that choice asks in. */
+  rejectAsk: (album: string): string => (album === '' ? 'Don’t add the upload with no name?' : `Don’t add “${album}”?`),
+  rejectText: (who: string): string => `dubplate deletes the uploaded files, and ${who} sees your note.`
 } as const;
