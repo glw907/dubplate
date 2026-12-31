@@ -33,6 +33,7 @@ Live defects, worked before the next milestone.
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
   PR #209 (2026-12-29) caps an upload's paths at 524,288 bytes. Typed artist and track names still have no total limit: with the file limit raised to 2,000, 24 requests at once used 900 to 1,059 MB, and at the default 500 they stayed under 512 MB. Closing this needs a cap on the total of typed names, or on how many of these answers are built at once.
+  Partly taken by spec docs/specs/2026-12-31-operator-backups.md, task typed-names-cap (2026-12-31): the cap on typed names. The number of answers built at once stays open here.
   Placement: now.
 
 ## Milestones
@@ -285,10 +286,12 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 - [ ] **#444** Stop a request answered after sign-out from restoring the session `#bug` `#infra` *(2026-12-23)*
   A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181. A late answer to a first
   sign-in link can likewise replace the second link's session cookie (PR #217).
+  Partly taken by spec docs/specs/2026-12-31-operator-backups.md, task sign-out-record (2026-12-31): the late answer after a sign-out. The late answer to a first sign-in link stays open here.
   Placement: milestone launch.
 
 - [ ] **#445** Give share links their own cover-sizing pool `#bug` `#infra` *(2026-12-23)*
   One caller can hold all 64 sizing places, and every member's sized covers then answer error 0. A share link holder can do it with no sign-in (`internal/share/route.go:345`). The share route also answers a full queue as 500 `error` though it has a `busy` state, and each busy answer logs at Error (`internal/subsonic/art.go:95`). Rated Medium by PR #177, after #392.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task share-cover-slot (2026-12-31).
   Placement: milestone launch.
 
 - [ ] **#435** Fit the library and its lossy copies on orpheus's disk `#bug` `#infra` *(2026-12-21)*
@@ -370,6 +373,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 - [ ] **#349** Rewrite the runbook's "Keep the sign-in link out of the access log" (`docs/server-runbook.md:702`) after `link-fragment` merges. `#docs` *(2026-12-16)*
   The section describes the query token; the fragment makes the access-log mitigation moot. `deploy-orpheus` held
   the runbook, so `link-fragment` left it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
   Placement: milestone launch.
 - [ ] **#348** Prove the serve unit's `User=` and `ProtectProc=` on orpheus at the first deploy. `#ops` *(2026-12-16)*
   The user manager the unit proof ran under skips `User=` and `ProtectProc=invisible`, so they are unproven. Read
@@ -422,6 +426,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   note for household-it once this lands. Left alone, the binary ships a verb and two host tools that 0.8 no longer
   offers. Source: the records plan (`docs/specs/2026-11-29-records-plan.md`) #improvement #arch (2026-11-30) *(swept
   2026-12-07)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: milestone launch.
 - [ ] **#148** Restore-seal and intent hardening from `cleanup-store`'s reads (PR #14), none blocking. household-it's
   role creates orpheus's store leaf fresh (`roles/dubplate-host/install.sh:18`), so no old store should carry a
@@ -432,6 +437,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   sealed stage, not only a verified one. `SealStage` chmods and opens the stage path before `verifyStage`'s `Lstat`,
   so lstat first or open with `O_NOFOLLOW`. Comment `RestoreIntent` as the on-disk wire. Refuse `into_nonempty`
   without `library_root`. #improvement #store *(swept 2026-12-07)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
   Placement: milestone launch.
 - [ ] **#9** Geoff: review the two seed albums parked in `/srv/music/review/2026-08-31/geoff/` (Aim "Hinterland
   (Remastered)", illuminati hotties "POWER", plus a TV Girl zine PDF) #pipeline *(swept 2026-11-30)*
@@ -442,6 +448,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   consistent copy of the state directory while the server runs, exiting non-zero on failure, lets the host drop the
   stop and restart. Source: glw907/servers#5 (pass 2, task M6) and the self-hosting design's "Media, at 03:00".
   2026-10-20 #infra #initiative:self-hosting *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task snapshot-verb (2026-12-31).
   Placement: milestone launch.
 - [ ] **#37** The first deploy of the store-backed binary on orpheus follows the runbook's "Install order", not its
   6d upgrade: household-it's role lays down no roster file, and household-it says dubplate has no unit on orpheus yet
@@ -470,6 +477,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   store and keeps the auth leaf, list each live member whose epoch record is later than the restored snapshot's stamp.
   The runbook already carries the re-run-removals line. Carried from the `admin-api` spec fold, 2026-10-10 #infra
   #milestone:launch *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
   Placement: milestone launch.
 - [ ] **#89** The deploy pass owes, from PR #6's triage (items 9 and 14): confirm orpheus's `/srv/music/staging`, the
   fresh directory household-it's role creates (`roles/dubplate-host/install.sh:16`), is empty before the first deploy,
@@ -534,6 +542,7 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
   `docs/server-runbook.md:702`, "Keep the sign-in link out of the access log", describes the `?t=` query form.
   `link-fragment` of `docs/specs/2026-12-15-launch-groundwork.md` moves the token to the fragment, but the runbook is `deploy-orpheus`' file
   tonight. Found by that spec.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
   Placement: milestone launch.
 - [ ] **#342** Tell household-it that `roles/dubplate-host/trusted-proxy.env` goes unread `#infra` *(2026-12-16)*
   `deploy-orpheus` of `docs/specs/2026-12-15-launch-groundwork.md` puts the trusted-proxy rows in dubplate's env template, so the role's file is
@@ -601,6 +610,10 @@ Items that wait for work on a named path.
 - [ ] **#372** Decide what an admitted album does when its kept picture's file is lost `#improvement` `#pipeline` *(2026-12-16)*
   A kept picture whose stored file is lost holds its album `accepted`, retried each sweep, until the stall mail reaches the admins. This follows the spec's retry rule, and no fallback to admitting without a cover is built. Found by `cover-in-files`' diff review (PR #110).
   Placement: on touch `internal/intake/admit_cover.go`.
+
+- [ ] **#509** Correct the copy deck's comment on sign-out `#improvement` `#docs` *(2026-12-31)*
+  `web/src/lib/copy/deck.ts:77` says sign-out clears only this browser's cookie and revokes no session. Task `sign-out-record` of docs/specs/2026-12-31-operator-backups.md makes the server refuse the signed-out session, so the comment goes stale when it merges, and that task may not edit the file.
+  Placement: on touch `web/src/lib/copy/deck.ts`.
 
 - [ ] **#359** Sync nested extras directories before the admission plan `#bug` `#pipeline` *(2026-12-16)*
   Nested extras directories are not synced before the plan, so a power loss can drop a nested extra, and recovery then stops for an admin. Found by `admit-recovery` (PR #106).
@@ -786,6 +799,7 @@ Items that wait for work on a named path.
   `cmd/dubplate-server/restore_test.go:318` and `:356` build the expected text with `restoreRotation`, the const
   `restore.go:24` prints, so a reworded or emptied instruction still passes. Compare against the literal text. Found
   by PR #25's `cmd` read #test (2026-11-29) *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
   Placement: on touch `cmd/dubplate-server/restore_test.go`.
 - [ ] **#177** The option structs the health-check move added take a zero value unguarded: a nil
   `InstallOptions.Client` reaches `Fetch` and panics (`internal/unidecode/fetch.go:32`). It has one production caller
@@ -827,6 +841,7 @@ Items that wait for work on a named path.
   `library_root` (harmless today), no fixture refuses an old nested `source` record, and `swappedLeaf` copies only the
   library half. Add the fixture and decide the other two. Found by `cleanup-store` (PR #14) #test #store
   *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
   Placement: on touch `internal/store/intent.go`.
 - [ ] **#142** `internal/store` lock tests and constants still carry the old shape: the `TestAcquireShared_*`,
   `TestAcquireExclusive_*`, and `TestAcquireSharedNonblocking_*` names refer to removed functions, and
@@ -842,6 +857,7 @@ Items that wait for work on a named path.
   (`internal/store/intent.go:174`, `restore.go:189`); `cleanup-store` covered `StateRefused` only. Move them to `%w`
   after reading the same three handlers. Found by `cleanup-store`'s T10 (PR #14) #improvement #store
   *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
   Placement: on touch `internal/store/intent.go`.
 - [ ] **#137** The rendered fixture leaks credentials to local processes and test output (all pre-existing, loopback
   and run-length only). `cmd/dubplate-server/rendered_test.go:352-375` logs every request's query and headers, so
@@ -897,6 +913,7 @@ Items that wait for work on a named path.
   Placement: trigger next photo round (#99).
 - [ ] **#76** After a restore, an epoch lost with the auth leaf revives a removed member. The runbook's "After a
   restore" step covers it by process until a code fix. From PR #4, 2026-10-12 #auth *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
   Placement: on touch `internal/backup/restore.go`.
 - [ ] **#79** On a long settings page a successful save shows its alert far from the field; a per-row outcome is a
   redesign. From PR #4, 2026-10-12 #web *(swept 2026-11-30)*
@@ -1095,6 +1112,7 @@ Swept first. Each sweep places these items or drops them.
 - [ ] **#507** A backup can report success without a repaired album's files `#bug` `#backup` *(2026-12-30)*
   If the server stops while it puts an album back, that repair is queued again and never counts as ended. A
   backup spanning that moment can succeed without the album's files. The next run carries them. Found by PR #220.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#506** The waiting page can lose focus or its admin's name to an overlapping read `#bug` `#web` *(2026-12-30)*
@@ -1116,6 +1134,7 @@ Swept first. Each sweep places these items or drops them.
 
 - [ ] **#503** The runbook puts the sign-in token in the query string `#bug` `#infra` *(2026-12-30)*
   `docs/server-runbook.md:768` says `?t=`. Record 0082 moved the token to the fragment. Found by PR #217.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#502** The rendered row `header/structure` can fail before the web font loads `#bug` `#web` *(2026-12-30)*
@@ -1531,12 +1550,14 @@ Swept first. Each sweep places these items or drops them.
   *(2026-12-13)*
   Check the two paths against each other where the backup reads them, so one can't sit inside the other. Found by
   `picture-backup` (PR #58), "Findings outside the task".
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#253** The pictures leaf's `lost+found` and the restore copy's size have no rule. #improvement #backup
   *(2026-12-13)*
   A `lost+found` in the pictures leaf fails closed today, and the restore copy has no `--max-size`. Decide both. Found
   by `picture-backup` (PR #58).
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#254** An accepted upload that carries no artist is read again every round, forever. #bug #pictures
@@ -1823,6 +1844,7 @@ Swept first. Each sweep places these items or drops them.
   `backup_dir`, or link handling would override the flags on the command line. `rclone.conf` is operator-owned, so
   this is a trust-boundary note. `doctor` could check for the keys. Found by the security review of the pictures sync
   change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#321** The leaf can be swapped for a symlink between `guardPictures`'s check and rclone's run. `#security`
@@ -1830,6 +1852,7 @@ Swept first. Each sweep places these items or drops them.
   `guardPictures` checks the leaf with `Lstat` and `refuseSymlinks`, and rclone opens the path later. Swapping the
   leaf in that window takes write access to the state directory. Found by the security review of the pictures sync
   change; the change did not introduce it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#322** `TestAcquireSharedNonblocking_HeldExclusiveNamesOwnPid` fails now and then. `#bug` `#infra`
@@ -1846,6 +1869,7 @@ Swept first. Each sweep places these items or drops them.
   leaf, as a `doctor` leg or a separate job, would report mismatches and never delete: `rclone cryptcheck --one-way`
   for a crypt remote, `rclone check --one-way` otherwise. Found by the second security review of the pictures sync
   change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#324** A pictures exit 7 stops every store snapshot until someone acts. `#improvement` `#backup`
@@ -1854,6 +1878,7 @@ Swept first. Each sweep places these items or drops them.
   as the failure lasts. Exit 7 is the intended loud failure, and the prune correctly doesn't run. Decide whether to
   accept that, with the failure ping as the alarm, or send the snapshot after a pictures refusal while still failing
   the job and skipping the prune. Found by the second security review of the pictures sync change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#325** After a total state loss, old snapshots may roll off under keep-N pruning. `#bug` `#backup`
@@ -1863,6 +1888,7 @@ Swept first. Each sweep places these items or drops them.
   pictures survive on the remote, but the store data that maps them to albums may not. Not confirmed: whether a fresh
   state directory goes on running scheduled backups with the server.env settings intact. Triage before deciding. Found
   by the second security review of the pictures sync change; it predates it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#326** A remote with no server-side move or copy fails every backup that uses `--backup-dir`. `#docs`
@@ -1870,6 +1896,7 @@ Swept first. Each sweep places these items or drops them.
   rclone exits 7 with "can't use --backup-dir on a remote which doesn't support server-side move or copy" on such a
   remote, for the library sync as well as the pictures. The runbook should say so, since the exit code alone reads
   like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
   Placement: unplaced.
 
 - [ ] **#330** `TestDoctorCmd_MembersRow` failed once under the race detector. `#bug` `#test` *(2026-12-14)*
