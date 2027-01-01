@@ -44,7 +44,7 @@ type DiscTitle struct {
 func KindsOf(types []string) (kind string, others []string) {
 	var kinds []string
 	for _, r := range releaseKinds {
-		if slices.Contains(types, r.releaseType) {
+		if slices.Contains(types, r.releaseType) && !slices.Contains(kinds, r.kind) {
 			kinds = append(kinds, r.kind)
 		}
 	}

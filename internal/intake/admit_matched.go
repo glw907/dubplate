@@ -87,17 +87,23 @@ func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (strin
 	}
 }
 
-// discTitles are the titles of the discs tracks lie on, by disc. Each
-// track repeats its disc's title, and a disc with none is left out.
+// maxDiscTitles is far more discs than a boxed set has. It keeps a hostile
+// reply from filling an album's row.
+const maxDiscTitles = 500
+
+// discTitles are the titles of the discs tracks lie on, by disc, at most
+// [maxDiscTitles] of them. Each track repeats its disc's title, and a
+// disc with none is left out, as is one MusicBrainz numbers below 1.
 func discTitles(tracks []musicbrainz.AppliedTrack) []catalog.DiscTitle {
 	titles := map[int]string{}
 	for _, t := range tracks {
-		if t.DiscTitle != "" {
+		if t.Disc > 0 && t.DiscTitle != "" {
 			titles[t.Disc] = t.DiscTitle
 		}
 	}
+	discs := slices.Sorted(maps.Keys(titles))
 	var out []catalog.DiscTitle
-	for _, disc := range slices.Sorted(maps.Keys(titles)) {
+	for _, disc := range discs[:min(len(discs), maxDiscTitles)] {
 		out = append(out, catalog.DiscTitle{Disc: disc, Title: titles[disc]})
 	}
 	return out

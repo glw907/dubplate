@@ -113,3 +113,21 @@ func TestOneTrackAlbumIsASong(t *testing.T) {
 		t.Errorf("the whole album's kinds = %q, want %q", got, want)
 	}
 }
+
+// TestDiscTitlesAreBounded: a release keeps the titles of its first 500
+// discs, and none for a disc numbered below 1. Fixture state: 503
+// titled discs, numbered from -1 to 501.
+func TestDiscTitlesAreBounded(t *testing.T) {
+	var tracks []musicbrainz.AppliedTrack
+	for disc := -1; disc <= 501; disc++ {
+		tracks = append(tracks, musicbrainz.AppliedTrack{Disc: disc, DiscTitle: "A Side"})
+	}
+
+	got := discTitles(tracks)
+	if len(got) != 500 {
+		t.Fatalf("discTitles keeps %d titles, want 500", len(got))
+	}
+	if first, last := got[0].Disc, got[499].Disc; first != 1 || last != 500 {
+		t.Errorf("discTitles keeps discs %d to %d, want 1 to 500", first, last)
+	}
+}

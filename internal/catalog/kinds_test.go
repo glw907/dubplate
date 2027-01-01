@@ -41,6 +41,8 @@ func TestKindsFromReleaseTypes(t *testing.T) {
 		{"a live broadcast", []string{"broadcast", "live"}, "live", []string{"album"}},
 		{"a second type with no first", []string{"live"}, "live", nil},
 		{"a type given twice", []string{"album", "live", "live"}, "live", []string{"album"}},
+		{"two types of one kind", []string{"broadcast", "other", "live"}, "live", []string{"album"}},
+		{"two first types of one kind", []string{"album", "other"}, "album", nil},
 		{"every kind", []string{"single", "compilation", "remix", "spokenword", "demo", "live", "mixtape/street", "dj-mix", "soundtrack"},
 			"soundtrack", []string{"dj_mix", "mixtape", "live", "demo", "spoken_word", "remixes", "compilation", "single"}},
 	}
