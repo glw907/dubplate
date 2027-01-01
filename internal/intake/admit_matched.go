@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/glw907/dubplate/internal/catalog"
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -58,8 +60,8 @@ func cleanText(v any) any {
 }
 
 // matchAlbum sets album a's facts from release rel: its names, dates,
-// ids, credits, disc count, purchase links, and the tracks of rel no pair
-// names. Its sort keys fold through translit.
+// ids, credits, kinds, discs, purchase links, and the tracks of rel no
+// pair names. Its sort keys fold through translit.
 func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (string, bool)) {
 	rel := mc.Release
 	a.Title, a.Artist = rel.Album, rel.AlbumArtist
@@ -70,6 +72,9 @@ func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (strin
 	a.ReleaseID, a.ReleaseGroupID = rel.MBAlbumID, rel.MBReleaseGroupID
 	a.Artists = creditsOf(rel.AlbumArtists, rel.AlbumArtistsSort, rel.MBAlbumArtistIDs, translit)
 	a.Links = catalog.PurchaseLinks(rel.Links)
+	a.Kind, a.OtherKinds = catalog.KindsOf(rel.AlbumTypes)
+	a.Compilation = rel.Comp
+	a.DiscTitles = discTitles(rel.Tracks)
 	paired := make(map[int]bool, len(mc.Pairs))
 	for _, p := range mc.Pairs {
 		paired[p.Track] = true
@@ -80,6 +85,22 @@ func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (strin
 			a.MissingTracks = append(a.MissingTracks, catalog.MissingTrack{Disc: t.Disc, Position: t.Track, Title: t.Title, Length: t.Length})
 		}
 	}
+}
+
+// discTitles are the titles of the discs tracks lie on, by disc. Each
+// track repeats its disc's title, and a disc with none is left out.
+func discTitles(tracks []musicbrainz.AppliedTrack) []catalog.DiscTitle {
+	titles := map[int]string{}
+	for _, t := range tracks {
+		if t.DiscTitle != "" {
+			titles[t.Disc] = t.DiscTitle
+		}
+	}
+	var out []catalog.DiscTitle
+	for _, disc := range slices.Sorted(maps.Keys(titles)) {
+		out = append(out, catalog.DiscTitle{Disc: disc, Title: titles[disc]})
+	}
+	return out
 }
 
 // pairedTracks maps each kept audio file, by its index in rel_path

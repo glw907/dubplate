@@ -338,8 +338,9 @@ func parentKeyMatches(ctx context.Context, db *sql.DB, parent string, parentCols
 
 // atColumns names the column that says when a row was written, for a
 // table that calls it something other than at. A queue item is opened
-// and later closed, so its at is opened_at.
-var atColumns = map[string]string{"queue_items": "opened_at"}
+// and later closed, so its at is opened_at. An album's kind is what the
+// album is, and its row is written when it is admitted.
+var atColumns = map[string]string{"queue_items": "opened_at", "albums": "admitted_at"}
 
 // checkKindAt is invariant 3: a table with a kind column, or whose
 // name ends in _events, _audit, or _journal, carries kind and at, or
