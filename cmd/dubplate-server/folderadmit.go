@@ -432,3 +432,16 @@ func awaitFolderAdmit(signalCtx, opsCtx context.Context, runner *jobs.Runner, ac
 		}
 	}
 }
+
+// requestCancel asks the runner to cancel jobID through the cancel
+// operation's write. When that write fails, the job would run on
+// unanswered, so it cancels the job in-process instead and logs the
+// error: the job still ends canceled, and the next poll reports it.
+func requestCancel(opsCtx context.Context, runner *jobs.Runner, actor identity.Actor, jobID id.ID, logger *slog.Logger) {
+	ctx, cancel := context.WithTimeout(opsCtx, storeWait)
+	defer cancel()
+	if _, err := runner.CancelJob(ctx, actor, jobID); err != nil {
+		logger.Error("cancel job", "job", jobID, "err", err)
+		runner.CancelOwn(jobID)
+	}
+}

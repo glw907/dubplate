@@ -13,7 +13,7 @@ import (
 // reaches the runner: the JSON decoder refuses it upstream.
 func TestIDPinJobStatus(t *testing.T) {
 	h := openWrite(t, newStateDir(t))
-	r := newRunnerFor(t, h, nil, nil)
+	r := newRunnerFor(t, h, nil)
 
 	const zeros = "00000000000000000000000000000000"
 	_, err := r.JobStatus(deadline(t), testActor, id.ID{})

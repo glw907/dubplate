@@ -35,7 +35,7 @@ func TestNew_RecoversDeadOwners(t *testing.T) {
 	done := plant(t, h, record{state: "succeeded", owner: a, at: past, started: past, finished: past})
 	doneBefore := mustRecord(t, h, done)
 
-	newRunnerFor(t, h, nil, succeed)
+	newRunnerFor(t, h, nil)
 
 	for _, id := range live {
 		rec := mustRecord(t, h, id)
@@ -67,7 +67,7 @@ func TestNew_LeavesHeldOwners(t *testing.T) {
 	}
 	want := []string{"running", "queued"}
 
-	newRunnerFor(t, h, nil, succeed)
+	newRunnerFor(t, h, nil)
 
 	for i, id := range ids {
 		if rec := mustRecord(t, h, id); rec.state != want[i] || rec.finished != 0 {
@@ -146,12 +146,12 @@ func TestJobStatus_RecoversOwnStrandedRecord(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := newStore(t)
-			r := newRunnerFor(t, h, nil, succeed)
+			r := newRunnerFor(t, h, nil)
 			abortOn(t, h, tt.refused)
 
-			jobID, err := r.StartBackup(deadline(t), testActor)
+			jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 			if err != nil {
-				t.Fatalf("StartBackup: %v", err)
+				t.Fatalf("StartFolderAdmit: %v", err)
 			}
 			r.wg.Wait()
 			if rec := mustRecord(t, h, jobID[:]); rec.state != tt.stranded {
@@ -179,10 +179,10 @@ func TestRecovery_LeavesOwnTrackedJob(t *testing.T) {
 	_, h := newStore(t)
 	release := make(chan struct{})
 	b, started := blockUntil(release)
-	r := newRunnerFor(t, h, nil, b)
-	jobID, err := r.StartBackup(deadline(t), testActor)
+	r := newRunnerFor(t, h, nil)
+	jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(b))
 	if err != nil {
-		t.Fatalf("StartBackup: %v", err)
+		t.Fatalf("StartFolderAdmit: %v", err)
 	}
 	<-started
 

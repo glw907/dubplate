@@ -51,7 +51,7 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		"internal/stray/run_test.go":     execImport,
 		"internal/harness/oracle/run.go": execImport,
 		"tools/photos/main.go":           execImport,
-		"internal/backup/rclone.go":      execImport,
+		"internal/backup/transfer.go":    execImport,
 		"internal/copies/encode.go":      execImport,
 		"internal/clean/clean.go":        "package clean\n",
 		"web/node_modules/x/x.go":        execImport,
@@ -74,15 +74,15 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		t.Fatalf("problems = %q, want one naming internal/stray/run.go", problems)
 	}
 
-	if err := os.Remove(filepath.Join(root, "internal/backup/rclone.go")); err != nil {
+	if err := os.Remove(filepath.Join(root, "internal/copies/encode.go")); err != nil {
 		t.Fatal(err)
 	}
 	problems, err = outsideProgramProblems(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(problems) != 2 || !strings.Contains(problems[0], "internal/backup") {
-		t.Fatalf("problems = %q, want the stale internal/backup entry and the stray file", problems)
+	if len(problems) != 2 || !strings.Contains(problems[0], "internal/copies") {
+		t.Fatalf("problems = %q, want the stale internal/copies entry and the stray file", problems)
 	}
 }
 

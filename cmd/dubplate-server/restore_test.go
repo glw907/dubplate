@@ -636,21 +636,6 @@ VALUES (?, ?, 'Added', 'added', 2, 2)`, id.New(), restoreAddedAddress); err != n
 	return fix
 }
 
-// updateStore runs fn in one write transaction on stateDir's store.
-func updateStore(t *testing.T, stateDir string, fn func(context.Context, *store.Tx) error) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	h, err := store.OpenWrite(ctx, stateDir, testBackupBusy)
-	if err != nil {
-		t.Fatalf("OpenWrite: %v", err)
-	}
-	defer func() { _ = h.Close() }()
-	if err := h.Update(ctx, fn); err != nil {
-		t.Fatalf("update the store: %v", err)
-	}
-}
-
 // restoreRows reads the fixture's two probes from stateDir's store:
 // how many rows hold the member added after the backup, and the
 // owner's display name.

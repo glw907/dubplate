@@ -58,7 +58,7 @@ func TestCheckCmd_SettingsRow_Reseed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenWrite: %v", err)
 	}
-	seedSettingRow(t, h, "DUBPLATE_BACKUP_SNAPSHOT_KEEP", "14", "env_seed")
+	seedSettingRow(t, h, "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP", "14", "env_seed")
 	if err := h.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -69,14 +69,14 @@ func TestCheckCmd_SettingsRow_Reseed(t *testing.T) {
 	}
 
 	environ := replaceKey(authEnviron(t), "DUBPLATE_STATE_DIR", stateDir)
-	environ = append(environ, "DUBPLATE_BACKUP_SNAPSHOT_KEEP=20")
+	environ = append(environ, "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP=20")
 
 	var stdout, stderr bytes.Buffer
 	cmd := rootFor(environ, productionRegistry(), &stdout, &stderr, "check")
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v, want nil: a disagreement is not a refusal", err)
 	}
-	if !strings.Contains(stdout.String(), "settings: DUBPLATE_BACKUP_SNAPSHOT_KEEP:") {
+	if !strings.Contains(stdout.String(), "settings: DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP:") {
 		t.Errorf("stdout = %q, want a settings line naming the disagreeing key", stdout.String())
 	}
 
@@ -99,13 +99,13 @@ func TestCheckCmd_SettingsRow_AdminConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenWrite: %v", err)
 	}
-	seedSettingRow(t, h, "DUBPLATE_BACKUP_GUARD_FRACTION", "0.9", "admin")
+	seedSettingRow(t, h, "DUBPLATE_JOB_RETENTION", "720h", "admin")
 	if err := h.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
 	environ := replaceKey(authEnviron(t), "DUBPLATE_STATE_DIR", stateDir)
-	environ = append(environ, "DUBPLATE_BACKUP_GUARD_FRACTION=0.3")
+	environ = append(environ, "DUBPLATE_JOB_RETENTION=48h")
 
 	var stdout, stderr bytes.Buffer
 	cmd := rootFor(environ, productionRegistry(), &stdout, &stderr, "check")
@@ -113,7 +113,7 @@ func TestCheckCmd_SettingsRow_AdminConflict(t *testing.T) {
 	if err == nil {
 		t.Fatal("Execute() error = nil, want a refusal: the environment disagrees with the administrator's value")
 	}
-	if !strings.Contains(stdout.String(), "settings: DUBPLATE_BACKUP_GUARD_FRACTION:") {
+	if !strings.Contains(stdout.String(), "settings: DUBPLATE_JOB_RETENTION:") {
 		t.Errorf("stdout = %q, want a settings line naming the refusing key", stdout.String())
 	}
 }
