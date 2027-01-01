@@ -83,34 +83,36 @@ A `doctor` run too early correctly reports a server that cannot start yet.
    - The SMTP rows: see [Mail](#mail).
    - The trusted proxy rows: see step 8.
 5. **Check that the paths and the grant agree.** The unit grants write access
-   to three directories on its `ReadWritePaths=` line:
-   `/var/lib/dubplate/auth`, `/var/lib/dubplate/store`, and `/srv/music`, the
-   music volume's directory that holds both staging and the library root. It
-   is one entry over the common parent, because `rename(2)` fails with `EXDEV`
-   across mount points even when the same filesystem is mounted on both, and
-   two entries can become two mount points in the unit's namespace. If your
-   staging and library paths differ from the template's, grant their common
-   parent instead. The first two are the
+   to the directories on its `ReadWritePaths=` line: `auth`, `store`,
+   `pictures`, `tokens`, and `copies` under `/var/lib/dubplate`, and
+   `/srv/music`, the music volume's directory that holds both staging and the
+   library root. The music volume is one entry over the common parent, because
+   `rename(2)` fails with `EXDEV` across mount points even when the same
+   filesystem is mounted on both, and two entries can become two mount points
+   in the unit's namespace. If your staging and library paths differ from the
+   template's, grant their common parent instead. The first five are the
    directories the server writes when `DUBPLATE_STATE_DIR` is
-   `/var/lib/dubplate`, as the template sets it: the sign-in state under
-   `auth` and the member and settings store under `store`. If you change that
-   value, the grant must name `$DUBPLATE_STATE_DIR/auth` and
-   `$DUBPLATE_STATE_DIR/store`. Change the unit's `ReadWritePaths=` line, the
-   two commands in step 6, and the `ReadWritePaths` line of every
-   `systemd-run` command in this runbook together. `doctor` checks the `auth`
-   row (the store directory's mode and owner, and that the record directories
-   are writable by the user running `doctor`). It cannot read the unit's
-   `ReadWritePaths=` line, so it cannot see a grant that disagrees with the
-   paths. Run from the `systemd-run` command in step 10, it sees only the
-   grant you gave that command. A unit whose grant is wrong then fails at
-   start or at its first store write.
-6. **Create the state leaves.** Create each granted directory, owned by the
-   service user with mode 0700:
+   `/var/lib/dubplate`, as the template sets it. If you change that value, the
+   grant must name the same five under the new one. Change the unit's
+   `ReadWritePaths=` line, the state commands in step 6, and the
+   `ReadWritePaths` line of every `systemd-run` command in this runbook
+   together. `doctor` checks the `auth` row (the store directory's mode and
+   owner, and that the record directories are writable by the user running
+   `doctor`). It cannot read the unit's `ReadWritePaths=` line, so it cannot
+   see a grant that disagrees with the paths. Run from the `systemd-run`
+   command in step 10, it sees only the grant you gave that command. A unit
+   whose grant is wrong then fails at start or at its first store write.
+6. **Create the state leaves.** Create the state directory, then each granted
+   directory in it with mode 0700, all owned by the service user:
 
    ```sh
-   install -d -o music -g music -m 0700 /var/lib/dubplate/auth
-   install -d -o music -g music -m 0700 /var/lib/dubplate/store
+   install -d -o music -g music -m 0755 /var/lib/dubplate
+   install -d -o music -g music -m 0700 /var/lib/dubplate/auth \
+     /var/lib/dubplate/store /var/lib/dubplate/pictures \
+     /var/lib/dubplate/tokens /var/lib/dubplate/copies
    ```
+
+   `serve` makes no store in a state directory that another user owns.
 
    A leaf missing from the host stops the unit at start with the namespace
    failure `226/NAMESPACE`, because systemd cannot mount a path that does not
@@ -125,8 +127,8 @@ A `doctor` run too early correctly reports a server that cannot start yet.
    `serve` refuses to start when the staging directory does not exist, so a
    start that names a missing staging directory means these commands were
    skipped. On the maintainers' host, household-it's `roles/dubplate-host`
-   creates the four directories above, and `scripts/deploy.sh` only checks
-   their owner and mode before it writes anything. The
+   creates `auth`, `store`, staging, and the library, and `scripts/deploy.sh`
+   checks their owner and mode, then creates the other state directories. The
    unit's `ReadWritePaths=` entry for the music volume is what lets `serve`
    write there at all, so a refusal that names a directory it cannot write
    points at that grant.
@@ -1024,16 +1026,8 @@ that opens the store refuses and names the file. Finish the restore by hand:
 ### Restore on a new box
 
 Install the server by the steps in this runbook, and start it once so that it
-makes an empty store. Besides the folders in step 6 of the install, the unit
-needs these three:
-
-```sh
-install -d -o music -g music -m 0700 /var/lib/dubplate/pictures \
-  /var/lib/dubplate/tokens /var/lib/dubplate/copies
-```
-
-Don't add an admin, since the snapshot brings the members. Then
-[restore the snapshot](#restore-a-snapshot).
+makes an empty store. Don't add an admin, since the snapshot brings the
+members. Then [restore the snapshot](#restore-a-snapshot).
 
 The new box has a new key for app passwords and share links, because the old one
 was in the `auth` folder. These things change for members:
