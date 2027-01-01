@@ -125,7 +125,7 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 	}
 	for _, name := range listed {
 		if !stored[name] {
-			report.Missing = append(report.Missing, filepath.Join(from, name[:2], name+".jpg"))
+			report.Missing = append(report.Missing, picturePath(from, name))
 		}
 	}
 	return report, atomicfile.SyncDir(target)
@@ -206,9 +206,10 @@ func copyPicture(from, path string) (wrote bool, err error) {
 	}
 	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		sum := sha256.New()
-		read := &errReader{r: source}
-		if _, err := io.Copy(io.MultiWriter(w, sum), read); err != nil {
-			if errors.Is(read.err, syscall.EIO) {
+		if _, err := io.Copy(io.MultiWriter(w, sum), source); err != nil {
+			// A failing target disk gives EIO too, on a write.
+			var at *fs.PathError
+			if errors.As(err, &at) && at.Op == "read" && errors.Is(err, syscall.EIO) {
 				return errStoredDamaged
 			}
 			return err
@@ -222,19 +223,6 @@ func copyPicture(from, path string) (wrote bool, err error) {
 		return false, fmt.Errorf("copy a picture: %w", err)
 	}
 	return true, nil
-}
-
-// An errReader keeps the error that ended its reads, which io.Copy
-// returns alike for a failed read and a failed write.
-type errReader struct {
-	r   io.Reader
-	err error
-}
-
-func (r *errReader) Read(p []byte) (int, error) {
-	n, err := r.r.Read(p)
-	r.err = err
-	return n, err
 }
 
 // makeDir creates dir at 0700, or leaves an existing dir as it is.

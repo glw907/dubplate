@@ -73,21 +73,11 @@ func newServedState(t *testing.T) servedState {
 func (s servedState) listPicture(t *testing.T, body string) string {
 	t.Helper()
 	sum := sha256.Sum256([]byte(body))
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	h, err := store.OpenWrite(ctx, s.stateDir, testBackupBusy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = h.Close() }()
-	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+	updateStore(t, s.stateDir, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO pictures (id, hash, width, height, bytes, created_at)
 			VALUES (?, ?, 1, 1, ?, 1)`, id.New(), sum[:], len(body))
 		return err
 	})
-	if err != nil {
-		t.Fatalf("list a picture: %v", err)
-	}
 	name := hex.EncodeToString(sum[:])
 	return filepath.Join("pictures", name[:2], name+".jpg")
 }
