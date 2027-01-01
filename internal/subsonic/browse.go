@@ -179,7 +179,9 @@ type itemGenre struct {
 // itemDate is an ItemDate; a date the library does not hold has no
 // members.
 type itemDate struct {
-	Year int `json:"year,omitempty" xml:"year,attr,omitempty"`
+	Year  int `json:"year,omitempty" xml:"year,attr,omitempty"`
+	Month int `json:"month,omitempty" xml:"month,attr,omitempty"`
+	Day   int `json:"day,omitempty" xml:"day,attr,omitempty"`
 }
 
 // MarshalXML writes nothing for a date with no members, since XML omits
@@ -299,7 +301,8 @@ func getArtists(c *call) {
 }
 
 // album is an AlbumID3. Its cover is drawn from the album's own id.
-// Members from version on are OpenSubsonic additions.
+// Members from version on are OpenSubsonic additions. ReleaseDate is
+// always empty, since the library stores no pressing's date.
 type album struct {
 	ID                  string        `json:"id" xml:"id,attr"`
 	Name                string        `json:"name" xml:"name,attr"`
@@ -332,7 +335,7 @@ func wireAlbum(a catalog.AlbumView) album {
 		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
 		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
-		DiscTitles: []discTitle{}, ReleaseDate: itemDate{Year: a.Year}, ReleaseTypes: []string{},
+		DiscTitles: []discTitle{}, OriginalReleaseDate: itemDate{Year: a.Year, Month: a.Month, Day: a.Day}, ReleaseTypes: []string{},
 		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
 		DisplayArtist: a.ArtistName, item: a.ID,
 	}
