@@ -191,6 +191,11 @@ func TestSnapshotCmd(t *testing.T) {
 				return path
 			}},
 			{"a foreign file", "notes.txt", foreign("notes.txt")},
+			{"a foreign file beside an unfinished copy", "notes.txt", func(t *testing.T) string {
+				dir := foreign("notes.txt")(t)
+				writeSnapshotFile(t, filepath.Join(dir, "dubplate.db.new"), "unfinished")
+				return dir
+			}},
 			{"a foreign file under pictures", "pictures/notes.txt", foreign("pictures/notes.txt")},
 			{"a folder named as the database", "dubplate.db", foreign("dubplate.db/inner")},
 			{"DIR inside the state directory", overlaps, func(t *testing.T) string { return subfolder(t, s.stateDir) }},

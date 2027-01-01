@@ -51,10 +51,11 @@ type CopyReport struct {
 	// Copied and Kept count the pictures written and those already there.
 	Copied, Kept int
 
-	// Damaged holds the path of each stored picture found damaged, and
-	// Missing the path each listed picture with no stored file should
-	// have. Neither was copied, and any file the target already held for
-	// one stands.
+	// Damaged holds the path of each stored picture found damaged, and of
+	// each folder of them the disk can't read. Missing holds the path each
+	// listed picture with no stored file should have, those a damaged
+	// folder no longer shows included. None was copied, and any file the
+	// target already held for one stands.
 	Damaged, Missing []string
 }
 
@@ -79,7 +80,11 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 	var report CopyReport
 	from, target := Dir(stateDir), Dir(to)
 	folders, err := os.ReadDir(from)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+	case isDiskFault(err):
+		report.Damaged = append(report.Damaged, from)
+	default:
 		return report, fmt.Errorf("read the stored pictures: %w", err)
 	}
 	if err := makeDir(target); err != nil {
@@ -91,7 +96,9 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 			continue
 		}
 		files, err := os.ReadDir(filepath.Join(from, folder.Name()))
-		if err != nil {
+		if isDiskFault(err) {
+			report.Damaged = append(report.Damaged, filepath.Join(from, folder.Name()))
+		} else if err != nil {
 			return report, fmt.Errorf("read the stored pictures: %w", err)
 		}
 		had := len(stored)
@@ -190,11 +197,17 @@ func copyFile(folder string, file fs.DirEntry) (stored, unfinished bool) {
 // is errStoredDamaged and never replaces the file at path.
 func copyPicture(from, path string) (wrote bool, err error) {
 	source, err := os.Open(from)
+	if isDiskFault(err) {
+		return false, errStoredDamaged
+	}
 	if err != nil {
 		return false, fmt.Errorf("copy a picture: %w", err)
 	}
 	defer func() { _ = source.Close() }()
 	want, err := source.Stat()
+	if isDiskFault(err) {
+		return false, errStoredDamaged
+	}
 	if err != nil {
 		return false, fmt.Errorf("copy a picture: %w", err)
 	}
@@ -207,9 +220,7 @@ func copyPicture(from, path string) (wrote bool, err error) {
 	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		sum := sha256.New()
 		if _, err := io.Copy(io.MultiWriter(w, sum), source); err != nil {
-			// A failing target disk gives EIO too, on a write.
-			var at *fs.PathError
-			if errors.As(err, &at) && at.Op == "read" && errors.Is(err, syscall.EIO) {
+			if isDiskFault(err) {
 				return errStoredDamaged
 			}
 			return err
@@ -223,6 +234,18 @@ func copyPicture(from, path string) (wrote bool, err error) {
 		return false, fmt.Errorf("copy a picture: %w", err)
 	}
 	return true, nil
+}
+
+// isDiskFault reports whether err, from a call on a stored picture or its
+// folder, means the disk or the filesystem lost what it held. A write is
+// never one, because a copy writes only to its target. Linux gives EUCLEAN
+// for a corrupt inode and EBADMSG for a failed checksum.
+func isDiskFault(err error) bool {
+	var at *fs.PathError
+	if errors.As(err, &at) && at.Op == "write" {
+		return false
+	}
+	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.EUCLEAN) || errors.Is(err, syscall.EBADMSG)
 }
 
 // makeDir creates dir at 0700, or leaves an existing dir as it is.
