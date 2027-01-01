@@ -762,29 +762,51 @@ If `cloudflared` runs in a container instead, its connections come from the
 container's address. Give the container a fixed address and list that
 address in place of the two loopback addresses.
 
-#### Keep credentials out of the access log
+#### Keep credentials out of the front's logs
 
 Music apps send their credentials in the query string of every `/rest` request:
 an app password as `apiKey`, or a username with a salted hash as `u`, `t`, and
-`s`. The server never logs the query, but a front's access log may record the
-full request line, and anyone who reads that log could use a member's music
-account. Drop the query from the log. In nginx, define a format in the `http`
-block that logs `$uri`, which excludes the query, in place of `$request`, and
-name it on the server's `access_log` line:
+`s`. The server never logs the query, but a front can, and anyone who reads that
+log could use a member's music account. A front writes the query in two places:
+its access log, and its error log each time it can't reach the server.
+
+In nginx, define a format in the `http` block that logs `$uri`, which excludes
+the query, in place of `$request`, and name it on the server's `access_log`
+line. No format changes the error log, so raise its level to `crit`, which leaves
+out the errors that quote a request to a stopped server:
 
 ```nginx
 log_format noquery '$remote_addr - $remote_user [$time_local] '
                    '"$request_method $uri $server_protocol" $status '
                    '$body_bytes_sent "$http_referer" "$http_user_agent"';
 access_log /var/log/nginx/music.example.org.log noquery;
+error_log /var/log/nginx/music.example.org.error.log crit;
 ```
 
-Caddy writes no access log unless a `log` directive asks for one. If you add
-one, delete the `apiKey`, `u`, `t`, `s`, and `p` parameters from the logged URI
-with the log's `filter` format.
+Caddy writes errors to its default log even when no `log` directive is set. Put
+this filter in the global options block at the top of the Caddyfile:
 
-A share link's token is in the path, `/share/<token>`, so the log still holds
-it. Keep the log private for that reason.
+```text
+{
+	log {
+		format filter {
+			request>uri query {
+				delete apiKey
+				delete u
+				delete t
+				delete s
+				delete p
+			}
+		}
+	}
+}
+```
+
+Caddy writes an access log only when a site has a `log` directive. If you add
+one, give it the same `format filter` block.
+
+A share link's token is in the path, `/share/<token>`, so the logs can still
+hold it. Keep them private for that reason.
 
 A sign-in link needs no filter. It carries its token after a `#`, as
 `#t=<token>`, and a browser never sends that part of an address.
@@ -903,8 +925,8 @@ password manager.
    | 75 | Another snapshot is running. Wait for it to end. |
 
 4. Copy the folder off the server, then copy the music. In that order, an album
-   added in between is in the music but not in the database, and
-   [`folder-admit`](#bring-in-music-already-on-disk) can add it. The other order
+   added in between is in the music but not in the database, and you can add it
+   as [After a restore](#after-a-restore) says. The other order
    can leave the database listing an album the copy lacks. Don't repair or edit
    an album between the two copies, or the database and the files can disagree
    about it.
@@ -963,7 +985,10 @@ that no one else on the box can read the members' addresses. Before you stop
 the server, check the copy's pictures by their names, as in [When a snapshot
 names a picture](#when-a-snapshot-names-a-picture).
 
-1. Stop the server, and any timer that runs a `dubplate-server` verb:
+1. Take the site out of the front proxy, or stop the proxy if it serves nothing
+   else. It stays closed until step 10, so that no one signs in with access you
+   have yet to remove. Then stop the server, and any timer that runs a
+   `dubplate-server` verb:
 
    ```sh
    systemctl stop dubplate-server-serve.service
@@ -1027,19 +1052,44 @@ names a picture](#when-a-snapshot-names-a-picture).
    ended since the snapshot. A value in a `_PREVIOUS` row keeps the old secret
    working. If `scripts/deploy.sh` writes your file, replace the values in its
    secret store too, or the next deploy puts the old ones back.
-8. Before you start the server, run again every `member remove`, `member demote`,
-   and `settings reset` made since the snapshot, with the `systemd-run` form of
-   install step 10. Until you do, a removed member is a member again, and a
-   demoted admin is an admin again. When the verb says the store is at an older
-   version and to start serve, stop the front proxy, start the server once, run
-   the verbs, and then start the proxy.
+8. Remove again the access that ended since the snapshot. Until you do, a removed
+   member is a member again, a demoted admin is an admin again, and a removed app
+   password or share link works again. Run each verb in the `systemd-run` form of
+   install step 10. If one says the store is at an older version and to start
+   serve, do step 9 first, and then this step while the front is still closed.
+
+   1. If the snapshot's only admin has been removed or demoted since, add the
+      new admin first, with `member add` and `--admin`. The server always keeps
+      one admin. `member add` refuses an address that is already a member's, so
+      run `member remove` on that address before it.
+   2. Run again every `member remove`, `member demote`, and `settings reset` made
+      since the snapshot.
+   3. List the members who removed an app password or a share link since the
+      snapshot. This needs the `sqlite3` command:
+
+      ```sh
+      sqlite3 -readonly /var/lib/dubplate/db-before-restore/dubplate.db "
+        ATTACH '/srv/dubplate-snapshot/dubplate.db' AS snap;
+        SELECT u.address FROM app_passwords o
+          JOIN snap.app_passwords n USING (id) JOIN users u ON u.id = o.user_id
+          WHERE o.revoked_at IS NOT NULL AND n.revoked_at IS NULL
+        UNION SELECT u.address FROM shares o
+          JOIN snap.shares n USING (id) JOIN users u ON u.id = o.user_id
+          WHERE o.deleted_at IS NOT NULL AND n.deleted_at IS NULL;"
+      ```
+
+      On a new box, or when the old database can't be read, this can't find
+      them, so ask the members.
+   4. For each member listed who is still a member, run `member remove` and then
+      `member add`. That ends all their app passwords and share links. It also
+      deletes their preferences and takes them off the playlists they help edit.
 9. Start the server:
 
    ```sh
    systemctl start dubplate-server-serve.service
    ```
 
-10. Follow [After a restore](#after-a-restore).
+10. Open the front proxy again, and follow [After a restore](#after-a-restore).
 
 Keep `db-before-restore` and any copy of staging until members have signed in
 and albums play. Then delete them, and delete the snapshot from
@@ -1048,12 +1098,15 @@ and albums play. Then delete them, and delete the snapshot from
 #### Restore a copy the server took
 
 The server copies its database to `/var/lib/dubplate/store/snapshots/` before it
-migrates, as `pre-migrate-v<N>.db`, where `<N>` is the database's version. When
-the database is gone and such a copy exists, the server refuses to start, and
-its message names the newest one. If you have a newer snapshot, restore that.
+migrates, as `pre-migrate-v<N>.db`, where `<N>` is the database's version. The
+restore command of earlier versions left copies there too, as
+`pre-restore-*.db`. When the database is gone and such a copy exists, the server
+refuses to start, and its message names the newest one. If you have a newer
+snapshot, restore that.
 Otherwise, follow the steps above with the copy in place of
-`/srv/dubplate-snapshot/dubplate.db`, and skip step 4. Copy the file out of
-`snapshots` first, because a later migration can delete it.
+`/srv/dubplate-snapshot/dubplate.db`, and skip step 4. If `store/db` is already
+gone, run only the `install` command of step 2. Copy the file out of `snapshots`
+first, because a later migration can delete it.
 
 #### Clear a restore that never finished
 
@@ -1083,9 +1136,9 @@ was in the `auth` folder. These things change for members:
   ones for their music apps.
 - Share links keep playing until they expire, at most 30 days after they were
   made, but they leave their owner's list. A link its owner deleted since the
-  snapshot plays again too, and no one can delete it. To end one early, run
-  `member remove` and add the member again, which also ends their app passwords
-  and deletes their preferences.
+  snapshot plays again too, and it shows in no list to delete it from. To end one
+  early, run `member remove` and add the member again, as in step 8 of the
+  restore. If that member is the only admin, add another admin first.
 
 A restore on the same box keeps the key, so app passwords and the list of share
 links go on working.
@@ -1099,12 +1152,14 @@ one again on the web, on the page where it was first saved. Until then, a source
 that needs a token finds nothing.
 
 A restore brings the members and the settings back as they stood when the
-snapshot was taken. Check `member list` against the changes made since then:
-step 8 runs the removals, demotions, and settings resets again, and a member
-added or made an admin since the snapshot has to be added or made one again.
-Make any other settings change again too. After a restore on the same box, an app
-password or a share link removed since the snapshot can work again, so have each
-one removed again.
+snapshot was taken. Step 8 removes again the access that ended since then. Check
+`member list` against the other changes: add again each member or admin added
+since the snapshot, and make any other settings change again.
+
+An album added since the snapshot is in the library but not in dubplate. To
+bring it back, move its folder out of the library and run
+[`folder-admit`](#bring-in-music-already-on-disk) on it. Keep the folder until
+you have checked the album's scans, which `folder-admit` leaves behind.
 
 A database restored without its library can name an album the library doesn't
 hold. When a repair of that album left its files in staging, the server keeps
@@ -1329,7 +1384,8 @@ Before the first deploy that carries the unit:
 Immediately before an apply, on the box, stop any timer that runs a
 `dubplate-server` verb, and confirm that neither its service nor a snapshot you
 started by hand is running. A version that has to migrate the store waits for a
-snapshot to end. Then keep copies of every file the apply rewrites together:
+snapshot only as long as `DUBPLATE_STORE_MIGRATION_WAIT`, and then refuses to
+start. Then keep copies of every file the apply rewrites together:
 
 ```sh
 cp -p /usr/local/bin/dubplate-server /usr/local/bin/dubplate-server.prev
