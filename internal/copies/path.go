@@ -4,7 +4,7 @@
 //
 // A copy lives at copies/<first 2 hex>/<audio key hex>/<rung> under the
 // state directory, keyed by the track's audio key, so a retag or a new
-// cover keeps it. Copies carry no tags and sit outside every backup: the
+// cover keeps it. Copies carry no tags and sit outside every snapshot: the
 // encoder's sweep makes any that are missing, after admission and after
 // a restore alike.
 package copies

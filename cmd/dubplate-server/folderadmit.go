@@ -85,9 +85,9 @@ Exit statuses:
 }
 
 // runFolderAdmit runs one folder-admit run over folder, as a job in this
-// process, and waits for it to end. Like the backup verb, every store
-// call runs on a copy of ctx that a signal does not cancel, so the verb
-// can still answer the signal.
+// process, and waits for it to end. Every store call runs on a
+// copy of ctx that a signal does not cancel, so the verb can still
+// answer the signal.
 func runFolderAdmit(ctx context.Context, environ []string, reg *config.Registry, f folderAdmitFlags, folder string,
 	stdout, stderr io.Writer) error {
 	if f.release != "" && !releaseIDPattern.MatchString(f.release) {
@@ -392,8 +392,8 @@ func (r *folderReport) counts() string {
 }
 
 // awaitFolderAdmit polls jobID's record until it ends, asking for a
-// cancel on the first signal, and reports how it ended on stderr. Like
-// the backup verb, it answers SIGHUP too, whose default action would
+// cancel on the first signal, and reports how it ended on stderr. It
+// answers SIGHUP too, whose default action would
 // kill the verb mid-run when its terminal closes.
 func awaitFolderAdmit(signalCtx, opsCtx context.Context, runner *jobs.Runner, actor identity.Actor, jobID id.ID,
 	stderr io.Writer, logger *slog.Logger) error {

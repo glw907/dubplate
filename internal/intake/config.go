@@ -155,8 +155,8 @@ var (
 		Sensitivity: config.NotSensitive,
 	}
 
-	// 5 GiB holds one maximum-size album's tag-write copies. Sensitive on the reasoning the backup floors
-	// carry: a stale session should not lower a protective floor
+	// 5 GiB holds one maximum-size album's tag-write copies. Sensitive
+	// because a stale session should not lower a protective floor
 	// without re-authentication and a notice.
 	freeSpaceFloorSetting = config.Setting{
 		Key:         "DUBPLATE_INTAKE_FREE_SPACE_FLOOR",
@@ -435,9 +435,9 @@ func freeSpaceFloor(acc *settings.Accessor) settings.Reader[int64] {
 }
 
 // ValidateStaging refuses a staging directory and a library root that
-// overlap, in either direction or as one path. The library tree is what
-// backup syncs and restore refuses to fill, so a partial upload inside
-// it would be backed up and skew the sync guard's count.
+// overlap, in either direction or as one path. A partial upload
+// inside the library would sit among the group's albums, and the
+// cleanup of staging could reach an album inside staging.
 //
 // Both paths must be absolute: filepath.Rel fails on a mixed pair, and
 // a relative path is not one directory until the working directory

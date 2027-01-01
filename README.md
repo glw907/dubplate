@@ -2,7 +2,7 @@
 
 dubplate is a music server for a group of people who share a library. Members upload
 purchases through a web inbox. The server checks and tags each album, files it into a
-canonical library, and streams it. rclone backs the library and state up to Cloudflare R2.
+canonical library, and streams it.
 It runs as the `dubplate-server` binary under systemd on orpheus, a Hetzner server that
 household-it lays down and shares with other household services.
 
