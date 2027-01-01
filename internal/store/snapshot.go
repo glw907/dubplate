@@ -259,8 +259,7 @@ func pruneSnapshots(dir string, keep int) error {
 // removal's error joined. A copy written after before was not captured
 // by the backup run that began then, so it stays. A pre-restore copy
 // always stays: it holds the rows its restore did not bring back, so no
-// backup captured them, and like a discarded store it is removed only
-// by hand. The backup reference and every other name are untouched.
+// backup captured them, and it is removed only by hand. The backup reference and every other name are untouched.
 func (h *Handle) PrunePreMigrateCopies(before time.Time) error {
 	dir := h.leaf.snapshotsDir
 	entries, err := os.ReadDir(dir)
@@ -504,8 +503,8 @@ func (h *Handle) RemoveBackupStages() error {
 // create a store beside one, naming the reference.
 //
 // It refuses a remote containing a newline, a carriage return, or a
-// NUL, since the reference's body is line-oriented and any of those
-// would corrupt it or a later parse of it.
+// NUL, since the reference's body is line-oriented, for an operator to
+// read, and any of those would corrupt it.
 func (h *Handle) WriteBackupRef(stamp, remote string) error {
 	if _, err := ParseStamp(stamp); err != nil {
 		return fmt.Errorf("write backup reference: %w", err)

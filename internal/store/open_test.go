@@ -704,11 +704,11 @@ func TestLeftoverIntentIsRefused(t *testing.T) {
 	}{
 		{name: "serve", open: func(t *testing.T, stateDir string) (State, string) {
 			_, err := quietServe(t, stateDir)
-			return refusedAs(t, err)
+			return errState(t, err), err.Error()
 		}},
 		{name: "write", open: func(t *testing.T, stateDir string) (State, string) {
 			_, err := quietWrite(t, stateDir)
-			return refusedAs(t, err)
+			return errState(t, err), err.Error()
 		}},
 		{name: "inspect", open: func(_ *testing.T, stateDir string) (State, string) {
 			r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
@@ -753,16 +753,6 @@ func TestLeftoverIntentIsRefused(t *testing.T) {
 	}
 }
 
-// refusedAs returns the state and text of err, which must be a refusal.
-func refusedAs(t *testing.T, err error) (State, string) {
-	t.Helper()
-	se, ok := errors.AsType[*stateError](err)
-	if !ok {
-		t.Fatalf("open = %v, want a refusal carrying a state", err)
-	}
-	return se.state, err.Error()
-}
-
 // TestOpenServe_ClearsStagingLeftover: a staging file a crash left
 // mid-snapshot, named as the next snapshot's stage, is removed before
 // the migration, which then snapshots and completes.
@@ -788,21 +778,6 @@ func TestOpenServe_ClearsStagingLeftover(t *testing.T) {
 	}
 }
 
-// holdExclusive takes an exclusive flock on path through a descriptor of
-// its own, which flock(2) treats as another process.
-func holdExclusive(t *testing.T, path string) *os.File {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		t.Fatal(err)
-	}
-	return f
-}
-
 // TestIntentWrittenWhileWaiting: a write or serve open waiting on the
 // lock an older binary's restore holds refuses the restore-intent file
 // that restore writes before it dies, rather than opening the store once
@@ -815,7 +790,7 @@ func TestIntentWrittenWhileWaiting(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			stateDir := t.TempDir()
 			l := buildStore(t, stateDir, binaryHead)
-			restore := holdExclusive(t, l.lockPath)
+			restore := takeRawExclusive(t, l.lockPath)
 
 			var done <-chan serveResult
 			if mode == "serve" {
@@ -843,7 +818,7 @@ func TestIntentWrittenWhileWaiting(t *testing.T) {
 			if res.err == nil {
 				t.Fatalf("open after the file was written succeeded; close = %v", res.h.Close())
 			}
-			if state, _ := refusedAs(t, res.err); state != StateRestoreInProgress {
+			if state := errState(t, res.err); state != StateRestoreInProgress {
 				t.Errorf("state = %v (%v), want %v", state, res.err, StateRestoreInProgress)
 			}
 		})
@@ -1025,13 +1000,11 @@ func TestOpenServe_LockHeldPastMigrationWait(t *testing.T) {
 }
 
 // plantJob inserts one job row with a fixed id into the store at path
-// through a connection of its own, and returns the id as hex(id) reads
-// it.
-func plantJob(t *testing.T, path string) string {
+// through a connection of its own.
+func plantJob(t *testing.T, path string) {
 	t.Helper()
 	rawExec(t, path, `INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at)
 VALUES (X'0123456789ABCDEF0123456789ABCDEF', 'backup', 1, 'succeeded', 'inst', 'local:test', 1)`)
-	return "0123456789ABCDEF0123456789ABCDEF"
 }
 
 // serveResult is one OpenServe run's outcome.

@@ -922,8 +922,8 @@ func TestReadBackupCopy(t *testing.T) {
 	}
 }
 
-// TestCopyInto_ExactVersion: backup's copy keeps exact equality, so a
-// store one version below the version the copy wants is refused.
+// TestCopyInto_ExactVersion: a store one version below the version the
+// copy wants is refused.
 func TestCopyInto_ExactVersion(t *testing.T) {
 	src := buildStore(t, t.TempDir(), binaryHead-1).dbPath
 	db, err := openMaintenanceConn(src, openBusy)

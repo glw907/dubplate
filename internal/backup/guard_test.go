@@ -197,9 +197,7 @@ func TestRefuseSymlinks(t *testing.T) {
 		want  string
 	}{
 		{name: "a file", plant: func(t *testing.T, root string) {
-			if err := os.WriteFile(filepath.Join(root, "a.jpg"), []byte("x"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeTree(t, root, "a.jpg")
 		}},
 		{name: "an unreadable lost+found", plant: unreadable("lost+found")},
 		{name: "an unreadable directory", plant: unreadable("private"), want: "private cannot be read"},

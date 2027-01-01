@@ -42,7 +42,7 @@ type transport struct {
 // appended to args and a scrubbed environment: an RCLONE_INCLUDE,
 // RCLONE_FILTER, or RCLONE_LOCAL_LINKS in the environment adds to a
 // run's flags rather than yielding to them, so it could widen the name
-// filter, empty a listing, or make links.
+// filter or change how links are handled.
 func (t transport) runPictures(ctx context.Context, args ...string) error {
 	t.scrub = true
 	return t.run(ctx, nil, append(args, pictureArgs...)...)
@@ -157,12 +157,10 @@ func (t transport) run(ctx context.Context, stdout io.Writer, args ...string) (e
 	return classify(ctx, args[0], cmd.Run(), stderr.String())
 }
 
-// A remoteEntry is one object rclone's lsjson lists. Size is -1 for a
-// directory, and for an object whose backend does not report a size.
+// A remoteEntry is one object rclone's lsjson lists.
 type remoteEntry struct {
 	Name  string `json:"Name"`
 	IsDir bool   `json:"IsDir"`
-	Size  int64  `json:"Size"`
 }
 
 // snapshotStamp reports the stamp e names, when e is a file named
