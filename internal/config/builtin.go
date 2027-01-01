@@ -58,7 +58,6 @@ var reservedClasses = []ReservedClass{
 		Name: "monitoring",
 		Keys: []string{
 			"DUBPLATE_PING_IMPORT_URL",
-			"DUBPLATE_PING_BACKUP_URL",
 			"DUBPLATE_PING_DISK_URL",
 		},
 	},
@@ -90,16 +89,18 @@ var supersededKeys = map[string]string{
 	"DUBPLATE_NAVIDROME_DB": "retired: dubplate integrates with no external streamer",
 	"DUBPLATE_TUNNEL_TOKEN": "retired: only the incumbent stack's cloudflared " +
 		"read this, and that stack is gone; dubplate-server never does",
-	"DUBPLATE_R2_ACCOUNT_ID": "superseded by DUBPLATE_BACKUP_REMOTE; configure the remote " +
-		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
-	"DUBPLATE_R2_BUCKET": "superseded by DUBPLATE_BACKUP_REMOTE; configure the remote " +
-		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
-	"DUBPLATE_R2_REMOTE": "superseded by DUBPLATE_BACKUP_REMOTE; configure the remote " +
-		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
-	"DUBPLATE_R2_ACCESS_KEY_ID": "superseded by DUBPLATE_BACKUP_REMOTE; configure the remote " +
-		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
-	"DUBPLATE_R2_SECRET_ACCESS_KEY": "superseded by DUBPLATE_BACKUP_REMOTE; configure the remote " +
-		"in rclone's RCLONE_CONFIG_<NAME>_* environment form",
-	"DUBPLATE_BACKUP_STAGING": "superseded: backup staging now lives in the store leaf " +
-		"under DUBPLATE_STATE_DIR",
+	"DUBPLATE_BACKUP_ENABLED":           retiredBackups,
+	"DUBPLATE_BACKUP_REMOTE":            retiredBackups,
+	"DUBPLATE_BACKUP_GUARD_FRACTION":    retiredBackups,
+	"DUBPLATE_BACKUP_SNAPSHOT_KEEP":     retiredBackups,
+	"DUBPLATE_BACKUP_ARCHIVE_RETENTION": retiredBackups,
+	"DUBPLATE_BACKUP_STAGING":           retiredBackups,
+	"DUBPLATE_PING_BACKUP_URL":          retiredBackups,
+	"DUBPLATE_R2_ACCOUNT_ID":            retiredBackups,
+	"DUBPLATE_R2_BUCKET":                retiredBackups,
+	"DUBPLATE_R2_REMOTE":                retiredBackups,
+	"DUBPLATE_R2_ACCESS_KEY_ID":         retiredBackups,
+	"DUBPLATE_R2_SECRET_ACCESS_KEY":     retiredBackups,
 }
+
+const retiredBackups = `retired: dubplate no longer makes backups; "Backup" in docs/server-runbook.md says how to make them`

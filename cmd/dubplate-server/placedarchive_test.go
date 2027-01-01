@@ -13,7 +13,7 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// The two archives under testdata are store snapshots the backup verb
+// The two archives under testdata are store snapshots the retired backup verb
 // wrote: archive-d1e93e9.db at the box's commit (schema 5, with
 // migration 0003's text from before users.streamer_username became
 // username), and archive-2954031.db at schema 6. Each store holds the

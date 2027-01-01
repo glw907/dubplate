@@ -243,26 +243,19 @@ func TestTakeSnapshot_VerifyRefuses(t *testing.T) {
 	}
 }
 
-// TestMigrate_Retention: with backup off, a migration keeps the keep
-// highest-versioned pre-migration copies and deletes the rest, touching
-// no other name; with backup on it deletes nothing. The copies' times
-// run against their versions, so a prune by time deletes the wrong one.
+// TestMigrate_Retention: a migration keeps the keep highest-versioned
+// pre-migration copies and deletes the rest, touching no other name. The
+// copies' times run against their versions, so a prune by time deletes
+// the wrong one.
 func TestMigrate_Retention(t *testing.T) {
 	others := []string{"pre-restore-x.db", "pre-migrate-v1.db.bak", "pre-migrate-v01.db", "notes.txt"}
 	tests := []struct {
-		name   string
-		backup bool
-		want   []string
+		name string
+		want []string
 	}{
 		{
-			name:   "backup on keeps every copy",
-			backup: true,
-			want:   []string{"notes.txt", "pre-migrate-v01.db", "pre-migrate-v1.db", "pre-migrate-v1.db.bak", "pre-migrate-v2.db", "pre-migrate-v3.db", "pre-restore-x.db"},
-		},
-		{
-			name:   "backup off keeps the newest two by version",
-			backup: false,
-			want:   []string{"notes.txt", "pre-migrate-v01.db", "pre-migrate-v1.db.bak", "pre-migrate-v2.db", "pre-migrate-v3.db", "pre-restore-x.db"},
+			name: "keeps the newest two by version",
+			want: []string{"notes.txt", "pre-migrate-v01.db", "pre-migrate-v1.db.bak", "pre-migrate-v2.db", "pre-migrate-v3.db", "pre-restore-x.db"},
 		},
 	}
 	for _, tt := range tests {
@@ -274,7 +267,6 @@ func TestMigrate_Retention(t *testing.T) {
 				}
 			}
 			opts := defaultOpts()
-			opts.backup = tt.backup
 			opts.keep = 2
 
 			mustMigrate(t, h, l, synthSet(2), opts)
@@ -304,7 +296,8 @@ func setTime(t *testing.T, path string, at time.Time) {
 	}
 }
 
-// testInstance is a well-formed instance for the backup copy tests.
+// testInstance is a well-formed instance for the job rows these tests
+// insert.
 const testInstance = "0123456789abcdef0123456789abcdef"
 
 // insertJob inserts one queued job of kind through h's write method.
@@ -407,204 +400,6 @@ func assertVerifiedCopy(t *testing.T, path string) {
 	}
 	if got := queryInt(t, path, "PRAGMA application_id"); got != 0x64756270 {
 		t.Errorf("copy application_id = %#x, want 0x64756270", got)
-	}
-}
-
-// TestBackupCopy_LoopingWriter is spec criterion 9's store half,
-// fixture A: a writer commits through the write method in a loop across
-// the copy, and the copy holds at least every row committed before it
-// started. The stage is 0600 under a 0022 umask.
-func TestBackupCopy_LoopingWriter(t *testing.T) {
-	old := syscall.Umask(0o022)
-	t.Cleanup(func() { syscall.Umask(old) })
-
-	h := writeHandle(t, currentStore(t))
-	const populated = 20
-	populateJobs(t, h, populated)
-
-	w := startLoopWriter(h)
-	w.awaitCommits(t, 10)
-	before := w.committed.Load()
-	path, err := h.BackupCopy(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), testInstance)
-	w.finish(t)
-	if err != nil {
-		t.Fatalf("BackupCopy: %v", err)
-	}
-
-	if want := filepath.Join(h.leaf.stagingDir, "backup-"+testInstance+".db"); path != want {
-		t.Errorf("copy path = %q, want %q", path, want)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat the copy: %v", err)
-	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Errorf("copy mode = %o, want 0600", mode)
-	}
-	assertVerifiedCopy(t, path)
-	if got := queryInt(t, path, "SELECT count(*) FROM jobs"); int64(got) < populated+before {
-		t.Errorf("copy holds %d jobs, want at least the %d committed before it started", got, populated+before)
-	}
-}
-
-// TestBackupCopy_UncommittedWrite is spec criterion 9's store half,
-// fixture B: a second connection holds an uncommitted insert across the
-// copy, which finishes without it. That connection holds SQLite's one
-// write lock, so the copy's checkpoint meets it and reports busy.
-func TestBackupCopy_UncommittedWrite(t *testing.T) {
-	h := writeHandle(t, currentStore(t))
-	populateJobs(t, h, 5)
-
-	other, err := sql.Open(sqliteDriverName, maintenanceDSN(h.path, migrateBusy))
-	if err != nil {
-		t.Fatalf("open second connection: %v", err)
-	}
-	t.Cleanup(func() { _ = other.Close() })
-	tx, err := other.Begin()
-	if err != nil {
-		t.Fatalf("begin on the second connection: %v", err)
-	}
-	t.Cleanup(func() { _ = tx.Rollback() })
-	if _, err := tx.Exec("INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at) VALUES (?, 'marked', 1, 'queued', ?, 'local:test', 1)", id.New(), testInstance); err != nil {
-		t.Fatalf("uncommitted insert: %v", err)
-	}
-
-	var logs bytes.Buffer
-	var path string
-	err = assertWithin(t, 5*time.Second, func() error {
-		var err error
-		path, err = h.BackupCopy(deadline(t, 30*time.Second), slog.New(slog.NewTextHandler(&logs, nil)), testInstance)
-		return err
-	})
-	if err != nil {
-		t.Fatalf("BackupCopy: %v", err)
-	}
-	assertVerifiedCopy(t, path)
-	if got := queryInt(t, path, "SELECT count(*) FROM jobs WHERE kind = 'marked'"); got != 0 {
-		t.Errorf("copy holds %d uncommitted rows, want 0", got)
-	}
-	if got := queryInt(t, path, "SELECT count(*) FROM jobs WHERE kind = 'backup'"); got != 5 {
-		t.Errorf("copy holds %d committed rows, want 5", got)
-	}
-	if !strings.Contains(logs.String(), "checkpoint blocked") {
-		t.Errorf("logs %q hold no busy checkpoint record", logs.String())
-	}
-}
-
-// TestBackupCopy_CheckpointDoesNotStallWriters: with a read
-// transaction held open on a second connection, the copy's truncating
-// checkpoint cannot finish. A checkpoint that waited for that reader
-// through the handle's 15 s busy timeout would hold every writer for as
-// long, so no commit of the looping writer outlasts 1 s, and the busy
-// checkpoint is logged.
-func TestBackupCopy_CheckpointDoesNotStallWriters(t *testing.T) {
-	h, err := OpenWrite(deadline(t, 5*time.Second), currentStore(t), 15*time.Second)
-	if err != nil {
-		t.Fatalf("OpenWrite: %v", err)
-	}
-	t.Cleanup(func() { _ = h.Close() })
-	populateJobs(t, h, 5)
-
-	reader, err := sql.Open(sqliteDriverName, readDSN(h.path, migrateBusy))
-	if err != nil {
-		t.Fatalf("open reader: %v", err)
-	}
-	t.Cleanup(func() { _ = reader.Close() })
-	rtx, err := reader.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		t.Fatalf("begin read: %v", err)
-	}
-	t.Cleanup(func() { _ = rtx.Rollback() })
-	var n int
-	if err := rtx.QueryRow("SELECT count(*) FROM jobs").Scan(&n); err != nil {
-		t.Fatalf("read inside the held transaction: %v", err)
-	}
-
-	var logs bytes.Buffer
-	w := startLoopWriter(h)
-	w.awaitCommits(t, 1)
-	before := w.committed.Load()
-	_, err = h.BackupCopy(deadline(t, 60*time.Second), slog.New(slog.NewTextHandler(&logs, nil)), testInstance)
-	during := w.committed.Load() - before
-	w.finish(t)
-	if err != nil {
-		t.Fatalf("BackupCopy: %v", err)
-	}
-
-	if w.stalled.Load() {
-		t.Errorf("a commit outlasted %s while the copy ran, want every one under it", stallBound)
-	}
-	if during == 0 {
-		t.Error("the looping writer committed nothing while the copy ran")
-	}
-	if !strings.Contains(logs.String(), "checkpoint blocked") {
-		t.Errorf("logs %q hold no busy checkpoint record", logs.String())
-	}
-}
-
-// TestBackupCopy_Refusals: each refusal names what stopped it, and
-// leaves staging as it found it.
-func TestBackupCopy_Refusals(t *testing.T) {
-	stage := "backup-" + testInstance + ".db"
-	tests := []struct {
-		name     string
-		instance string
-		// setup returns the error's names.
-		setup      func(t *testing.T, h *Handle) []string
-		wantStaged []string
-	}{
-		{
-			name:     "free space one byte short",
-			instance: testInstance,
-			setup: func(t *testing.T, h *Handle) []string {
-				need := uint64(queryInt(t, h.path, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size")) + 67108864
-				stubFree(t, need-1)
-				return []string{
-					filepath.Join(h.leaf.stagingDir, stage),
-					strconv.FormatUint(need-1, 10) + " bytes free",
-					"need " + strconv.FormatUint(need, 10),
-				}
-			},
-		},
-		{
-			name:     "the stage already exists",
-			instance: testInstance,
-			setup: func(t *testing.T, h *Handle) []string {
-				p := filepath.Join(h.leaf.stagingDir, stage)
-				if err := os.WriteFile(p, []byte("leftover"), 0o600); err != nil {
-					t.Fatalf("plant: %v", err)
-				}
-				return []string{p, "file exists"}
-			},
-			wantStaged: []string{stage},
-		},
-		{
-			name:     "an instance that could name another path",
-			instance: "../../db/dubplate",
-			setup: func(*testing.T, *Handle) []string {
-				return []string{"../../db/dubplate", "32 lowercase hex characters"}
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := writeHandle(t, currentStore(t))
-			names := tt.setup(t, h)
-
-			path, err := h.BackupCopy(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), tt.instance)
-			assertErrNames(t, err, names...)
-			if path != "" {
-				t.Errorf("path = %q on a refusal, want empty", path)
-			}
-			if got := listDir(t, h.leaf.stagingDir); !slices.Equal(got, tt.wantStaged) {
-				t.Errorf("staging = %q, want %q", got, tt.wantStaged)
-			}
-			if tt.wantStaged != nil {
-				if got := readFile(t, filepath.Join(h.leaf.stagingDir, stage)); string(got) != "leftover" {
-					t.Errorf("planted stage now reads %q, want it untouched", got)
-				}
-			}
-		})
 	}
 }
 
@@ -766,139 +561,23 @@ func TestSnapshotTo(t *testing.T) {
 	})
 }
 
-// TestRemoveBackupStages removes every backup stage and no other name.
-func TestRemoveBackupStages(t *testing.T) {
-	h := writeHandle(t, currentStore(t))
-	for _, name := range []string{"backup-" + testInstance + ".db", "backup-fedcba9876543210fedcba9876543210.db", "pre-migrate-v1.db", "backup-notes.txt"} {
-		if err := os.WriteFile(filepath.Join(h.leaf.stagingDir, name), []byte("x"), 0o600); err != nil {
-			t.Fatalf("plant %s: %v", name, err)
-		}
-	}
-
-	if err := h.RemoveBackupStages(); err != nil {
-		t.Fatalf("RemoveBackupStages: %v", err)
-	}
-	if got, want := listDir(t, h.leaf.stagingDir), []string{"backup-notes.txt", "pre-migrate-v1.db"}; !slices.Equal(got, want) {
-		t.Errorf("staging = %q, want %q", got, want)
-	}
-}
-
-// TestWriteBackupRef: a second reference replaces the first, touching
-// no copy, and a stamp outside the layout is refused before anything
-// is written.
-func TestWriteBackupRef(t *testing.T) {
-	old := syscall.Umask(0o022)
-	t.Cleanup(func() { syscall.Umask(old) })
-
-	h := writeHandle(t, currentStore(t))
-	for _, name := range []string{"pre-migrate-v1.db", "notes.txt"} {
-		if err := os.WriteFile(filepath.Join(h.leaf.snapshotsDir, name), []byte("x"), 0o600); err != nil {
-			t.Fatalf("plant %s: %v", name, err)
-		}
-	}
-
-	if err := h.WriteBackupRef("20260924T120000.000000Z", "first:a"); err != nil {
-		t.Fatalf("first reference: %v", err)
-	}
-	if err := h.WriteBackupRef("20260925T120000.000001Z", "second:b"); err != nil {
-		t.Fatalf("second reference: %v", err)
-	}
-	want := []string{"backup-20260925T120000.000001Z.ref", "notes.txt", "pre-migrate-v1.db"}
-	if got := listDir(t, h.leaf.snapshotsDir); !slices.Equal(got, want) {
-		t.Errorf("snapshots = %q, want %q", got, want)
-	}
-	ref := filepath.Join(h.leaf.snapshotsDir, "backup-20260925T120000.000001Z.ref")
-	if got := string(readFile(t, ref)); got != "stamp 20260925T120000.000001Z\nremote second:b\n" {
-		t.Errorf("reference reads %q", got)
-	}
-	info, err := os.Stat(ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
-		t.Errorf("reference mode = %o, want 0600", mode)
-	}
-
-	err = h.WriteBackupRef("20260926T120000Z", "third:c")
-	assertErrNames(t, err, "20260926T120000Z")
-	if got := listDir(t, h.leaf.snapshotsDir); !slices.Equal(got, want) {
-		t.Errorf("snapshots after a refused stamp = %q, want %q", got, want)
-	}
-}
-
-// TestWriteBackupRef_RemoteRefusals: a remote that would corrupt the
-// reference's line-oriented body is refused before anything is
-// written, and a remote free of those bytes is still accepted.
-func TestWriteBackupRef_RemoteRefusals(t *testing.T) {
-	h := writeHandle(t, currentStore(t))
-	for _, remote := range []string{
-		"crypt:a\nremote bogus",
-		"crypt:a\rb",
-		"crypt:a\x00b",
-	} {
-		if err := h.WriteBackupRef("20260924T120000.000000Z", remote); err == nil {
-			t.Errorf("write reference with remote %q: got no error", remote)
-		}
-		if got := listDir(t, h.leaf.snapshotsDir); len(got) != 0 {
-			t.Errorf("snapshots after a refused remote %q = %q, want empty", remote, got)
-		}
-	}
-
-	if err := h.WriteBackupRef("20260924T120000.000000Z", "crypt:remote-a"); err != nil {
-		t.Fatalf("write reference with a plain remote: %v", err)
-	}
-}
-
-// TestPrunePreMigrateCopies: a pre-migration copy older than the cutoff
-// is removed, one after it stays, and a pre-restore copy, a name the
-// store would never write, and a directory stay whatever their age.
-func TestPrunePreMigrateCopies(t *testing.T) {
-	h := writeHandle(t, currentStore(t))
-	cutoff := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	before, after := cutoff.Add(-time.Hour), cutoff.Add(time.Hour)
-	plant := func(name string, mtime time.Time) {
-		t.Helper()
-		p := filepath.Join(h.leaf.snapshotsDir, name)
-		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
-			t.Fatalf("plant %s: %v", name, err)
-		}
-		if err := os.Chtimes(p, mtime, mtime); err != nil {
-			t.Fatalf("age %s: %v", name, err)
-		}
-	}
-	plant("pre-migrate-v1.db", before)
-	plant("pre-migrate-v2.db", after)
-	plant("pre-migrate-v03.db", before)
-	plant("pre-restore-20260101T000000Z.db", before)
-	if err := os.Mkdir(filepath.Join(h.leaf.snapshotsDir, "pre-migrate-v4.db"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := h.PrunePreMigrateCopies(cutoff); err != nil {
-		t.Fatalf("PrunePreMigrateCopies: %v", err)
-	}
-	want := []string{"pre-migrate-v03.db", "pre-migrate-v2.db", "pre-migrate-v4.db", "pre-restore-20260101T000000Z.db"}
-	if got := listDir(t, h.leaf.snapshotsDir); !slices.Equal(got, want) {
-		t.Errorf("snapshots = %q, want %q", got, want)
-	}
-}
-
-// TestReadBackupCopy: a backup's copy is read through a handle whose
+// TestReadSnapshot: a copy is read through a handle whose
 // writes are refused, and reading it leaves the file's bytes and
 // staging/ as they were. The store gains a row after the copy, so a read
 // that reached the store instead would count it.
-func TestReadBackupCopy(t *testing.T) {
+func TestReadSnapshot(t *testing.T) {
 	errCallback := errors.New("callback stopped")
 	h := writeHandle(t, currentStore(t))
 	populateJobs(t, h, 3)
-	stage, err := h.BackupCopy(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), testInstance)
+	stage := filepath.Join(h.leaf.stagingDir, "dubplate.db.new")
+	err := h.SnapshotTo(deadline(t, 30*time.Second), slog.New(slog.DiscardHandler), stage)
 	if err != nil {
-		t.Fatalf("BackupCopy: %v", err)
+		t.Fatalf("SnapshotTo: %v", err)
 	}
 	populateJobs(t, h, 1)
 	before, staged := hashFile(t, stage), listDir(t, h.leaf.stagingDir)
 
-	err = h.ReadBackupCopy(stage, func(copied *Handle) error {
+	err = h.ReadSnapshot(stage, func(copied *Handle) error {
 		var jobs int
 		if err := copied.QueryRow(deadline(t, 5*time.Second), "SELECT count(*) FROM jobs").Scan(&jobs); err != nil {
 			t.Errorf("read the copy: %v", err)
@@ -912,7 +591,7 @@ func TestReadBackupCopy(t *testing.T) {
 		return errCallback
 	})
 	if !errors.Is(err, errCallback) {
-		t.Errorf("ReadBackupCopy = %v, want the callback's own error", err)
+		t.Errorf("ReadSnapshot = %v, want the callback's own error", err)
 	}
 	if hashFile(t, stage) != before {
 		t.Error("the copy's bytes changed, want them as they were")

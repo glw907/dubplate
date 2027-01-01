@@ -17,7 +17,6 @@ import (
 // and the Go libraries it weighed. An entry whose package no longer
 // imports os/exec is itself a failure, so the list only shrinks.
 var execPackages = map[string]string{
-	"internal/backup": "rclone, by the rung 6 spec",
 	"internal/copies": "ffmpeg, by the playback spec (record 0084)",
 }
 
@@ -51,7 +50,6 @@ func TestOutsideProgramCheckFiresOnFixture(t *testing.T) {
 		"internal/stray/run_test.go":     execImport,
 		"internal/harness/oracle/run.go": execImport,
 		"tools/photos/main.go":           execImport,
-		"internal/backup/transfer.go":    execImport,
 		"internal/copies/encode.go":      execImport,
 		"internal/clean/clean.go":        "package clean\n",
 		"web/node_modules/x/x.go":        execImport,

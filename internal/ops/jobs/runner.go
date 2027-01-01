@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -35,9 +34,6 @@ type Config struct {
 	// it; its caller closes it after [Runner.Close].
 	Store *store.Handle
 
-	// Backup is the backup integration's configuration.
-	Backup BackupConfig
-
 	// Logger receives every transition the runner cannot record in the
 	// store. It must not be nil.
 	Logger *slog.Logger
@@ -48,33 +44,9 @@ type Config struct {
 	// be nil.
 	Retention settings.Reader[time.Duration]
 
-	// Now returns the current time. It stamps every job record and
-	// the backup run, and it must not be nil.
+	// Now returns the current time. It stamps every job record, and it
+	// must not be nil.
 	Now func() time.Time
-}
-
-// BackupConfig configures the backup job.
-type BackupConfig struct {
-	// Enabled reports whether backup integration is on. While it is
-	// off, a backup start answers unavailable and writes nothing.
-	Enabled bool
-
-	// Remote is the rclone destination, name:path. A job refuses a
-	// malformed one before it reads the library.
-	Remote string
-
-	// LibraryRoot is the library tree a backup syncs.
-	LibraryRoot string
-
-	// PicturesDir is the pictures leaf a backup syncs after the
-	// library.
-	PicturesDir string
-
-	// Policy returns the backup keys' values in force. A backup start
-	// reads it before it queues a record, so a read error fails the
-	// start naming the key and leaves no job record; it must not be
-	// nil while Enabled is true.
-	Policy settings.Reader[backup.Policy]
 }
 
 // A Runner runs jobs in this process and answers the start, status,
@@ -84,13 +56,8 @@ type Runner struct {
 	store     *store.Handle
 	lease     *store.InstanceLease
 	logger    *slog.Logger
-	backup    BackupConfig
 	retention settings.Reader[time.Duration]
 	now       func() time.Time
-
-	// bindBackup makes a backup start's binder; New sets it to
-	// [Runner.backupBinder].
-	bindBackup func(context.Context) (binder, error)
 
 	// mu guards jobs and closed. Every wg.Add happens under mu while
 	// closed is false, so none can race Close's Wait at zero.
@@ -113,8 +80,6 @@ func New(ctx context.Context, cfg Config) (*Runner, error) {
 		return nil, errors.New("open job runner: nil retention")
 	case cfg.Now == nil:
 		return nil, errors.New("open job runner: nil now")
-	case cfg.Backup.Enabled && cfg.Backup.Policy == nil:
-		return nil, errors.New("open job runner: nil backup policy")
 	}
 	lease, err := cfg.Store.TakeInstanceLease()
 	if err != nil {
@@ -124,12 +89,10 @@ func New(ctx context.Context, cfg Config) (*Runner, error) {
 		store:     cfg.Store,
 		lease:     lease,
 		logger:    cfg.Logger,
-		backup:    cfg.Backup,
 		retention: cfg.Retention,
 		now:       cfg.Now,
 		jobs:      make(map[id.ID]*job),
 	}
-	r.bindBackup = r.backupBinder
 	if err := r.recoverJobs(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("open job runner: %w", err), lease.Release())
 	}
@@ -152,12 +115,12 @@ func (r *Runner) Close() error {
 }
 
 // start reads the retention value in force, takes kind's lease,
-// recovers, inserts a queued record, and runs the body bind makes on a
-// goroutine that releases the lease when it ends. The job is tracked
-// before its record exists, so recovery never finds the record
-// unfinished here without a job running it, and a start after
-// [Runner.Close] has begun answers unavailable and writes nothing.
-func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, bind binder) (id.ID, error) {
+// recovers, inserts a queued record, and runs run on a goroutine that
+// releases the lease when it ends. The job is tracked before its record
+// exists, so recovery never finds the record unfinished here without a
+// job running it, and a start after [Runner.Close] has begun answers
+// unavailable and writes nothing.
+func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, run FolderAdmit) (id.ID, error) {
 	retention, err := r.retention(ctx)
 	if err != nil {
 		return id.ID{}, fmt.Errorf("start %s job: %w", kind, err)
@@ -175,7 +138,9 @@ func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, b
 		return id.ID{}, errors.Join(fmt.Errorf("start %s job: %w", kind, err), kl.Release())
 	}
 	j := newJob(ctx)
-	j.body = bind(kl, j.id)
+	j.body = func(ctx context.Context, progress func(string) error) (string, error) {
+		return run(ctx, j.id, progress)
+	}
 	if err := r.track(j); err != nil {
 		j.cancel()
 		return id.ID{}, errors.Join(err, kl.Release())

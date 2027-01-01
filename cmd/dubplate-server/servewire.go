@@ -17,7 +17,6 @@ import (
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/apppass/apppassops"
 	"github.com/glw907/dubplate/internal/auth"
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/engine/matcher"
@@ -276,8 +275,8 @@ func (s *server) Close() error {
 
 // openServeStore opens the dubplate store for serve: it reads the
 // store's thresholds, decides the keep from the facts [store.Inspect]
-// reads, and calls [store.OpenServe] with the backup flag. A refusal at any
-// step returns no handle.
+// reads, and calls [store.OpenServe]. A refusal at any step returns no
+// handle.
 func openServeStore(ctx context.Context, environ []string, reg *config.Registry, cfg *config.Config, logger *slog.Logger) (*store.Handle, error) {
 	busyTimeout, err := store.BusyTimeout(environ)
 	if err != nil {
@@ -301,7 +300,6 @@ func openServeStore(ctx context.Context, environ []string, reg *config.Registry,
 		BusyTimeout:   busyTimeout,
 		MigrationWait: migrationWait,
 		Keep:          keep,
-		Backup:        cfg.IntegrationEnabled(backup.Class.Name),
 		Logger:        logger,
 	})
 	if err != nil {

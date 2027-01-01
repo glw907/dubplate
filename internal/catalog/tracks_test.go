@@ -45,32 +45,3 @@ func plantTracks(t *testing.T, h *store.Handle, root string, rels ...string) {
 		t.Fatalf("plant tracks: %v", err)
 	}
 }
-
-func TestTrackCount(t *testing.T) {
-	tests := []struct {
-		name string
-		rels []string
-		want int
-	}{
-		{name: "no tracks"},
-		{
-			name: "two tracks, one name not UTF-8",
-			rels: []string{"Artist/Album/01 One.flac", "Artist/Album/02 caf\xe9.flac"},
-			want: 2,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := openStore(t)
-			plantTracks(t, h, "lib", tt.rels...)
-
-			n, err := TrackCount(deadline(t), h)
-			if err != nil {
-				t.Fatalf("TrackCount: %v", err)
-			}
-			if n != tt.want {
-				t.Errorf("TrackCount = %d, want %d", n, tt.want)
-			}
-		})
-	}
-}

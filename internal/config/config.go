@@ -21,7 +21,7 @@
 //     required at Load once the flag is set. Setting a Required row
 //     without its flag enabled is a load error naming the flag. See
 //     [Registry.IntegrationClasses] for the exact membership; the
-//     owning package registers its own class (the backup class, for
+//     owning package registers its own class (the trusted proxy class, for
 //     example).
 //  4. Superseded: a pre-pivot name with no meaning here. Load errors
 //     naming the replacement, or, for a capability the greenfield

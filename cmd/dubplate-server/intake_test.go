@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -175,9 +174,8 @@ func TestLoadConfig_StagingFixtures(t *testing.T) {
 }
 
 // TestNestedStagingRefusedByEveryVerb proves each verb that loads the
-// wall loads it through loadConfig: the library tree is what backup
-// syncs, so the nesting rule must hold at every one of them, not only
-// serve.
+// wall loads it through loadConfig, so the nesting rule holds at every one
+// of them, not only serve.
 func TestNestedStagingRefusedByEveryVerb(t *testing.T) {
 	environ := serveAuthEnviron(t)
 	library := environValue(environ, "DUBPLATE_LIBRARY_ROOT")
@@ -191,8 +189,8 @@ func TestNestedStagingRefusedByEveryVerb(t *testing.T) {
 		"check": func() error {
 			return rootFor(nested, reg, io.Discard, io.Discard, "check").Execute()
 		},
-		"backup": func() error {
-			return runBackup(context.Background(), nested, reg, io.Discard, io.Discard)
+		"snapshot": func() error {
+			return rootFor(nested, reg, io.Discard, io.Discard, "snapshot", "--to", t.TempDir()).Execute()
 		},
 		"member": func() error {
 			return rootFor(nested, reg, io.Discard, io.Discard, "member", "list").Execute()

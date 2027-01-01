@@ -144,48 +144,90 @@ func TestLoad_ContractTable(t *testing.T) {
 			errContain: []string{"DUBPLATE_ACCESS_AUD: retired: dubplate delegates sign-in to no external service"},
 		},
 		{
-			// Spec criterion 19: each of the six retired backup names
-			// fails the load with its message verbatim, one row per name.
-			name:    "superseded, r2 account id",
+			// A key left over from the backup command fails the load with
+			// its message verbatim, one row per name.
+			name:    "retired, backup enabled",
+			environ: append(baseEnviron(), "DUBPLATE_BACKUP_ENABLED=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_BACKUP_ENABLED: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, backup remote",
+			environ: append(baseEnviron(), "DUBPLATE_BACKUP_REMOTE=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_BACKUP_REMOTE: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, backup guard fraction",
+			environ: append(baseEnviron(), "DUBPLATE_BACKUP_GUARD_FRACTION=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_BACKUP_GUARD_FRACTION: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, backup snapshot keep",
+			environ: append(baseEnviron(), "DUBPLATE_BACKUP_SNAPSHOT_KEEP=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_BACKUP_SNAPSHOT_KEEP: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, backup archive retention",
+			environ: append(baseEnviron(), "DUBPLATE_BACKUP_ARCHIVE_RETENTION=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_BACKUP_ARCHIVE_RETENTION: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, backup ping url",
+			environ: append(baseEnviron(), "DUBPLATE_PING_BACKUP_URL=x"),
+			wantErr: true,
+			errContain: []string{"DUBPLATE_PING_BACKUP_URL: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
+		},
+		{
+			name:    "retired, r2 account id",
 			environ: append(baseEnviron(), "DUBPLATE_R2_ACCOUNT_ID=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_R2_ACCOUNT_ID: superseded by DUBPLATE_BACKUP_REMOTE; " +
-				"configure the remote in rclone's RCLONE_CONFIG_<NAME>_* environment form"},
+			errContain: []string{"DUBPLATE_R2_ACCOUNT_ID: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
-			name:    "superseded, r2 bucket",
+			name:    "retired, r2 bucket",
 			environ: append(baseEnviron(), "DUBPLATE_R2_BUCKET=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_R2_BUCKET: superseded by DUBPLATE_BACKUP_REMOTE; " +
-				"configure the remote in rclone's RCLONE_CONFIG_<NAME>_* environment form"},
+			errContain: []string{"DUBPLATE_R2_BUCKET: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
-			name:    "superseded, r2 remote",
+			name:    "retired, r2 remote",
 			environ: append(baseEnviron(), "DUBPLATE_R2_REMOTE=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_R2_REMOTE: superseded by DUBPLATE_BACKUP_REMOTE; " +
-				"configure the remote in rclone's RCLONE_CONFIG_<NAME>_* environment form"},
+			errContain: []string{"DUBPLATE_R2_REMOTE: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
-			name:    "superseded, r2 access key id",
+			name:    "retired, r2 access key id",
 			environ: append(baseEnviron(), "DUBPLATE_R2_ACCESS_KEY_ID=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_R2_ACCESS_KEY_ID: superseded by DUBPLATE_BACKUP_REMOTE; " +
-				"configure the remote in rclone's RCLONE_CONFIG_<NAME>_* environment form"},
+			errContain: []string{"DUBPLATE_R2_ACCESS_KEY_ID: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
-			name:    "superseded, r2 secret access key",
+			name:    "retired, r2 secret access key",
 			environ: append(baseEnviron(), "DUBPLATE_R2_SECRET_ACCESS_KEY=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_R2_SECRET_ACCESS_KEY: superseded by DUBPLATE_BACKUP_REMOTE; " +
-				"configure the remote in rclone's RCLONE_CONFIG_<NAME>_* environment form"},
+			errContain: []string{"DUBPLATE_R2_SECRET_ACCESS_KEY: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
-			name:    "superseded, backup staging",
+			name:    "retired, backup staging",
 			environ: append(baseEnviron(), "DUBPLATE_BACKUP_STAGING=x"),
 			wantErr: true,
-			errContain: []string{"DUBPLATE_BACKUP_STAGING: superseded: backup staging now lives " +
-				"in the store leaf under DUBPLATE_STATE_DIR"},
+			errContain: []string{"DUBPLATE_BACKUP_STAGING: retired: dubplate no longer makes backups; " +
+				"\"Backup\" in docs/server-runbook.md says how to make them"},
 		},
 		{
 			name:       "superseded rename, library",

@@ -59,8 +59,7 @@ type Handle struct {
 	busyTimeout time.Duration
 
 	// leaf names the paths of the leaf a mode's open found the store
-	// in: every lease, stage, and backup reference taken through the
-	// handle lives there.
+	// in, where every lease taken through the handle lives.
 	leaf leaf
 }
 

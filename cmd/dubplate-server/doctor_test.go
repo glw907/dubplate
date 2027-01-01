@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/glw907/dubplate/internal/auth"
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/ops/jobs"
+	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -385,9 +385,7 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 }
 
 // TestDoctorPrintsNoBackupRow runs doctor over a current store and
-// finds no backup health row. Its registry declares no integration
-// class, because the backup class prints an enabled or disabled row of
-// its own name.
+// finds no row for backups, which dubplate does not make.
 func TestDoctorPrintsNoBackupRow(t *testing.T) {
 	environ := replaceKey(baseEnviron(), "DUBPLATE_STATE_DIR", t.TempDir())
 	seedBackupStore(t, environValue(environ, "DUBPLATE_STATE_DIR"))
@@ -1102,15 +1100,15 @@ func TestDoctorCmd_ClassRows(t *testing.T) {
 		},
 		{
 			name:  "integration flag off",
-			setup: func(environ []string) []string { return dropKey(environ, "DUBPLATE_BACKUP_ENABLED") },
-			want:  fmt.Sprintf("%-32s %s\n", "backup", "disabled"),
+			setup: func(environ []string) []string { return dropKey(environ, "DUBPLATE_TRUSTED_PROXY_ENABLED") },
+			want:  fmt.Sprintf("%-32s %s\n", "trusted proxy", "disabled"),
 		},
 		{
 			name: "integration flag unparseable",
 			setup: func(environ []string) []string {
-				return append(dropKey(environ, "DUBPLATE_BACKUP_ENABLED"), "DUBPLATE_BACKUP_ENABLED=maybe")
+				return append(dropKey(environ, "DUBPLATE_TRUSTED_PROXY_ENABLED"), "DUBPLATE_TRUSTED_PROXY_ENABLED=maybe")
 			},
-			want: fmt.Sprintf("%-32s %s\n", "backup", `invalid: invalid value "maybe", want a boolean`),
+			want: fmt.Sprintf("%-32s %s\n", "trusted proxy", `invalid: invalid value "maybe", want a boolean`),
 		},
 	}
 	for _, tt := range tests {
@@ -1131,7 +1129,7 @@ func TestDoctorCmd_ClassRows(t *testing.T) {
 // is proven by TestDoctorCmd_StoreBusyTimeoutDefault.
 func TestDoctorCmd_IntegrationRow(t *testing.T) {
 	reg := freshRegistry()
-	backup.Register(reg)
+	serve.RegisterTrustedProxy(reg)
 	environ := replaceKey(baseEnviron(), "DUBPLATE_STATE_DIR", t.TempDir())
 
 	tests := []struct {
@@ -1141,9 +1139,9 @@ func TestDoctorCmd_IntegrationRow(t *testing.T) {
 	}{
 		{name: "flag unset", want: "disabled"},
 		{name: "flag set", extra: []string{
-			"DUBPLATE_BACKUP_ENABLED=true",
-			"DUBPLATE_BACKUP_REMOTE=name:" + t.TempDir(),
-			"RCLONE_CONFIG_NAME_TYPE=local",
+			"DUBPLATE_TRUSTED_PROXY_ENABLED=true",
+			"DUBPLATE_TRUSTED_PROXY_ADDRS=203.0.113.77",
+			"DUBPLATE_TRUSTED_PROXY_HEADER=X-Client-Ip",
 		}, want: "enabled"},
 	}
 	for _, tt := range tests {
@@ -1152,7 +1150,7 @@ func TestDoctorCmd_IntegrationRow(t *testing.T) {
 			cmd := rootFor(append(slices.Clone(environ), tt.extra...), reg, &stdout, &stderr, "doctor")
 			_ = cmd.Execute()
 
-			want := fmt.Sprintf("%-32s %s\n", "backup", tt.want)
+			want := fmt.Sprintf("%-32s %s\n", "trusted proxy", tt.want)
 			if !strings.Contains(stdout.String(), want) {
 				t.Errorf("stdout = %q, want it to contain %q", stdout.String(), want)
 			}
@@ -1377,8 +1375,8 @@ func TestDoctorCmd_SettingsRow_ExitCode(t *testing.T) {
 		env      string
 		wantFail bool
 	}{
-		{name: "admin conflict fails", source: "admin", stored: "0.9", env: "0.3", wantFail: true},
-		{name: "pending re-seed does not fail", source: "env_seed", stored: "0.6", env: "0.3", wantFail: false},
+		{name: "admin conflict fails", source: "admin", stored: "720h", env: "48h", wantFail: true},
+		{name: "pending re-seed does not fail", source: "env_seed", stored: "720h", env: "48h", wantFail: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1391,11 +1389,11 @@ func TestDoctorCmd_SettingsRow_ExitCode(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenWrite: %v", err)
 			}
-			seedSettingRow(t, h, "DUBPLATE_BACKUP_GUARD_FRACTION", tt.stored, tt.source)
+			seedSettingRow(t, h, "DUBPLATE_JOB_RETENTION", tt.stored, tt.source)
 			if err := h.Close(); err != nil {
 				t.Fatalf("close: %v", err)
 			}
-			environ = append(environ, "DUBPLATE_BACKUP_GUARD_FRACTION="+tt.env)
+			environ = append(environ, "DUBPLATE_JOB_RETENTION="+tt.env)
 
 			var stdout, stderr bytes.Buffer
 			cmd := rootFor(environ, productionRegistry(), &stdout, &stderr, "doctor")

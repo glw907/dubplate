@@ -45,11 +45,6 @@ func (a *Accessor) Duration(ctx context.Context, s config.Setting) (time.Duratio
 	return read[time.Duration](ctx, a, s, config.KindDuration)
 }
 
-// Float returns the value in force for s, a KindFloat setting.
-func (a *Accessor) Float(ctx context.Context, s config.Setting) (float64, error) {
-	return read[float64](ctx, a, s, config.KindFloat)
-}
-
 // String returns the value in force for s, a KindString setting.
 func (a *Accessor) String(ctx context.Context, s config.Setting) (string, error) {
 	return read[string](ctx, a, s, config.KindString)

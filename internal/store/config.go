@@ -41,10 +41,10 @@ const (
 // holders. A current store waits only on an exclusive holder,
 // another start settling the store, since shared locks coexist; a
 // migrating start waits on
-// every shared holder, a backup's sync above all, which on a first run
-// lasts hours. The 5m default outlasts every member verb and every
-// snapshot copy a group-scale store takes and is far shorter than a
-// first sync; the unit's restart policy retries a start that gave up.
+// every shared holder, and a long folder-admit holds it for its whole
+// run. The 5m default outlasts every member verb and every snapshot
+// copy a group-scale store takes; the unit's restart policy retries a
+// start that gave up.
 var migrationWaitThreshold = config.Threshold{
 	Key:         "DUBPLATE_STORE_MIGRATION_WAIT",
 	Kind:        config.KindDuration,

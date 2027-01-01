@@ -347,10 +347,10 @@ func TestCheckLedgerAcceptsTheBoxCatalogOnlyWithMigrationsPending(t *testing.T) 
 	}
 }
 
-// backupCodes are the failure codes internal/backup and internal/ops/jobs
-// record, typed here because a store test cannot import either package,
-// which import the store. rclone's per-status and per-signal codes are
-// respellSeed's, since 0007 rewrites them by pattern.
+// backupCodes are the failure codes a store at schema 6 may hold for a
+// backup job, which dubplate no longer runs. rclone's per-status and
+// per-signal codes are respellSeed's, since 0007 rewrites them by
+// pattern.
 var backupCodes = []string{
 	"job_error", "job_invalid", "rclone_missing", "remote_invalid", "snapshot_failed", "reference_failed",
 	"library_missing", "library_invalid", "library_unreadable", "library_empty", "library_short",

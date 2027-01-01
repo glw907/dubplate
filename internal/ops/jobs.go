@@ -6,9 +6,6 @@ import (
 	"github.com/glw907/dubplate/internal/id"
 )
 
-// KindBackup is the job kind a backup job's record and lease carry.
-const KindBackup = "backup"
-
 // KindFolderAdmit is the job kind a folder-admit run's record and lease
 // carry.
 const KindFolderAdmit = "folder_admit"

@@ -43,7 +43,7 @@ type layer struct {
 // owners. The app password store sits below the music API that signs in
 // through it, so it reaches no operation, session, or settings code; its
 // operations live in internal/apppass/apppassops. The tokens leaf reaches nothing but the atomic writer, so no token can
-// travel into the store, a setting, or a backup through an import. The
+// travel into the store or a setting through an import. The
 // five packages that own a member's state sit below the music API and
 // the operations that call them (record 0089). The decision queue sits
 // below intake and the operations that write it, and below the music API
@@ -81,7 +81,7 @@ var layers = []layer{
 		name:    "settings",
 		pattern: "./internal/settings",
 		forbidden: internal(
-			"auth$", "serve$", "member$", "notify$", "ops", "intake", "backup",
+			"auth$", "serve$", "member$", "notify$", "ops", "intake",
 		),
 	},
 	{name: "ops", pattern: "./internal/ops", forbidden: internal("auth$", "settings$")},
@@ -98,7 +98,7 @@ var layers = []layer{
 		name:    "pictures",
 		pattern: "./internal/pictures",
 		forbidden: internal(
-			"auth$", "serve$", "webapp", "backup", "ops/opshttp",
+			"auth$", "serve$", "webapp", "ops/opshttp",
 		),
 	},
 	{

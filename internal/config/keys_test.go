@@ -92,6 +92,12 @@ func TestSupersessionOf(t *testing.T) {
 		{input: "DUBPLATE_R2_ACCESS_KEY_ID", wantFound: true},
 		{input: "DUBPLATE_R2_SECRET_ACCESS_KEY", wantFound: true},
 		{input: "DUBPLATE_BACKUP_STAGING", wantFound: true},
+		{input: "DUBPLATE_BACKUP_ENABLED", wantFound: true},
+		{input: "DUBPLATE_BACKUP_REMOTE", wantFound: true},
+		{input: "DUBPLATE_BACKUP_GUARD_FRACTION", wantFound: true},
+		{input: "DUBPLATE_BACKUP_SNAPSHOT_KEEP", wantFound: true},
+		{input: "DUBPLATE_BACKUP_ARCHIVE_RETENTION", wantFound: true},
+		{input: "DUBPLATE_PING_BACKUP_URL", wantFound: true},
 		{input: "DUBPLATE_LIBRARY_ROOT", wantFound: false},
 	}
 

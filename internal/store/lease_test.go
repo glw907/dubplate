@@ -3,10 +3,8 @@ package store
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,10 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-// leaseChildEnv tells a re-executed test binary to act as a transfer
-// child that holds its inherited descriptors until its stdin closes.
-const leaseChildEnv = "DUBPLATE_STORE_LEASE_CHILD"
 
 // currentStore returns a state directory holding a store at the
 // binary's version, with no handle left open, so the only locks a test
@@ -405,125 +399,5 @@ func TestOpenServe_NilLogger(t *testing.T) {
 	}
 	if got := listDir(t, stateDir); len(got) != 0 {
 		t.Errorf("serve with a nil logger created %q", got)
-	}
-}
-
-// TestLeaseChildHold is not a test on its own: it does nothing unless a
-// parent test re-executes the binary naming it. The child holds the
-// descriptors it inherited until its stdin closes.
-func TestLeaseChildHold(t *testing.T) {
-	if os.Getenv(leaseChildEnv) == "" {
-		return
-	}
-	_, _ = io.Copy(io.Discard, os.Stdin)
-	os.Exit(0)
-}
-
-// fdCloexec reports whether f's descriptor has FD_CLOEXEC set.
-func fdCloexec(t *testing.T, f *os.File) bool {
-	t.Helper()
-	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, f.Fd(), syscall.F_GETFD, 0)
-	if errno != 0 {
-		t.Fatalf("F_GETFD %s: %v", f.Name(), errno)
-	}
-	return flags&syscall.FD_CLOEXEC != 0
-}
-
-// storeLockBusy reports whether an exclusive store lock is refused,
-// which it is while any process holds the lock shared.
-func storeLockBusy(t *testing.T, stateDir string) bool {
-	t.Helper()
-	l, err := tryLock(newLeaf(stateDir).lockPath, syscall.LOCK_EX)
-	if errors.Is(err, ErrLockBusy) {
-		return true
-	}
-	if err != nil {
-		t.Fatalf("try the store lock: %v", err)
-	}
-	if err := l.release(); err != nil {
-		t.Fatal(err)
-	}
-	return false
-}
-
-// TestKindLease_DupFiles: the duplicates are close-on-exec, closing them
-// in the parent leaves the store lock held, and a child that inherits
-// them keeps both the kind lease and the store lock held after the
-// parent closes everything of its own, until the child exits.
-func TestKindLease_DupFiles(t *testing.T) {
-	stateDir := currentStore(t)
-	h1 := writeHandle(t, stateDir)
-	k, err := h1.TakeKindLease("backup")
-	if err != nil {
-		t.Fatalf("take kind lease: %v", err)
-	}
-
-	dups, err := k.DupFiles()
-	if err != nil {
-		t.Fatalf("duplicate: %v", err)
-	}
-	if len(dups) != 2 {
-		t.Fatalf("got %d duplicates, want 2", len(dups))
-	}
-	for _, f := range dups {
-		if !fdCloexec(t, f) {
-			t.Errorf("duplicate of %s: FD_CLOEXEC clear", f.Name())
-		}
-		if err := f.Close(); err != nil {
-			t.Fatalf("close duplicate: %v", err)
-		}
-	}
-	if !storeLockBusy(t, stateDir) {
-		t.Fatal("closing the duplicates released the handle's store lock")
-	}
-
-	dups, err = k.DupFiles()
-	if err != nil {
-		t.Fatalf("duplicate again: %v", err)
-	}
-	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestLeaseChildHold$", "-test.count=1")
-	cmd.Env = append(os.Environ(), leaseChildEnv+"=1")
-	cmd.ExtraFiles = dups
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start child: %v", err)
-	}
-	t.Cleanup(func() { _ = stdin.Close(); _ = cmd.Wait() })
-
-	for _, f := range dups {
-		if err := f.Close(); err != nil {
-			t.Fatalf("close duplicate: %v", err)
-		}
-	}
-	if err := k.Release(); err != nil {
-		t.Fatalf("release kind lease: %v", err)
-	}
-	if err := h1.Close(); err != nil {
-		t.Fatalf("close first handle: %v", err)
-	}
-
-	if !storeLockBusy(t, stateDir) {
-		t.Error("the store lock is free with the child alive")
-	}
-	h2 := writeHandle(t, stateDir)
-	if _, err := h2.TakeKindLease("backup"); !errors.Is(err, ErrLeaseBusy) {
-		t.Fatalf("kind lease with the child alive: err = %v, want ErrLeaseBusy", err)
-	}
-
-	if err := stdin.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("child: %v", err)
-	}
-	k2, err := h2.TakeKindLease("backup")
-	if err != nil {
-		t.Fatalf("kind lease after the child exited: %v", err)
-	}
-	if err := k2.Release(); err != nil {
-		t.Fatal(err)
 	}
 }

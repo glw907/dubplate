@@ -7,58 +7,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
-
-// backupDisabled is the reason a start gives while backup integration
-// is off.
-const backupDisabled = "backup integration disabled"
-
-// StartBackup starts a backup job owned by this runner, recording
-// actor as the one who started it, and returns its record id. It
-// answers unavailable while backup integration is off, and conflict
-// while another backup holds the kind's lease: naming that job's id
-// when its record is unfinished, or a transfer that outlived its
-// process when none is.
-func (r *Runner) StartBackup(ctx context.Context, actor identity.Actor) (jobID id.ID, err error) {
-	defer func() { err = wrapCanceled(ctx, err) }()
-
-	if !r.backup.Enabled {
-		return id.ID{}, ops.NewError(ops.CodeUnavailable, backupDisabled)
-	}
-	bind, err := r.bindBackup(ctx)
-	if err != nil {
-		return id.ID{}, fmt.Errorf("start backup job: %w", err)
-	}
-	return r.start(ctx, actor, ops.KindBackup, bind)
-}
-
-// backupBinder reads the backup policy and returns the binder that
-// makes the backup kind's body under it.
-func (r *Runner) backupBinder(ctx context.Context) (binder, error) {
-	policy, err := r.backup.Policy(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return func(kl *store.KindLease, jobID id.ID) body {
-		return backup.Job{
-			Store:       r.store,
-			Lease:       kl,
-			Instance:    r.lease.Instance(),
-			RunID:       jobID.String(),
-			Remote:      r.backup.Remote,
-			LibraryRoot: r.backup.LibraryRoot,
-			PicturesDir: r.backup.PicturesDir,
-			Policy:      policy,
-			Logger:      r.logger,
-			Now:         r.now,
-		}.Run
-	}, nil
-}
 
 // conflict answers a start whose kind lease is busy. It recovers first,
 // so a dead owner's record is interrupted rather than named.
@@ -226,11 +179,7 @@ type FolderAdmit func(ctx context.Context, jobID id.ID, progress func(phase stri
 // while another run holds the kind's lease, naming that run's job.
 func (r *Runner) StartFolderAdmit(ctx context.Context, actor identity.Actor, run FolderAdmit) (jobID id.ID, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
-	return r.start(ctx, actor, ops.KindFolderAdmit, func(_ *store.KindLease, jobID id.ID) body {
-		return func(ctx context.Context, progress func(string) error) (string, error) {
-			return run(ctx, jobID, progress)
-		}
-	})
+	return r.start(ctx, actor, ops.KindFolderAdmit, run)
 }
 
 // FolderAdmitOpen returns a reader of whether a folder-admit run's job

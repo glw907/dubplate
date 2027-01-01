@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -14,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/glw907/dubplate/internal/atomicfile"
 )
 
 // dbSuffix ends the name of a store file kept outside db/.
@@ -254,39 +251,6 @@ func pruneSnapshots(dir string, keep int) error {
 	return nil
 }
 
-// PrunePreMigrateCopies removes every pre-migration copy in the store's
-// snapshots directory modified before the given time, and returns every
-// removal's error joined. A copy written after before was not captured
-// by the backup run that began then, so it stays. A pre-restore copy
-// always stays: it holds the rows its restore did not bring back, so no
-// backup captured them, and it is removed only by hand. The backup reference and every other name are untouched.
-func (h *Handle) PrunePreMigrateCopies(before time.Time) error {
-	dir := h.leaf.snapshotsDir
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", dir, err)
-	}
-	var errs []error
-	for _, e := range entries {
-		if _, ok := parsePreMigrateName(e.Name()); !ok || e.IsDir() {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("stat %s: %w", e.Name(), err))
-			continue
-		}
-		if !info.ModTime().Before(before) {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
-		if err := os.Remove(path); err != nil {
-			errs = append(errs, fmt.Errorf("remove %s: %w", path, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
 // parsePreMigrateName reports the version name carries when name is
 // exactly what preMigrateName writes for it.
 func parsePreMigrateName(name string) (int, bool) {
@@ -315,8 +279,8 @@ func isCopy(name string) bool {
 }
 
 // newestCopy returns the name of the most recently modified
-// pre-migration copy, pre-restore copy, or backup reference in dir, or
-// "" when dir holds none or does not exist.
+// pre-migration or pre-restore copy in dir, or "" when dir holds none
+// or does not exist.
 func newestCopy(dir string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -331,8 +295,7 @@ func newestCopy(dir string) (string, error) {
 	)
 	for _, e := range entries {
 		name := e.Name()
-		ref := isBackupRef(name)
-		if !e.Type().IsRegular() || !isCopy(name) && !ref {
+		if !e.Type().IsRegular() || !isCopy(name) {
 			continue
 		}
 		info, err := e.Info()
@@ -346,64 +309,25 @@ func newestCopy(dir string) (string, error) {
 	return newest, nil
 }
 
-// backupPrefix begins the name of a backup copy's stage in staging/
-// and of the backup reference in snapshots/; backupRefSuffix ends the
-// reference's.
-const (
-	backupPrefix    = "backup-"
-	backupRefSuffix = ".ref"
-)
-
-// BackupCopy writes a verified copy of the store to
-// staging/backup-<instance>.db and returns its path. The caller sends
-// the copy and then removes it; the store never keeps one. instance is
-// the caller's instance lease's, which names no other live stage.
-//
-// It refuses before it creates anything when the filesystem lacks room
-// for one copy plus a WAL at its post-checkpoint bound, or when the
-// stage already exists. The copy runs on a maintenance connection by
-// VACUUM INTO, which reads the last committed state without taking the
-// write lock, so a writer in this or any other process keeps
-// committing across it. A copy that fails verification is removed.
-//
-// The copy ends with a truncating WAL checkpoint that does not wait: a
-// checkpoint that waits for a reader blocks every new writer until it
-// gives up. A checkpoint a reader blocks is logged to logger and does
-// not fail the copy.
-func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance string) (string, error) {
-	if !validInstance(instance) {
-		return "", fmt.Errorf("backup copy: instance %q is not 32 lowercase hex characters", instance)
-	}
-	staged := filepath.Join(h.leaf.stagingDir, backupPrefix+instance+dbSuffix)
-	if err := h.backupCopy(ctx, logger, staged); err != nil {
-		return "", fmt.Errorf("backup copy %s: %w", staged, err)
-	}
-	return staged, nil
-}
-
 // SnapshotTo writes a verified copy of the store to staged, a path in
 // any existing directory, at mode 0600. Writers in this or any other
 // process keep committing across the copy. It refuses before it creates
 // anything when staged exists or when the filesystem holding its
 // directory lacks room for one copy, and it removes staged on any later
 // failure. The copy's bytes are durable once SnapshotTo returns, and its
-// directory entry once the caller syncs the directory.
-func (h *Handle) SnapshotTo(ctx context.Context, logger *slog.Logger, staged string) error {
-	if err := h.backupCopy(ctx, logger, staged); err != nil {
-		return fmt.Errorf("snapshot %s: %w", staged, err)
-	}
-	return nil
-}
-
-// backupCopy is the copy BackupCopy and SnapshotTo share. It removes
-// staged on any failure after it created it, the maintenance
-// connection's close included.
-func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged string) (err error) {
+// directory entry once the caller syncs the directory. It then
+// checkpoints the store's WAL without waiting: a checkpoint a reader
+// blocks is logged to logger and does not fail the copy.
+func (h *Handle) SnapshotTo(ctx context.Context, logger *slog.Logger, staged string) (err error) {
 	copied := false
 	defer func() {
-		if err != nil && copied {
+		if err == nil {
+			return
+		}
+		if copied {
 			err = removeStage(staged, err)
 		}
+		err = fmt.Errorf("snapshot %s: %w", staged, err)
 	}()
 
 	db, err := openMaintenanceConn(h.path, h.busyTimeout)
@@ -450,12 +374,6 @@ func checkpointNoWait(ctx context.Context, db *sql.DB, logger *slog.Logger, path
 	return nil
 }
 
-// ReadBackupCopy is [Handle.ReadSnapshot] on stage, a copy that
-// [Handle.BackupCopy] made.
-func (h *Handle) ReadBackupCopy(stage string, read func(copied *Handle) error) error {
-	return h.ReadSnapshot(stage, read)
-}
-
 // ReadSnapshot calls read with a handle on staged, a copy that
 // [Handle.SnapshotTo] made, and returns read's error. SQLite itself
 // refuses every write through the handle, so the file stays as it was
@@ -469,86 +387,4 @@ func (h *Handle) ReadSnapshot(staged string, read func(copied *Handle) error) (e
 	copied := &Handle{write: db, read: db, path: staged, version: h.version, busyTimeout: h.busyTimeout}
 	defer func() { err = errors.Join(err, copied.Close()) }()
 	return read(copied)
-}
-
-// RemoveBackupStages removes every staging/backup-*.db and leaves every
-// other name in staging/ alone. Only a caller holding the backup kind
-// lease may call it: the lease proves no backup, a transfer that
-// inherited it included, still reads a stage.
-func (h *Handle) RemoveBackupStages() error {
-	entries, err := os.ReadDir(h.leaf.stagingDir)
-	if err != nil {
-		return fmt.Errorf("remove backup stages: %w", err)
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, backupPrefix) || !strings.HasSuffix(name, dbSuffix) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(h.leaf.stagingDir, name)); err != nil {
-			return fmt.Errorf("remove backup stage: %w", err)
-		}
-	}
-	return nil
-}
-
-// WriteBackupRef records that the backup stamped stamp reached remote,
-// as snapshots/backup-<stamp>.ref, and then removes every earlier
-// reference, so snapshots/ holds one. It refuses a stamp [ParseStamp]
-// refuses, writing nothing. The reference is written durably, its
-// directory synced after the rename.
-//
-// The reference is what tells a lost database from a store never
-// made once a backup has deleted every local copy: serve refuses to
-// create a store beside one, naming the reference.
-//
-// It refuses a remote containing a newline, a carriage return, or a
-// NUL, since the reference's body is line-oriented, for an operator to
-// read, and any of those would corrupt it.
-func (h *Handle) WriteBackupRef(stamp, remote string) error {
-	if _, err := ParseStamp(stamp); err != nil {
-		return fmt.Errorf("write backup reference: %w", err)
-	}
-	if strings.ContainsAny(remote, "\n\r\x00") {
-		return fmt.Errorf("write backup reference: remote %q contains a newline, a carriage return, or a NUL", remote)
-	}
-	name := backupPrefix + stamp + backupRefSuffix
-	path := filepath.Join(h.leaf.snapshotsDir, name)
-	body := "stamp " + stamp + "\nremote " + remote + "\n"
-	err := atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
-		_, err := io.WriteString(w, body)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("write backup reference: %w", err)
-	}
-
-	entries, err := os.ReadDir(h.leaf.snapshotsDir)
-	if err != nil {
-		return fmt.Errorf("remove earlier backup references: %w", err)
-	}
-	for _, e := range entries {
-		if !isBackupRef(e.Name()) || e.Name() == name {
-			continue
-		}
-		if err := os.Remove(filepath.Join(h.leaf.snapshotsDir, e.Name())); err != nil {
-			return fmt.Errorf("remove earlier backup reference: %w", err)
-		}
-	}
-	return nil
-}
-
-// isBackupRef reports whether name is a backup reference's,
-// backup-<stamp>.ref with a stamp [ParseStamp] accepts.
-func isBackupRef(name string) bool {
-	stamp, ok := strings.CutPrefix(name, backupPrefix)
-	if !ok {
-		return false
-	}
-	stamp, ok = strings.CutSuffix(stamp, backupRefSuffix)
-	if !ok {
-		return false
-	}
-	_, err := ParseStamp(stamp)
-	return err == nil
 }

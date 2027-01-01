@@ -248,8 +248,8 @@ func TestAddThreshold_RefusesASettingKey(t *testing.T) {
 // kind's bounds data: a value at the floor and at the ceiling is
 // accepted, one step past either is refused naming that bound, and an
 // unparseable or non-finite value is refused naming the value. The
-// bounds are the three backup settings' protective ranges (keep 3 to
-// 1000, archive retention 168h to 87600h, guard fraction 0.25 to 1).
+// bounds are an integer, a duration, and a fraction range (keep 3 to
+// 1000, retention 168h to 87600h, fraction 0.25 to 1).
 func TestSettingValidate(t *testing.T) {
 	keep := Setting{Key: "DUBPLATE_TEST_KEEP", Description: testDescription, Sensitivity: NotSensitive, Kind: KindInt, Default: "14", Form: "an integer",
 		Apply: ApplyNextOperation, Floor: "3", Ceiling: "1000"}

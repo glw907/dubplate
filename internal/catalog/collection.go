@@ -1,7 +1,6 @@
 // Package catalog is the owner of the library's rows. Today it writes the
-// collections intake routes albums into, and it holds the count of
-// tracks the backup reads. Intake still reads collections itself. Each write this
-// package adds takes the caller's transaction.
+// collections intake routes albums into. Intake still reads collections
+// itself. Each write this package adds takes the caller's transaction.
 package catalog
 
 import (

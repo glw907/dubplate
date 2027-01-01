@@ -21,13 +21,9 @@ func testKey(name string) config.KeyDecl {
 // sensitive in the production registry: a live change to one changes
 // how long a member stays signed in, how long a mailed link stays
 // redeemable, how fresh a sign-in a sensitive write needs, whether an
-// unknown address is told so, how far a protective backup floor
-// reaches, or how little free space staging may fall to. A key joins it
-// only by a ruling.
+// unknown address is told so, or how little free space staging may fall
+// to. A key joins it only by a ruling.
 var storeHomedSensitive = []string{
-	"DUBPLATE_BACKUP_ARCHIVE_RETENTION",
-	"DUBPLATE_BACKUP_GUARD_FRACTION",
-	"DUBPLATE_BACKUP_SNAPSHOT_KEEP",
 	"DUBPLATE_INTAKE_FREE_SPACE_FLOOR",
 	"DUBPLATE_MAGIC_LINK_EXPIRY",
 	"DUBPLATE_REAUTH_WINDOW",
@@ -92,8 +88,6 @@ var envOnlySensitivity = map[string]config.Sensitivity{
 	"DUBPLATE_TRUSTED_PROXY_ENABLED":      config.Sensitive,
 	"DUBPLATE_TRUSTED_PROXY_ADDRS":        config.Sensitive,
 	"DUBPLATE_TRUSTED_PROXY_HEADER":       config.Sensitive,
-	"DUBPLATE_BACKUP_ENABLED":             config.Sensitive,
-	"DUBPLATE_BACKUP_REMOTE":              config.Sensitive,
 	"DUBPLATE_INTAKE_FORMAT_ALLOWLIST":    config.NotSensitive,
 }
 

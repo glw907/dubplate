@@ -36,8 +36,3 @@ func (a *Accessor) IntReader(s config.Setting) Reader[int] {
 func (a *Accessor) DurationReader(s config.Setting) Reader[time.Duration] {
 	return func(ctx context.Context) (time.Duration, error) { return a.Duration(ctx, s) }
 }
-
-// FloatReader returns the [Reader] of s, a KindFloat setting, through a.
-func (a *Accessor) FloatReader(s config.Setting) Reader[float64] {
-	return func(ctx context.Context) (float64, error) { return a.Float(ctx, s) }
-}

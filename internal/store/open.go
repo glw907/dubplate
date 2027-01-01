@@ -30,14 +30,9 @@ type ServeOptions struct {
 	// exclusive.
 	MigrationWait time.Duration
 
-	// Keep is how many pre-migration copies a migration keeps when
-	// Backup is off. It must be at least 1.
+	// Keep is how many pre-migration copies a migration keeps. It must
+	// be at least 1.
 	Keep int
-
-	// Backup reports whether remote backup is on. The zero value is
-	// off, and a migration then prunes pre-migration copies to Keep;
-	// with it on, a migration prunes none.
-	Backup bool
 
 	// Logger receives the lock holders during a wait, and a warning for
 	// a FUSE filesystem. It must not be nil.
@@ -47,9 +42,8 @@ type ServeOptions struct {
 // OpenWrite opens the store under stateDir in write mode, holding its
 // lock shared until the handle closes. It never creates a store, the
 // leaf, lock file, and leases/ included, never migrates one, and never
-// removes a staging file: a live backup may be staging under its own
-// shared lock. It refuses an absent store naming "start serve first",
-// a leaf serve has not finished creating, a store at any version but
+// removes a staging file. It refuses an absent store naming "start
+// serve first", a leaf serve has not finished creating, a store at any version but
 // the binary's, and a leaf holding a restore-intent file, which it looks
 // for again once it holds the lock, since an older binary's restore may
 // write one while this open waits. ctx bounds the wait for the lock.
@@ -248,5 +242,5 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 		return err
 	}
 	defer func() { err = errors.Join(err, h.Close()) }()
-	return migrate(ctx, h, l, files, migrateOptions{busyTimeout: opts.BusyTimeout, keep: opts.Keep, backup: opts.Backup})
+	return migrate(ctx, h, l, files, migrateOptions{busyTimeout: opts.BusyTimeout, keep: opts.Keep})
 }
