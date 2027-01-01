@@ -959,8 +959,9 @@ Use the version of dubplate that took the snapshot, or a later one. A later one
 migrates the database when it starts, and an older one refuses it. Run these
 commands as root, with your copy of the snapshot at `/srv/dubplate-snapshot`.
 Make that folder first, as in step 1 of [Take a snapshot](#take-a-snapshot), so
-that no one else on the box can read the members' addresses. Before you stop the server, check the copy's pictures by their names, as in
-[When a snapshot names a picture](#when-a-snapshot-names-a-picture).
+that no one else on the box can read the members' addresses. Before you stop
+the server, check the copy's pictures by their names, as in [When a snapshot
+names a picture](#when-a-snapshot-names-a-picture).
 
 1. Stop the server, and any timer that runs a `dubplate-server` verb:
 
