@@ -213,8 +213,9 @@ func TestNew_BindsBackupBody(t *testing.T) {
 // TestBackupConfigFrom proves the assembler fills each field of the
 // backup configuration from its own source: the flag and the remote
 // from the loaded wall, the library root from its wall row, the
-// pictures leaf under the state directory, and the policy from the store, each of its values a stored non-default one
-// so a value read from the wrong key shows.
+// pictures leaf under the state directory, and the policy from the
+// store, each of its values a stored non-default one so a value read
+// from the wrong key shows.
 func TestBackupConfigFrom(t *testing.T) {
 	_, h := newStore(t)
 	reg := config.NewRegistry()

@@ -83,3 +83,32 @@ func seedBackupStore(t *testing.T, dir string) {
 		t.Fatalf("close serve handle: %v", err)
 	}
 }
+
+// updateStore runs fn in one write transaction on stateDir's store.
+func updateStore(t *testing.T, stateDir string, fn func(context.Context, *store.Tx) error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	h, err := store.OpenWrite(ctx, stateDir, testBackupBusy)
+	if err != nil {
+		t.Fatalf("OpenWrite: %v", err)
+	}
+	defer func() { _ = h.Close() }()
+	if err := h.Update(ctx, fn); err != nil {
+		t.Fatalf("update the store: %v", err)
+	}
+}
+
+// readDirNames returns dir's entry names in directory order.
+func readDirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir %s: %v", dir, err)
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
+}

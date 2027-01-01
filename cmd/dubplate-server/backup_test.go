@@ -1092,20 +1092,6 @@ func backupStandinLines(t *testing.T, path string) []string {
 	return strings.Split(trimmed, "\n")
 }
 
-// readDirNames returns dir's entry names in directory order.
-func readDirNames(t *testing.T, dir string) []string {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read dir %s: %v", dir, err)
-	}
-	names := make([]string, len(entries))
-	for i, e := range entries {
-		names[i] = e.Name()
-	}
-	return names
-}
-
 // plantAlbum inserts an admitted submission of user's into coll and the
 // album row admitted from it, with valid placeholder facts.
 func plantAlbum(ctx context.Context, tx *store.Tx, user, coll, album id.ID) error {

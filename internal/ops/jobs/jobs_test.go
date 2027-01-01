@@ -171,15 +171,12 @@ func TestRetention(t *testing.T) {
 		}},
 		{"an interrupted record written by recovery", func(t *testing.T, h *store.Handle) ([][]byte, [][]byte) {
 			id := plant(t, h, record{state: "running", owner: newInstance()})
-			r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
-			if err != nil {
-				t.Fatalf("recovering runner: %v", err)
-			}
+			r := newRunnerFor(t, h, nil)
 			if err := r.Close(); err != nil {
 				t.Fatalf("close recovering runner: %v", err)
 			}
 			shift := (100 * day).Microseconds()
-			err = h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 				_, err := tx.Exec(ctx, `UPDATE jobs SET at = at - ?, updated_at = updated_at - ?, finished_at = finished_at - ?
 WHERE id = ? AND state = 'interrupted'`, shift, shift, shift, id)
 				return err

@@ -390,10 +390,7 @@ func TestCancelJob_ContextCanceledDuringWrite(t *testing.T) {
 // and another process's recovery would interrupt a running job.
 func TestStartFolderAdmit_AfterCloseRefused(t *testing.T) {
 	_, h := newStore(t)
-	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
+	r := newRunnerFor(t, h, nil)
 	if err := r.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
