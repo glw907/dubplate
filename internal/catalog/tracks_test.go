@@ -2,8 +2,6 @@ package catalog
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -48,17 +46,17 @@ func plantTracks(t *testing.T, h *store.Handle, root string, rels ...string) {
 	}
 }
 
-func TestTrackReads(t *testing.T) {
+func TestTrackCount(t *testing.T) {
 	tests := []struct {
-		name      string
-		rels      []string
-		wantPaths []string
+		name string
+		rels []string
+		want int
 	}{
 		{name: "no tracks"},
 		{
-			name:      "two tracks, one name not UTF-8",
-			rels:      []string{"Artist/Album/01 One.flac", "Artist/Album/02 caf\xe9.flac"},
-			wantPaths: []string{"lib/Artist/Album/01 One.flac", "lib/Artist/Album/02 caf\xe9.flac"},
+			name: "two tracks, one name not UTF-8",
+			rels: []string{"Artist/Album/01 One.flac", "Artist/Album/02 caf\xe9.flac"},
+			want: 2,
 		},
 	}
 	for _, tt := range tests {
@@ -66,19 +64,12 @@ func TestTrackReads(t *testing.T) {
 			h := openStore(t)
 			plantTracks(t, h, "lib", tt.rels...)
 
-			paths, err := TrackPaths(deadline(t), h)
-			if err != nil {
-				t.Fatalf("TrackPaths: %v", err)
-			}
-			if got := slices.Sorted(maps.Keys(paths)); !slices.Equal(got, tt.wantPaths) {
-				t.Errorf("TrackPaths = %q, want %q", got, tt.wantPaths)
-			}
 			n, err := TrackCount(deadline(t), h)
 			if err != nil {
 				t.Fatalf("TrackCount: %v", err)
 			}
-			if n != len(tt.wantPaths) {
-				t.Errorf("TrackCount = %d, want %d", n, len(tt.wantPaths))
+			if n != tt.want {
+				t.Errorf("TrackCount = %d, want %d", n, tt.want)
 			}
 		})
 	}

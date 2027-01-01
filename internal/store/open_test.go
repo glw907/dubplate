@@ -691,33 +691,76 @@ func TestOpenModes_OwnerAndFilesystemRefused(t *testing.T) {
 	}
 }
 
-// TestOpenModes_RestoreIntent: an intent record makes inspect report a
-// restore in progress and write and serve refuse naming the fix, and
-// serve leaves a staging file beside it alone, since the intent may
-// name it.
-func TestOpenModes_RestoreIntent(t *testing.T) {
-	stateDir := t.TempDir()
-	l := buildStore(t, stateDir, binaryHead)
-	if err := os.WriteFile(l.restoreIntentPath, nil, 0o600); err != nil {
-		t.Fatal(err)
+// TestLeftoverIntentIsRefused: every open refuses a leaf holding a
+// restore-intent file, whatever its bytes, since the restore that wrote
+// it may have left the store half replaced. The refusal names the file
+// and the runbook, and serve leaves a staging file beside it alone,
+// since that restore may have staged it. Fixture: a current store, which
+// each mode would otherwise open.
+func TestLeftoverIntentIsRefused(t *testing.T) {
+	modes := []struct {
+		name string
+		open func(t *testing.T, stateDir string) (State, string)
+	}{
+		{name: "serve", open: func(t *testing.T, stateDir string) (State, string) {
+			_, err := quietServe(t, stateDir)
+			return refusedAs(t, err)
+		}},
+		{name: "write", open: func(t *testing.T, stateDir string) (State, string) {
+			_, err := quietWrite(t, stateDir)
+			return refusedAs(t, err)
+		}},
+		{name: "inspect", open: func(_ *testing.T, stateDir string) (State, string) {
+			r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
+			return r.State, r.Reason
+		}},
 	}
-	staged := filepath.Join(l.stagingDir, "pre-migrate-v1.db")
-	if err := os.WriteFile(staged, []byte("restore's own"), 0o600); err != nil {
-		t.Fatal(err)
+	bodies := []struct{ name, body string }{
+		{name: "a record", body: `{"format": 1, "state": "reconcile_pending"}`},
+		{name: "an empty file", body: ""},
 	}
+	for _, mode := range modes {
+		for _, b := range bodies {
+			t.Run(mode.name+"/"+b.name, func(t *testing.T) {
+				stateDir := t.TempDir()
+				l := buildStore(t, stateDir, binaryHead)
+				intent := filepath.Join(stateDir, "store", "restore-intent")
+				if err := os.WriteFile(intent, []byte(b.body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(l.stagingDir, "restore-x.db"), []byte("restore's own"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				before := treeListing(t, l.root)
 
-	r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
-	if r.State != StateRestoreInProgress {
-		t.Errorf("inspect state = %v (%s), want restore in progress", r.State, r.Reason)
+				state, reason := mode.open(t, stateDir)
+				if state != StateRestoreInProgress {
+					t.Errorf("state = %v (%s), want %v", state, reason, StateRestoreInProgress)
+				}
+				for _, want := range []string{intent, "docs/server-runbook.md"} {
+					if !strings.Contains(reason, want) {
+						t.Errorf("reason = %q, want it to name %q", reason, want)
+					}
+				}
+				if strings.Contains(reason, "--resume") {
+					t.Errorf("reason = %q names a command that does not exist", reason)
+				}
+				if after := treeListing(t, l.root); !slices.Equal(after, before) {
+					t.Errorf("leaf changed:\nbefore %q\nafter  %q", before, after)
+				}
+			})
+		}
 	}
-	_, werr := quietWrite(t, stateDir)
-	assertErrNames(t, werr, "restore --resume")
-	_, serr := quietServe(t, stateDir)
-	assertErrNames(t, serr, "restore --resume")
+}
 
-	if got, err := os.ReadFile(staged); err != nil || string(got) != "restore's own" {
-		t.Errorf("staging file beside the intent = %q, %v; want it untouched", got, err)
+// refusedAs returns the state and text of err, which must be a refusal.
+func refusedAs(t *testing.T, err error) (State, string) {
+	t.Helper()
+	se, ok := errors.AsType[*stateError](err)
+	if !ok {
+		t.Fatalf("open = %v, want a refusal carrying a state", err)
 	}
+	return se.state, err.Error()
 }
 
 // TestOpenServe_ClearsStagingLeftover: a staging file a crash left
@@ -745,12 +788,74 @@ func TestOpenServe_ClearsStagingLeftover(t *testing.T) {
 	}
 }
 
-// TestOpenModes_LostDatabaseBesideCopy: a database that is absent or
+// holdExclusive takes an exclusive flock on path through a descriptor of
+// its own, which flock(2) treats as another process.
+func holdExclusive(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	return f
+}
+
+// TestIntentWrittenWhileWaiting: a write or serve open waiting on the
+// lock an older binary's restore holds refuses the restore-intent file
+// that restore writes before it dies, rather than opening the store once
+// the lock frees. Serve's first holders record marks that it has passed
+// its first look for the file. Write mode's wait logs nothing, so its
+// row sleeps instead, and the open reaches the wait within microseconds
+// of starting.
+func TestIntentWrittenWhileWaiting(t *testing.T) {
+	for _, mode := range []string{"write", "serve"} {
+		t.Run(mode, func(t *testing.T) {
+			stateDir := t.TempDir()
+			l := buildStore(t, stateDir, binaryHead)
+			restore := holdExclusive(t, l.lockPath)
+
+			var done <-chan serveResult
+			if mode == "serve" {
+				logs := newHoldersHandler("shared")
+				done = startServe(stateDir, logs)
+				awaitSignal(t, logs)
+			} else {
+				ctx := deadline(t, 20*time.Second)
+				opened := make(chan serveResult, 1)
+				go func() {
+					h, err := OpenWrite(ctx, stateDir, openBusy)
+					opened <- serveResult{h, err}
+				}()
+				done = opened
+				time.Sleep(300 * time.Millisecond)
+			}
+			if err := os.WriteFile(l.restoreIntentPath, nil, 0o600); err != nil {
+				t.Error(err)
+			}
+			if err := restore.Close(); err != nil {
+				t.Error(err)
+			}
+
+			res := <-done
+			if res.err == nil {
+				t.Fatalf("open after the file was written succeeded; close = %v", res.h.Close())
+			}
+			if state, _ := refusedAs(t, res.err); state != StateRestoreInProgress {
+				t.Errorf("state = %v (%v), want %v", state, res.err, StateRestoreInProgress)
+			}
+		})
+	}
+}
+
+// TestLostDatabaseNamesTheRunbook: a database that is absent or
 // zero bytes beside a copy in snapshots/ may be a lost store rather
 // than one never made, so serve refuses to create or complete it,
-// naming the copy and the restore that brings it back, and inspect
-// reports it refused.
-func TestOpenModes_LostDatabaseBesideCopy(t *testing.T) {
+// naming the copy and the runbook, and inspect reports it refused. With
+// snapshots/ empty the same leaf is a new store.
+func TestLostDatabaseNamesTheRunbook(t *testing.T) {
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, l leaf)
@@ -769,7 +874,10 @@ func TestOpenModes_LostDatabaseBesideCopy(t *testing.T) {
 			before := treeListing(t, l.root)
 
 			_, err := quietServe(t, stateDir)
-			assertErrNames(t, err, cp, "restore --from-file")
+			assertErrNames(t, err, cp, "docs/server-runbook.md")
+			if strings.Contains(err.Error(), "--from-file") {
+				t.Errorf("error = %q names a command that does not exist", err)
+			}
 			r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
 			if r.State != StateRefused || !strings.Contains(r.Reason, cp) {
 				t.Errorf("inspect = %v (%s), want refused naming %s", r.State, r.Reason, cp)
@@ -779,12 +887,24 @@ func TestOpenModes_LostDatabaseBesideCopy(t *testing.T) {
 			}
 		})
 	}
+	t.Run("empty snapshots", func(t *testing.T) {
+		stateDir, l := newLeafDir(t)
+		if got := listDir(t, l.snapshotsDir); len(got) != 0 {
+			t.Fatalf("snapshots = %q, want it empty", got)
+		}
+		if _, err := quietServe(t, stateDir); err != nil {
+			t.Fatalf("OpenServe: %v", err)
+		}
+		if got := queryInt(t, l.dbPath, "PRAGMA user_version"); got != binaryHead {
+			t.Errorf("user_version = %d, want %d", got, binaryHead)
+		}
+	})
 }
 
 // TestOpenServe_LostDatabaseBesideBackupRef: once a backup has deleted
 // every local copy, its reference is the leaf's one memory that a store
 // existed, so serve refuses to create a store where the database file
-// has gone, naming the reference and the snapshot to restore, and
+// has gone, naming the reference and the runbook, and
 // creates nothing.
 func TestOpenServe_LostDatabaseBesideBackupRef(t *testing.T) {
 	stateDir := currentStore(t)
@@ -807,7 +927,7 @@ func TestOpenServe_LostDatabaseBesideBackupRef(t *testing.T) {
 	before := treeListing(t, l.root)
 
 	_, err := quietServe(t, stateDir)
-	assertErrNames(t, err, filepath.Join(l.snapshotsDir, "backup-20260924T120000.000000Z.ref"), "restore --snapshot 20260924T120000.000000Z")
+	assertErrNames(t, err, filepath.Join(l.snapshotsDir, "backup-20260924T120000.000000Z.ref"), "docs/server-runbook.md")
 	if after := treeListing(t, l.root); !slices.Equal(after, before) {
 		t.Errorf("leaf changed:\nbefore %q\nafter  %q", before, after)
 	}
@@ -904,6 +1024,16 @@ func TestOpenServe_LockHeldPastMigrationWait(t *testing.T) {
 	}
 }
 
+// plantJob inserts one job row with a fixed id into the store at path
+// through a connection of its own, and returns the id as hex(id) reads
+// it.
+func plantJob(t *testing.T, path string) string {
+	t.Helper()
+	rawExec(t, path, `INSERT INTO jobs (id, kind, at, state, owner_instance, actor, updated_at)
+VALUES (X'0123456789ABCDEF0123456789ABCDEF', 'backup', 1, 'succeeded', 'inst', 'local:test', 1)`)
+	return "0123456789ABCDEF0123456789ABCDEF"
+}
+
 // serveResult is one OpenServe run's outcome.
 type serveResult struct {
 	h   *Handle
@@ -937,7 +1067,7 @@ func holdShared(t *testing.T, path string) *os.File {
 	return f
 }
 
-// awaitSignal waits for serve's first exclusive holders record, failing
+// awaitSignal waits for the holders record logs watches for, failing
 // the test after a bound no healthy run approaches.
 func awaitSignal(t *testing.T, logs *holdersHandler) bool {
 	t.Helper()
@@ -945,7 +1075,7 @@ func awaitSignal(t *testing.T, logs *holdersHandler) bool {
 	case <-logs.signal:
 		return true
 	case <-time.After(20 * time.Second):
-		t.Error("serve logged no exclusive-lock holders record")
+		t.Error("serve logged no holders record of the awaited lock")
 		return false
 	}
 }
@@ -1036,8 +1166,8 @@ func TestOpenServe_ConversionLost(t *testing.T) {
 	}
 }
 
-// replaceWhileHolding converts a's shared lock to exclusive, as a
-// restore would, and then moves the database and its -wal and -shm
+// replaceWhileHolding converts a's shared lock to exclusive, as
+// another process's settle would, and then moves the database and its -wal and -shm
 // aside, when there is one, and moves placed into its path. With
 // checkFDs it asserts no descriptor in the process is on the moved
 // file.
@@ -1105,10 +1235,9 @@ func TestOpenServe_CurrentKeepsSharedLock(t *testing.T) {
 	}
 }
 
-// TestOpenServe_SettleLogsNoWarning: a create, a migration, and a
-// finished restore each settle the store once, and the loop's one
-// re-entry to open the settled store is not a second settle, so none
-// logs the settling-again warning. Fixture: an absent store, and a
+// TestOpenServe_SettleLogsNoWarning: a create and a migration each settle
+// the store once, and the loop's one re-entry to open the settled store
+// is not a second settle, so neither logs the settling-again warning. Fixture: an absent store, and a
 // store at version 2 that holds a job row, so the migration settles
 // real work.
 func TestOpenServe_SettleLogsNoWarning(t *testing.T) {
@@ -1120,10 +1249,6 @@ func TestOpenServe_SettleLogsNoWarning(t *testing.T) {
 		{name: "migrate", setup: func(t *testing.T, stateDir string) {
 			plantJob(t, buildStore(t, stateDir, 2).dbPath)
 		}},
-		{name: "reconcile_pending", setup: func(t *testing.T, stateDir string) {
-			l := buildStore(t, stateDir, 2)
-			plantIntent(t, l, testIntent(intentReconcilePending))
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1132,7 +1257,6 @@ func TestOpenServe_SettleLogsNoWarning(t *testing.T) {
 
 			var logs bytes.Buffer
 			opts := serveOpts(slog.New(slog.NewTextHandler(&logs, nil)))
-			opts.Reconcile = (&recordingReconciler{report: []byte("ok\n")}).reconcile
 			h, err := OpenServe(context.Background(), stateDir, opts)
 			if err != nil {
 				t.Fatalf("OpenServe: %v", err)

@@ -133,7 +133,7 @@ func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction f
 	case !info.IsDir():
 		return picturesSync{}, fail(codePicturesUnreadable, "pictures leaf %s is not a directory: its mode is %v", leaf, info.Mode())
 	}
-	if err := refuseSymlinks(leaf, "back up the pictures"); err != nil {
+	if err := refuseSymlinks(leaf); err != nil {
 		return picturesSync{}, fail(codePicturesUnreadable, "%v", err)
 	}
 	files, err := countPictures(leaf)

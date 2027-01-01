@@ -34,8 +34,8 @@ var errReadOnly = errors.New("store read-only")
 // A Handle is an open store: the write pool's one connection, the read
 // pool, and the store lock its mode's open holds until [Handle.Close].
 // [OpenWrite] and [OpenServe] return a handle that holds the store
-// lock. [RestoreSession.OpenRead] returns one that holds none, since the
-// session's own lock covers it, and such a handle refuses
+// lock. [Handle.ReadSnapshot] passes one that holds none, since it reads a
+// copy outside any state directory, and such a handle refuses
 // [Handle.TakeKindLease]. It is safe for concurrent use by multiple
 // goroutines.
 type Handle struct {
@@ -51,7 +51,7 @@ type Handle struct {
 
 	// lock is the store lock a mode's open holds for the handle's
 	// life, or nil for a handle that holds none, such as
-	// [RestoreSession.OpenRead]'s.
+	// [Handle.ReadSnapshot]'s.
 	lock *storeLock
 
 	// busyTimeout is the busy timeout the handle opened with, which

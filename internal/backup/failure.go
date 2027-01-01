@@ -1,7 +1,6 @@
 package backup
 
 import (
-	"errors"
 	"fmt"
 )
 
@@ -49,13 +48,3 @@ func (f *failure) Error() string { return f.message }
 
 // FailureCode returns the stable code a job record carries for f.
 func (f *failure) FailureCode() string { return f.code }
-
-// codeErr prefixes err's text with its failure code when it carries
-// one, so an operator reading a restore's error sees the code a job
-// record would carry.
-func codeErr(err error) error {
-	if f, ok := errors.AsType[*failure](err); ok {
-		return fmt.Errorf("%s: %w", f.code, err)
-	}
-	return err
-}

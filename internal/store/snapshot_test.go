@@ -921,3 +921,19 @@ func TestReadBackupCopy(t *testing.T) {
 		t.Errorf("staging/ holds %q, want %q", got, staged)
 	}
 }
+
+// TestCopyInto_ExactVersion: backup's copy keeps exact equality, so a
+// store one version below the version the copy wants is refused.
+func TestCopyInto_ExactVersion(t *testing.T) {
+	src := buildStore(t, t.TempDir(), binaryHead-1).dbPath
+	db, err := openMaintenanceConn(src, openBusy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	staged := filepath.Join(t.TempDir(), "copy.db")
+	precreateFile(t, staged)
+
+	err = copyInto(context.Background(), db, staged, openBusy, binaryHead)
+	assertErrNames(t, err, staged, "copy at version 23, want 24")
+}

@@ -176,8 +176,8 @@ func TestLoadConfig_StagingFixtures(t *testing.T) {
 
 // TestNestedStagingRefusedByEveryVerb proves each verb that loads the
 // wall loads it through loadConfig: the library tree is what backup
-// syncs and restore refuses to fill, so the nesting rule must hold at
-// every one of them, not only serve.
+// syncs, so the nesting rule must hold at every one of them, not only
+// serve.
 func TestNestedStagingRefusedByEveryVerb(t *testing.T) {
 	environ := serveAuthEnviron(t)
 	library := environValue(environ, "DUBPLATE_LIBRARY_ROOT")
@@ -193,9 +193,6 @@ func TestNestedStagingRefusedByEveryVerb(t *testing.T) {
 		},
 		"backup": func() error {
 			return runBackup(context.Background(), nested, reg, io.Discard, io.Discard)
-		},
-		"restore": func() error {
-			return runRestore(context.Background(), nested, reg, restoreFlags{fromFile: "x.db"}, io.Discard, io.Discard)
 		},
 		"member": func() error {
 			return rootFor(nested, reg, io.Discard, io.Discard, "member", "list").Execute()

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -325,109 +324,5 @@ func TestPrepareServe_MigrationWaitReachesTheOpen(t *testing.T) {
 	}
 	if got := preMigrateCopies(t, stateDir); len(got) != 0 {
 		t.Errorf("a refused start wrote copies %q, want none", got)
-	}
-}
-
-// TestPrepareServe_ReconcilePending finishes a restore the way serve
-// does: a real restore from a file one version below the binary leaves a
-// reconcile_pending record, which this test then gives a library half
-// naming a root other than the configured one. The start migrates the
-// store, writes the report into the leaf with restore's head over the
-// record's root, and removes the record. Fixture: the restored store,
-// cut to version 4, holds a collection at main and no track, since 0012
-// drops any track a store older than it holds. The configured root's
-// tree holds main/a.flac and the record's root main/other.flac, so the
-// report lists main/other.flac as without a track only when the walk
-// read the record's root.
-func TestPrepareServe_ReconcilePending(t *testing.T) {
-	configured := t.TempDir()
-	recorded := t.TempDir()
-	for _, p := range []string{filepath.Join(configured, "main", "a.flac"), filepath.Join(recorded, "main", "other.flac")} {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte("audio"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	srcDir := t.TempDir()
-	src := olderStore(t, srcDir, 4)
-	execStoreSQL(t, src, `
-INSERT INTO users (id, address, display_name, username, created_at, updated_at)
-VALUES (X'01010101010101010101010101010101', 'owner@example.org', 'Owner', 'owner', 1, 1);
-INSERT INTO collections (id, name, root_path, owner, visibility, writer)
-VALUES (X'02020202020202020202020202020202', 'main', CAST('main' AS BLOB), X'01010101010101010101010101010101', 'group', 'server')`)
-
-	environ := replaceKey(serveAuthEnviron(t), "DUBPLATE_LIBRARY_ROOT", configured)
-	stateDir := environValue(environ, "DUBPLATE_STATE_DIR")
-	code, err := restoreRunFor(context.Background(), environ, restoreFlags{fromFile: src}, &bytes.Buffer{}, &bytes.Buffer{})
-	if code != 0 {
-		t.Fatalf("restore exit = %d, want 0; error: %v", code, err)
-	}
-	addLibraryHalf(t, filepath.Join(stateDir, "store", "restore-intent"), recorded)
-
-	shell, err := buildServeShellWithLogger(t, environ, discardTestLogger())
-	if err != nil || shell == nil {
-		t.Fatalf("prepare = %v, %v, want a shell", shell, err)
-	}
-	r := storeReport(t, stateDir)
-	if r.State != store.StateCurrent {
-		t.Fatalf("store after prepare = %v (%s), want current", r.State, r.Reason)
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, "store", "restore-intent")); !os.IsNotExist(err) {
-		t.Errorf("restore-intent record after prepare: %v, want it removed", err)
-	}
-
-	reports, err := filepath.Glob(filepath.Join(stateDir, "store", "restore-report-*.txt"))
-	if err != nil || len(reports) != 1 {
-		t.Fatalf("reports = %q, %v, want exactly one", reports, err)
-	}
-	stamp := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(reports[0]), "restore-report-"), ".txt")
-	body, err := os.ReadFile(reports[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(body)
-	if want := "restore " + stamp + "\nsource: file " + src + "\n"; !strings.HasPrefix(text, want) {
-		t.Errorf("report head = %q, want it to start with %q", text, want)
-	}
-	resolved, err := filepath.EvalSymlinks(recorded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"library root: " + resolved + "\n", "files without a track:\n  main/other.flac\n"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("report %q, want it to hold %q", text, want)
-		}
-	}
-	if strings.Contains(text, "main/a.flac") {
-		t.Errorf("report %q names the configured root's file, want only the record's root walked", text)
-	}
-	if strings.Contains(text, "the users table is empty: run member import") {
-		t.Errorf("report %q names a member import verb that does not exist", text)
-	}
-}
-
-// addLibraryHalf rewrites the restore-intent record at path to owe the
-// library half under root, leaving every other field as restore wrote
-// it.
-func addLibraryHalf(t *testing.T, path, root string) {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec map[string]any
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		t.Fatalf("parse the record: %v", err)
-	}
-	rec["library_root"], rec["into_nonempty"] = root, false
-	out, err := json.Marshal(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, out, 0o600); err != nil {
-		t.Fatal(err)
 	}
 }

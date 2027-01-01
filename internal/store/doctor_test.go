@@ -27,8 +27,8 @@ func TestReportRow(t *testing.T) {
 		},
 		{
 			name:       "restore in progress",
-			report:     Report{State: StateRestoreInProgress, Reason: "restore-intent record /state/store/restore-intent (state swap): finish the restore with restore --resume"},
-			wantStatus: "restore in progress: restore-intent record /state/store/restore-intent (state swap): finish the restore with restore --resume",
+			report:     Report{State: StateRestoreInProgress, Reason: "/state/store/restore-intent marks a restore that never finished"},
+			wantStatus: "restore in progress: /state/store/restore-intent marks a restore that never finished",
 			wantFailed: true,
 		},
 		{
@@ -150,49 +150,24 @@ func TestStoreRow_EndToEnd(t *testing.T) {
 	})
 }
 
-// TestStoreRow_RestoreIntent is the store row's render of each
-// restore-intent record state through the real inspect mode: every
-// state fails the row, a reconcile_pending record names serve, every
-// other state names restore --resume, and a record inspect cannot read
-// names why. Each record is written by hand in the record's JSON form.
+// TestStoreRow_RestoreIntent is the store row's render of a leftover
+// restore-intent file through the real inspect mode: the row fails, and
+// its status names the file and the runbook.
 func TestStoreRow_RestoreIntent(t *testing.T) {
-	record := func(state, library string) string {
-		return `{"format": 1, "state": "` + state + `", "stamp": "20260925T120000.000000Z",
-"remote": "remote:dubplate", "snapshot": "20260924T030000.000000Z",
-"incoming": "restore-20260925T120000.000000Z.db", "pre_restore": "pre-restore-20260925T120000.000000Z.db",
-"discard_current": false, ` + library + `"version": 2}`
+	stateDir := t.TempDir()
+	buildZeroByteStoreLeaf(t, stateDir)
+	path := filepath.Join(stateDir, "store", "restore-intent")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name   string
-		body   string
-		detail string
-	}{
-		{name: "swap", body: record("swap", ""), detail: "(state swap): finish the restore with restore --resume"},
-		{name: "library", body: record("library", `"library_root": "/srv/music", "into_nonempty": false, `), detail: "(state library): finish the restore with restore --resume"},
-		{name: "reconcile", body: record("reconcile", ""), detail: "(state reconcile): finish the restore with restore --resume"},
-		{name: "reconcile_pending", body: record("reconcile_pending", ""), detail: "(state reconcile_pending): start serve to finish the restore"},
-		{name: "retired reconcile-pending", body: record("reconcile-pending", ""), detail: "(state reconcile_pending): start serve to finish the restore"},
-		{name: "unreadable", body: "", detail: "is unreadable: the record is empty: finish the restore with restore --resume"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			stateDir := t.TempDir()
-			buildZeroByteStoreLeaf(t, stateDir)
-			path := filepath.Join(stateDir, "store", "restore-intent")
-			if err := os.WriteFile(path, []byte(tt.body), 0o600); err != nil {
-				t.Fatal(err)
-			}
 
-			row, report := Doctor(context.Background(), []string{"DUBPLATE_STATE_DIR=" + stateDir})
-			status, failed := row.Status, row.Failed
-			want := "restore in progress: restore-intent record " + path + " " + tt.detail
-			if status != want {
-				t.Errorf("Doctor() status = %q, want %q", status, want)
-			}
-			if !failed || report.State != StateRestoreInProgress {
-				t.Errorf("Doctor() failed, report.State = %v, %v, want true, %v", failed, report.State, StateRestoreInProgress)
-			}
-		})
+	row, report := Doctor(context.Background(), []string{"DUBPLATE_STATE_DIR=" + stateDir})
+	want := "restore in progress: " + path + ` marks a restore that never finished: follow the restore steps under "Backup" in docs/server-runbook.md`
+	if row.Status != want {
+		t.Errorf("Doctor() status = %q, want %q", row.Status, want)
+	}
+	if !row.Failed || report.State != StateRestoreInProgress {
+		t.Errorf("Doctor() failed, report.State = %v, %v, want true, %v", row.Failed, report.State, StateRestoreInProgress)
 	}
 }
 

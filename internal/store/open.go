@@ -18,14 +18,8 @@ const holdersLogInterval = 5 * time.Second
 // logs while another process holds the lock.
 const holdersLogMsg = "store lock held by another process; waiting"
 
-// A Reconciler produces the reconciliation report of a restore that
-// left its store below the binary's version, from the restore's stamp
-// and source, on h, a handle at the binary's version that is valid
-// only for the call.
-type Reconciler func(ctx context.Context, h *Handle, stamp string, in RestoreIntent) (report []byte, err error)
-
-// ServeOptions carries serve mode's thresholds and its reconciler, each
-// the caller's: the store reads no environment.
+// ServeOptions carries serve mode's thresholds, each the caller's: the
+// store reads no environment.
 type ServeOptions struct {
 	// BusyTimeout bounds how long a statement waits on another
 	// connection's lock inside SQLite. It must be at least one
@@ -48,15 +42,6 @@ type ServeOptions struct {
 	// Logger receives the lock holders during a wait, and a warning for
 	// a FUSE filesystem. It must not be nil.
 	Logger *slog.Logger
-
-	// Reconcile finishes a restore that left its store below the
-	// binary's version. Serve calls it once the store is migrated, on
-	// a handle at the binary's version, with the record's stamp and
-	// source, and writes the report it returns into the leaf before
-	// removing the restore-intent record. A nil Reconcile refuses such
-	// a store; an error refuses it too, leaving the record for the
-	// next start.
-	Reconcile Reconciler
 }
 
 // OpenWrite opens the store under stateDir in write mode, holding its
@@ -65,9 +50,9 @@ type ServeOptions struct {
 // removes a staging file: a live backup may be staging under its own
 // shared lock. It refuses an absent store naming "start serve first",
 // a leaf serve has not finished creating, a store at any version but
-// the binary's, and a leaf holding a restore-intent record, which it
-// reads again once it holds the lock, since a restore may write one
-// while this open waits. ctx bounds the wait for the lock.
+// the binary's, and a leaf holding a restore-intent file, which it looks
+// for again once it holds the lock, since an older binary's restore may
+// write one while this open waits. ctx bounds the wait for the lock.
 //
 // The handle takes no lease of its own; a caller that runs jobs takes
 // one with [Handle.TakeInstanceLease].
@@ -81,8 +66,8 @@ func OpenWrite(ctx context.Context, stateDir string, busyTimeout time.Duration) 
 	if err != nil {
 		return nil, err
 	}
-	if ls.intent != nil {
-		return nil, ls.intent.refusal(l)
+	if err := l.checkIntent(); err != nil {
+		return nil, err
 	}
 	if !ls.exists {
 		return nil, noStore(l)
@@ -102,7 +87,6 @@ func OpenWrite(ctx context.Context, stateDir string, busyTimeout time.Duration) 
 	if err != nil {
 		return nil, fmt.Errorf("open store for writing: %w", err)
 	}
-	// A restore may have written its record while this open waited.
 	if err := l.checkIntent(); err != nil {
 		return nil, errors.Join(err, lock.release())
 	}
@@ -143,20 +127,15 @@ func writeRefusal(l leaf, c dbClass, head int) error {
 // OpenServe opens the store under stateDir in serve mode, the one mode
 // that creates or migrates a store, and returns a handle at the
 // binary's version holding the lock shared until it closes. It refuses
-// opts without a Logger before it touches any file.
-//
-// Serve accepts one restore-intent record, reconcile_pending, and
-// refuses every other. Beside that record, under the exclusive lock,
-// it migrates the store, calls opts.Reconcile, writes the report into
-// the leaf as restore-report-<stamp>.txt, and removes the record
-// before it opens the store.
+// opts without a Logger before it touches any file, and a leaf holding a
+// restore-intent file before it changes one.
 //
 // flock(2) does not convert a lock atomically: "the existing lock is
 // first removed, and then a new lock is established", and another
 // process's pending request may be granted between the two. So serve
 // holds no connection across a conversion, and after taking the lock
-// exclusively it reads the store afresh, since a restore may have
-// replaced it in the gap. Each wait for the lock, shared or exclusive,
+// exclusively it reads the store afresh, since another process may have
+// changed it in the gap. Each wait for the lock, shared or exclusive,
 // is bounded by opts.MigrationWait and logs the holders.
 func OpenServe(ctx context.Context, stateDir string, opts ServeOptions) (*Handle, error) {
 	if opts.Logger == nil {
@@ -171,8 +150,8 @@ func OpenServe(ctx context.Context, stateDir string, opts ServeOptions) (*Handle
 	if err != nil {
 		return nil, err
 	}
-	if ls.intent != nil && ls.intent.State != intentReconcilePending {
-		return nil, ls.intent.refusal(l)
+	if err := l.checkIntent(); err != nil {
+		return nil, err
 	}
 	if !ls.complete {
 		if err := l.create(stateDir); err != nil {
@@ -204,8 +183,7 @@ func OpenServe(ctx context.Context, stateDir string, opts ServeOptions) (*Handle
 		}
 		if settled > 0 {
 			// A settled store opens on the next pass unless another
-			// process replaced it or recorded a restore after the
-			// exclusive lock was released.
+			// process replaced it after the exclusive lock was released.
 			opts.Logger.Warn("store changed after it was settled; settling again", "settled", settled)
 		}
 		if err := errors.Join(settle(ctx, l, files, opts), lock.release()); err != nil {
@@ -218,11 +196,9 @@ func OpenServe(ctx context.Context, stateDir string, opts ServeOptions) (*Handle
 // openShared is serve mode's read under the shared lock. It returns a
 // handle, holding no lock of its own, on a store at the binary's
 // version, and nil for every store that needs settle's work under the
-// exclusive lock. A restore-intent record always needs it, one a
-// restore wrote while serve waited for this lock included.
+// exclusive lock.
 func openShared(ctx context.Context, l leaf, files []migration, opts ServeOptions) (*Handle, error) {
-	recorded, err := pathExists(l.restoreIntentPath)
-	if err != nil || recorded {
+	if err := l.checkIntent(); err != nil {
 		return nil, err
 	}
 	c, err := classify(ctx, l, opts.BusyTimeout, files)
@@ -240,21 +216,12 @@ func openShared(ctx context.Context, l leaf, files []migration, opts ServeOption
 }
 
 // settle is serve mode's work under the exclusive lock. It re-reads
-// the leaf, refusing every restore-intent record but a
-// reconcile_pending one, removes staging leftovers, and then creates,
-// completes an interrupted create of, or migrates the store. Beside a
-// reconcile_pending record it then finishes the restore. It closes
-// every connection it opens.
+// the leaf, refusing a restore-intent file, removes staging leftovers,
+// and then creates, completes an interrupted create of, or migrates the
+// store. It closes every connection it opens.
 func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (err error) {
-	rec, err := l.readIntent()
-	if err != nil {
+	if err := l.checkIntent(); err != nil {
 		return err
-	}
-	if rec != nil && rec.State != intentReconcilePending {
-		return rec.refusal(l)
-	}
-	if rec != nil && opts.Reconcile == nil {
-		return refusal(StateRestoreInProgress, "restore-intent record %s (state %s): serve has no reconciler to finish the restore", l.restoreIntentPath, rec.State)
 	}
 	c, err := classify(ctx, l, opts.BusyTimeout, files)
 	if err != nil {
@@ -264,14 +231,11 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 	if c.kind == dbStore && c.version > head {
 		return newerStore(l, c.version, head)
 	}
-	if rec != nil && c.kind != dbStore {
-		return refusal(StateRefused, "restore-intent record %s (state %s) names a restored store, but %s holds none", l.restoreIntentPath, rec.State, l.dbPath)
-	}
 	if err := clearStaging(l.stagingDir); err != nil {
 		return err
 	}
 	switch {
-	case c.kind == dbStore && c.version == head && rec == nil:
+	case c.kind == dbStore && c.version == head:
 		return nil
 	case c.kind == dbAbsent:
 		if err := preCreate(l.dbPath); err != nil {
@@ -284,26 +248,5 @@ func settle(ctx context.Context, l leaf, files []migration, opts ServeOptions) (
 		return err
 	}
 	defer func() { err = errors.Join(err, h.Close()) }()
-	if err := migrate(ctx, h, l, files, migrateOptions{busyTimeout: opts.BusyTimeout, keep: opts.Keep, backup: opts.Backup}); err != nil {
-		return err
-	}
-	if rec == nil {
-		return nil
-	}
-	return finishRestore(ctx, l, h, *rec, opts.Reconcile)
-}
-
-// finishRestore runs reconcile on h, the migrated store a
-// reconcile_pending record left, writes the report it returns into the
-// leaf, and only then removes the record, so a failure at any step
-// leaves the record for the next start to retry.
-func finishRestore(ctx context.Context, l leaf, h *Handle, rec intentRecord, reconcile Reconciler) error {
-	report, err := reconcile(ctx, h, rec.Stamp, rec.RestoreIntent)
-	if err != nil {
-		return fmt.Errorf("reconcile the restored store %s: %w", l.dbPath, err)
-	}
-	if err := l.writeReport(rec.Stamp, report); err != nil {
-		return fmt.Errorf("write the reconciliation report: %w", err)
-	}
-	return l.removeIntent()
+	return migrate(ctx, h, l, files, migrateOptions{busyTimeout: opts.BusyTimeout, keep: opts.Keep, backup: opts.Backup})
 }
