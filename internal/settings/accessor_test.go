@@ -217,9 +217,6 @@ func TestAccessor_TypedReads(t *testing.T) {
 	if got, err := acc.Duration(ctx, retentionSetting); err != nil || got != 720*time.Hour {
 		t.Errorf("Duration = %v, %v, want 720h", got, err)
 	}
-	if got, err := acc.Float(ctx, guard); err != nil || got != 0.75 {
-		t.Errorf("Float = %v, %v, want 0.75", got, err)
-	}
 	if got, err := acc.Int(ctx, keepSetting("14")); err != nil || got != 14 {
 		t.Errorf("Int = %v, %v, want the default 14", got, err)
 	}

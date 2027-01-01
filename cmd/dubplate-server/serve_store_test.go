@@ -121,7 +121,7 @@ func TestPrepareServe_StoreAtStart(t *testing.T) {
 			},
 		},
 		{
-			name: "older, an env-seed keep row of 1, two copies, backup off",
+			name: "older, an env-seed keep row of 1, two copies",
 			setup: func(t *testing.T, stateDir string) {
 				path := olderStore(t, stateDir, 4)
 				plantJobRow(t, path)
@@ -132,7 +132,7 @@ func TestPrepareServe_StoreAtStart(t *testing.T) {
 			wantCopies: []string{"pre-migrate-v4.db"},
 		},
 		{
-			name: "older, no keep row, copies v1 to v3, backup off",
+			name: "older, no keep row, copies v1 to v3",
 			setup: func(t *testing.T, stateDir string) {
 				path := olderStore(t, stateDir, 4)
 				plantJobRow(t, path)

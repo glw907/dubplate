@@ -63,10 +63,6 @@ type migrateOptions struct {
 	// opens beyond h's own pools.
 	busyTimeout time.Duration
 
-	// backup reports whether remote backup is on. With it off, the
-	// runner prunes pre-migration copies after a migration.
-	backup bool
-
 	// keep is how many pre-migration copies survive a prune. It must
 	// be at least 1, so a prune never deletes the copy just taken.
 	keep int
@@ -140,10 +136,8 @@ func migrate(ctx context.Context, h *Handle, l leaf, files []migration, opts mig
 			return fmt.Errorf("migrate %s: %w", h.path, err)
 		}
 	}
-	if !opts.backup {
-		if err := pruneSnapshots(l.snapshotsDir, opts.keep); err != nil {
-			return fmt.Errorf("migrate %s: %w", h.path, err)
-		}
+	if err := pruneSnapshots(l.snapshotsDir, opts.keep); err != nil {
+		return fmt.Errorf("migrate %s: %w", h.path, err)
 	}
 	return nil
 }

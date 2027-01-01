@@ -38,7 +38,7 @@ type body func(ctx context.Context, progress func(phase string) error) (final st
 
 // A binder makes a job's body once the runner holds its kind lease
 // and has minted its record id.
-type binder func(kl *store.KindLease, jobID id.ID) body
+type binder func(jobID id.ID) body
 
 // coded is implemented by a body error that names its own failure
 // code. Any other error is recorded as [jobErrorCode].

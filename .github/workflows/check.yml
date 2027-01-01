@@ -42,8 +42,6 @@ jobs:
       PIN_GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
       PIN_VALE_VERSION: 3.32.0
       PIN_VALE_SHA256: 2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252
-      PIN_RCLONE_VERSION: 1.76.1
-      PIN_RCLONE_SHA256: 76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
       PIN_LIBXML2_VERSION: 2.15.4
       PIN_LIBXML2_SHA256: 98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
     steps:
@@ -78,7 +76,6 @@ jobs:
             local dir="$dl/${1}.d"
             mkdir -p "$dir"
             case "$1" in
-              *.zip) unzip -q "$dl/$1" -d "$dir" ;;
               *) tar -xf "$dl/$1" -C "$dir" ;;
             esac
             find "$dir" -type f -name "$2" -exec install -m 0755 {} "$bin/$2" \;
@@ -99,9 +96,6 @@ jobs:
           a=vale_${PIN_VALE_VERSION}_Linux_64-bit.tar.gz
           fetch "$gh_release/errata-ai/vale/releases/download/v${PIN_VALE_VERSION}/$a" "$PIN_VALE_SHA256" "$a"
           unpack "$a" vale
-          a=rclone-v${PIN_RCLONE_VERSION}-linux-amd64.zip
-          fetch "$gh_release/rclone/rclone/releases/download/v${PIN_RCLONE_VERSION}/$a" "$PIN_RCLONE_SHA256" "$a"
-          unpack "$a" rclone
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Install ffmpeg
@@ -139,7 +133,6 @@ jobs:
           ruff --version
           gitleaks version
           vale --version
-          rclone version
 
       - name: Install web dependencies
         run: npm ci --prefix web

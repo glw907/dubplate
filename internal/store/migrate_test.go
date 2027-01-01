@@ -60,9 +60,7 @@ func withSecond(src fstest.MapFS, name, body string) fstest.MapFS {
 	return out
 }
 
-// defaultOpts keeps production's default, backup off, so a migration
-// prunes to keep. A row that needs no prune sets opts.backup = true by
-// name.
+// defaultOpts prunes to keep, as production does.
 func defaultOpts() migrateOptions {
 	return migrateOptions{busyTimeout: migrateBusy, keep: 2}
 }

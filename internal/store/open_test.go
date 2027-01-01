@@ -206,44 +206,29 @@ func quietWrite(t *testing.T, stateDir string) (*Handle, error) {
 	return h, err
 }
 
-// TestOpenServe_BackupFieldControlsPruneOnMigrate is Task 1S's proof
-// that settle passes ServeOptions.Backup through to the migration
-// runner unchanged: with it off, the runner prunes pre-migration
-// copies to keep after the migration it runs; with it on, it prunes
-// nothing. Fixture: a store one version back from head, with two
-// pre-migration copies already planted in snapshots/, keep 1.
-func TestOpenServe_BackupFieldControlsPruneOnMigrate(t *testing.T) {
-	tests := []struct {
-		name   string
-		backup bool
-		want   int
-	}{
-		{name: "off prunes to keep", backup: false, want: 1},
-		{name: "on keeps every copy", backup: true, want: 3},
+// TestOpenServe_PrunesToKeepOnMigrate: settle passes ServeOptions.Keep
+// through to the migration, which prunes the pre-migration copies to it.
+// The store is one version back from head with two copies planted beside
+// it, and the migration takes a third.
+func TestOpenServe_PrunesToKeepOnMigrate(t *testing.T) {
+	stateDir := t.TempDir()
+	l := buildStore(t, stateDir, binaryHead-1)
+	for _, name := range []string{"pre-migrate-v1.db", "pre-migrate-v99.db"} {
+		if err := os.WriteFile(filepath.Join(l.snapshotsDir, name), []byte("planted"), 0o600); err != nil {
+			t.Fatalf("plant %s: %v", name, err)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			stateDir := t.TempDir()
-			l := buildStore(t, stateDir, binaryHead-1)
-			for _, name := range []string{"pre-migrate-v1.db", "pre-migrate-v99.db"} {
-				if err := os.WriteFile(filepath.Join(l.snapshotsDir, name), []byte("planted"), 0o600); err != nil {
-					t.Fatalf("plant %s: %v", name, err)
-				}
-			}
 
-			opts := serveOpts(slog.New(slog.DiscardHandler))
-			opts.Keep = 1
-			opts.Backup = tt.backup
-			h, err := OpenServe(context.Background(), stateDir, opts)
-			if err != nil {
-				t.Fatalf("OpenServe: %v", err)
-			}
-			t.Cleanup(func() { _ = h.Close() })
+	opts := serveOpts(slog.New(slog.DiscardHandler))
+	opts.Keep = 1
+	h, err := OpenServe(context.Background(), stateDir, opts)
+	if err != nil {
+		t.Fatalf("OpenServe: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
 
-			if got := len(listDir(t, l.snapshotsDir)); got != tt.want {
-				t.Errorf("snapshots = %d, want %d", got, tt.want)
-			}
-		})
+	if got, want := listDir(t, l.snapshotsDir), []string{"pre-migrate-v99.db"}; !slices.Equal(got, want) {
+		t.Errorf("snapshots = %q, want %q", got, want)
 	}
 }
 
@@ -337,11 +322,11 @@ func TestOpenWrite_AbsentCreatesNothing(t *testing.T) {
 
 // TestOpenWrite_Current opens a current store, holding the lock shared
 // and carrying the binary's version, and leaves a planted staging file
-// alone: a live backup may be staging under its own shared lock.
+// alone: a live snapshot may be staging under its own shared lock.
 func TestOpenWrite_Current(t *testing.T) {
 	stateDir := t.TempDir()
 	l := buildStore(t, stateDir, binaryHead)
-	planted := filepath.Join(l.stagingDir, "backup-in-flight.db")
+	planted := filepath.Join(l.stagingDir, "in-flight.db")
 	if err := os.WriteFile(planted, []byte("staged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -874,38 +859,6 @@ func TestLostDatabaseNamesTheRunbook(t *testing.T) {
 			t.Errorf("user_version = %d, want %d", got, binaryHead)
 		}
 	})
-}
-
-// TestOpenServe_LostDatabaseBesideBackupRef: once a backup has deleted
-// every local copy, its reference is the leaf's one memory that a store
-// existed, so serve refuses to create a store where the database file
-// has gone, naming the reference and the runbook, and
-// creates nothing.
-func TestOpenServe_LostDatabaseBesideBackupRef(t *testing.T) {
-	stateDir := currentStore(t)
-	h := writeHandle(t, stateDir)
-	if err := h.WriteBackupRef("20260924T120000.000000Z", "remote:path"); err != nil {
-		t.Fatalf("WriteBackupRef: %v", err)
-	}
-	if err := h.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	l := newLeaf(stateDir)
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		if err := os.Remove(l.dbPath + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	if got, want := listDir(t, l.snapshotsDir), []string{"backup-20260924T120000.000000Z.ref"}; !slices.Equal(got, want) {
-		t.Fatalf("snapshots = %q, want only the reference %q", got, want)
-	}
-	before := treeListing(t, l.root)
-
-	_, err := quietServe(t, stateDir)
-	assertErrNames(t, err, filepath.Join(l.snapshotsDir, "backup-20260924T120000.000000Z.ref"), "docs/server-runbook.md")
-	if after := treeListing(t, l.root); !slices.Equal(after, before) {
-		t.Errorf("leaf changed:\nbefore %q\nafter  %q", before, after)
-	}
 }
 
 // TestOpenServe_CreatesAt0600 is spec criterion 16's third part: under

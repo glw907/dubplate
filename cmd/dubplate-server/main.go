@@ -8,7 +8,6 @@
 //   - serve: run the HTTP server
 //   - member: manage the group's members
 //   - settings reset: return a setting the store holds to its default
-//   - backup: snapshot the library database and sync it to remote storage
 //   - snapshot: copy the database and the pictures into a folder while
 //     the server runs
 //   - folder-admit: hand the albums of a folder on disk to the running
@@ -28,7 +27,6 @@ import (
 
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/ops/admin"
@@ -73,8 +71,7 @@ func run(cmd *cobra.Command) int {
 const storeWait = 30 * time.Second
 
 const (
-	exitUnavailable = 69  // EX_UNAVAILABLE: backup integration is disabled
-	exitTempFail    = 75  // EX_TEMPFAIL: another backup or snapshot holds the lock
+	exitTempFail    = 75  // EX_TEMPFAIL: another snapshot or folder-admit holds its lease
 	exitInterrupted = 130 // 128+SIGINT: canceled by a signal or another process
 )
 
@@ -107,7 +104,6 @@ func newProductionRegistry() *config.Registry {
 	serve.Register(reg)
 	store.Register(reg)
 	webapp.Register(reg)
-	backup.Register(reg)
 	serve.RegisterTrustedProxy(reg)
 	admin.Register(reg)
 	intake.Register(reg)
@@ -155,7 +151,6 @@ func newRootCmd(environ []string, reg *config.Registry) *cobra.Command {
 		newServeCmd(environ, reg),
 		newMemberCmd(environ, reg),
 		newSettingsCmd(environ, reg),
-		newBackupCmd(environ, reg),
 		newSnapshotCmd(environ, reg),
 		newFolderAdmitCmd(environ, reg),
 		newUnidecodeCmd(environ),

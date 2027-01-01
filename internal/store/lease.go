@@ -18,8 +18,8 @@ import (
 var ErrLeaseBusy = errors.New("lease busy")
 
 // errNoStoreLock is wrapped by the error [Handle.TakeKindLease] returns
-// on a handle that holds no store lock: a kind lease there would have
-// no store lock for [KindLease.DupFiles] to hand a child.
+// on a handle that holds no store lock: a job there would run with
+// nothing to keep serve from migrating the store under it.
 var errNoStoreLock = errors.New("handle holds no store lock")
 
 // kindLeasePrefix frames a kind lease's file name in leases/.
@@ -155,10 +155,6 @@ func validKind(s string) bool {
 // [Handle.TakeKindLease] until [KindLease.Release].
 type KindLease struct {
 	file *os.File
-
-	// store is the store lock of the handle the lease was taken
-	// through, which DupFiles duplicates and never closes.
-	store *storeLock
 }
 
 // TakeKindLease locks leases/kind-<kind> exclusively without waiting,
@@ -190,38 +186,14 @@ func (h *Handle) TakeKindLease(kind string) (*KindLease, error) {
 		}
 		return nil, fmt.Errorf("lock kind lease %s: %w", path, err)
 	}
-	return &KindLease{file: f, store: h.lock}, nil
+	return &KindLease{file: f}, nil
 }
 
-// Release closes l's file, which releases the lease unless a duplicate
-// from [KindLease.DupFiles] is still open somewhere. The file stays in
+// Release closes l's file, which releases the lease. The file stays in
 // leases/ for the kind's next job.
 func (l *KindLease) Release() error {
 	if err := l.file.Close(); err != nil {
 		return fmt.Errorf("release kind lease %s: %w", l.file.Name(), err)
 	}
 	return nil
-}
-
-// DupFiles returns duplicates of l's descriptor and of its handle's
-// store-lock descriptor, in that order, for a child process's
-// [os/exec.Cmd.ExtraFiles]. flock(2) ties a lock to an open file
-// description, which a duplicate shares, so a child that inherits both
-// keeps the kind lease and the store lock held until it exits, even
-// after this process closes every descriptor of its own.
-//
-// Each duplicate is close-on-exec, so no exec but one that names it in
-// ExtraFiles inherits it. The caller owns the duplicates and closes
-// them; closing them releases neither lock while l and its handle stay
-// open.
-func (l *KindLease) DupFiles() ([]*os.File, error) {
-	kind, err := dupCloexec(l.file)
-	if err != nil {
-		return nil, err
-	}
-	store, err := dupCloexec(l.store.file)
-	if err != nil {
-		return nil, errors.Join(err, kind.Close())
-	}
-	return []*os.File{kind, store}, nil
 }

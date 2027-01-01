@@ -127,9 +127,9 @@ func classifyOpen(ctx context.Context, l leaf, busyTimeout time.Duration, files 
 }
 
 // besideCopy returns kind for a database that is absent or an
-// interrupted create, unless snapshots/ holds a copy or a backup
-// reference, in which case it refuses naming the newest and the runbook
-// section on bringing its store back.
+// interrupted create, unless snapshots/ holds a copy, in which case it
+// refuses naming the newest and the runbook section on bringing its
+// store back.
 func (l leaf) besideCopy(kind dbKind) (dbClass, error) {
 	name, err := newestCopy(l.snapshotsDir)
 	if err != nil {
@@ -139,8 +139,5 @@ func (l leaf) besideCopy(kind dbKind) (dbClass, error) {
 		return dbClass{kind: kind}, nil
 	}
 	p := filepath.Join(l.snapshotsDir, name)
-	if isBackupRef(name) {
-		return dbClass{}, refusal(StateRefused, "%s holds no store, but the backup reference %s exists: restore that backup by \"Backup\" in docs/server-runbook.md", l.dbPath, p)
-	}
 	return dbClass{}, refusal(StateRefused, "%s holds no store, but a copy %s exists: restore it by \"Backup\" in docs/server-runbook.md", l.dbPath, p)
 }

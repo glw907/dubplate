@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,18 +15,10 @@ import (
 	"github.com/glw907/dubplate/internal/store"
 )
 
-// testBackupBusy is every backup test store's busy timeout.
+// testBackupBusy is every test store's busy timeout.
 const testBackupBusy = 5 * time.Second
 
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "rclone" {
-		os.Exit(backupStandIn(os.Args[1:]))
-	}
-	if os.Getenv(backupVerbChildEnv) != "" {
-		root := newRootCmd(os.Environ(), newProductionRegistry())
-		root.SetArgs([]string{"backup"})
-		os.Exit(run(root))
-	}
 	refused := guardNetwork()
 	code := m.Run()
 	if refused.Load() {

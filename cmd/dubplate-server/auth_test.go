@@ -195,7 +195,6 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 		{"member demote", []string{"member", "demote", "a@example.test"}},
 		{"member list", []string{"member", "list"}},
 		{"settings reset", []string{"settings", "reset", "DUBPLATE_JOB_RETENTION"}},
-		{"backup", []string{"backup"}},
 		{"folder-admit", []string{"folder-admit", "--member", "a@example.test", "/srv/import"}},
 		{"snapshot", []string{"snapshot", "--to", "/srv/snapshot"}},
 	}
@@ -254,7 +253,7 @@ func TestRosterFileKey_Superseded(t *testing.T) {
 		walk(newRootCmd(nil, productionRegistry()))
 		slices.Sort(leaves)
 
-		want := []string{"backup", "check", "doctor", "folder-admit", "member add", "member demote", "member list", "member remove",
+		want := []string{"check", "doctor", "folder-admit", "member add", "member demote", "member list", "member remove",
 			"serve", "settings reset", "snapshot", "unidecode install", "version"}
 		if !slices.Equal(leaves, want) {
 			t.Errorf("leaf verbs = %q, want %q: classify a new verb as a wall loader (add it to verbs) or a non-loader", leaves, want)

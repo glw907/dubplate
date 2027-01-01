@@ -233,11 +233,11 @@ func TestPrepareServe_RefusalReleasesTheStore(t *testing.T) {
 }
 
 // TestPrepareServe_SeedMakesTheStringsTrue renders doctor's settings
-// row and backup's evaluation log for an env value that differs from
-// the stored env_seed row, before and after the preparation function
-// runs. Before, the stored value is in force and each says serve
-// applies the env's at its next start; after, the row reads the env's
-// value in force and the log is silent, because the start applied it.
+// row for an env value that differs from the stored env_seed row, before
+// and after the preparation function runs. Before, the stored value is
+// in force and the row says serve applies the env's at its next start;
+// after, the row reads the env's value in force, because the start
+// applied it.
 func TestPrepareServe_SeedMakesTheStringsTrue(t *testing.T) {
 	const key = "DUBPLATE_JOB_RETENTION"
 	environ := append(serveAuthEnviron(t), key+"=48h")
@@ -271,22 +271,12 @@ func TestPrepareServe_SeedMakesTheStringsTrue(t *testing.T) {
 		t.Fatalf("no doctor row for %s in %v", key, rows)
 		return ""
 	}
-	backupLog := func() string {
-		t.Helper()
-		_, stored := inspect()
-		var logs bytes.Buffer
-		logSettingsEvaluation(slog.New(slog.NewTextHandler(&logs, nil)), settings.EvaluateFacts(reg, environ, stored))
-		return logs.String()
-	}
 
 	before := doctorRow()
 	for _, want := range []string{`"720h" (source env_seed`, `env "48h" re-seeds at serve's next start`} {
 		if !strings.Contains(before, want) {
 			t.Errorf("doctor row before = %q, want it to contain %q", before, want)
 		}
-	}
-	if got := backupLog(); !strings.Contains(got, "serve applies it at its next start") || !strings.Contains(got, key) {
-		t.Errorf("backup log before = %q, want the disagreement warning for %s", got, key)
 	}
 
 	if shell, err := buildServeShellWithLogger(t, environ, discardTestLogger()); err != nil || shell == nil {
@@ -296,8 +286,5 @@ func TestPrepareServe_SeedMakesTheStringsTrue(t *testing.T) {
 	after := doctorRow()
 	if !strings.Contains(after, `"48h" (source env_seed`) || strings.Contains(after, "serve's next start") {
 		t.Errorf("doctor row after = %q, want the env's value in force and no pending note", after)
-	}
-	if got := backupLog(); got != "" {
-		t.Errorf("backup log after = %q, want none", got)
 	}
 }

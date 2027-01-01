@@ -477,7 +477,6 @@ var envSentinels = map[string]string{
 	"DUBPLATE_SERVE_PREFIX":               "/sentinel-prefix",
 	"DUBPLATE_TRUSTED_PROXY_ADDRS":        "203.0.113.77",
 	"DUBPLATE_TRUSTED_PROXY_HEADER":       "X-Sentinel-Client-Ip",
-	"DUBPLATE_BACKUP_REMOTE":              "teststand:/srv/sentinel-backup-remote",
 	"DUBPLATE_STORE_BUSY_TIMEOUT":         "7777ms",
 	"DUBPLATE_STORE_MIGRATION_WAIT":       "8888ms",
 	"DUBPLATE_OPERATOR_CSS_FILE":          "none",
@@ -486,14 +485,13 @@ var envSentinels = map[string]string{
 	"DUBPLATE_THEME_PALETTE":              "system",
 	"DUBPLATE_IDENTITY_SOURCE":            "magic-link",
 	"DUBPLATE_TRUSTED_PROXY_ENABLED":      "true",
-	"DUBPLATE_BACKUP_ENABLED":             "true",
 }
 
 // envClosed names the keys in envSentinels whose value is a word from a
 // closed set, a flag, or "none", so the scan skips it.
 var envClosed = []string{
 	"DUBPLATE_OPERATOR_CSS_FILE", "DUBPLATE_BRANDING", "DUBPLATE_THEME_MATCH", "DUBPLATE_THEME_PALETTE",
-	"DUBPLATE_IDENTITY_SOURCE", "DUBPLATE_TRUSTED_PROXY_ENABLED", "DUBPLATE_BACKUP_ENABLED",
+	"DUBPLATE_IDENTITY_SOURCE", "DUBPLATE_TRUSTED_PROXY_ENABLED",
 	"DUBPLATE_INTAKE_FORMAT_ALLOWLIST",
 }
 
