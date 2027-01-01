@@ -49,6 +49,8 @@ type AppliedRelease struct {
 	// Links are the release's https URL relations, such as where it is
 	// sold, the first maxLinks that linkOf keeps. They are no tag.
 	Links []ArtistLink `json:"links"`
+	// Genres are the genre names voted for on the release. They are no tag.
+	Genres Genres `json:"genres"`
 	// Tracks are every track of the release beets keeps, in its order,
 	// whether or not a file matched it.
 	Tracks []AppliedTrack `json:"tracks"`
@@ -117,7 +119,8 @@ func ApplyRelease(rel, actual *Release, opts Options, countries []string, cfg Ap
 			rel.ID, n, maxCreditText, errMalformed)
 	}
 	a := albumFields(rel, opts, countries)
-	// The links are the sold release's, so a pseudo-release takes actual's.
+	// The links and genres are the sold release's, so a pseudo-release
+	// takes actual's.
 	sold := rel
 	if actual != nil {
 		if err := actual.validate(); err != nil {
@@ -130,6 +133,7 @@ func ApplyRelease(rel, actual *Release, opts Options, countries []string, cfg Ap
 	// A release's links are written where a member follows them, so only
 	// an https address is kept.
 	applied.Links = links(sold.Relations, true)
+	applied.Genres = genresOf(sold, applied.Comp)
 	return applied, nil
 }
 
