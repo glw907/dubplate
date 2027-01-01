@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -86,8 +84,9 @@ type InspectOptions struct {
 	BusyTimeout time.Duration
 
 	// Readers read the facts the packages that own the store's tables
-	// report. [Inspect] runs them in order against a store it reads
-	// [Facts] from, and a reader's error refuses the inspection.
+	// report. [Inspect] runs them in order against an older or
+	// current store at [factsVersion] or above, and a reader's error
+	// refuses the inspection.
 	Readers []Reader
 }
 
@@ -139,30 +138,14 @@ type Report struct {
 	Facts *Facts
 }
 
-// factsVersion is the lowest store version [Inspect] reads [Facts]
-// from and runs its readers against. Version 1 is the bare migration
-// ledger, which holds nothing to report.
+// factsVersion is the lowest store version [Inspect] runs its readers
+// against. Version 1 is the bare migration ledger, which holds nothing
+// to report.
 const factsVersion = 2
 
-// Facts are the upkeep facts [Inspect] reads about the database itself.
-// Every size comes from stat(2) or statfs(2), never from opening the
-// database or its -wal.
-type Facts struct {
-	// WALSize is the -wal file's size in bytes, 0 when there is none.
-	WALSize int64
-
-	// FreeBytes is the space available to an unprivileged user on the
-	// leaf's filesystem, valid only when FreeKnown is true: a statfs
-	// failure leaves it unknown rather than failing the inspection.
-	FreeBytes uint64
-	FreeKnown bool
-
-	// Copies counts the pre-migration and pre-restore copies in
-	// snapshots/, and CopiesSize totals their bytes. A backup
-	// reference is not a copy.
-	Copies     int
-	CopiesSize int64
-}
+// Facts marks a [Report] whose store [Inspect] read: the facts
+// themselves are the ones the options' readers filled.
+type Facts struct{}
 
 // Inspect reports the state of the store under opts.StateDir without
 // changing it. It creates nothing, the lock file included, never
@@ -223,28 +206,25 @@ func Inspect(ctx context.Context, opts InspectOptions) Report {
 	if c.kind != dbStore || c.version < factsVersion || c.version > len(files) {
 		return r
 	}
-	if r.Facts, err = readFacts(ctx, l, opts, c.version); err != nil {
+	if err := runReaders(ctx, l, opts, c.version); err != nil {
 		return r.withError(err)
 	}
+	// A migration keeps its copy in the snapshots folder, so a folder
+	// that can't be read is a fault to report before one runs.
+	if _, err := os.ReadDir(l.snapshotsDir); err != nil {
+		return r.withError(refusal(StateRefused, "read %s: %w", l.snapshotsDir, err))
+	}
+	r.Facts = &Facts{}
 	return r
 }
 
-// readFacts reads the upkeep facts of the store in l, whose version is
-// at least [factsVersion], and runs opts' readers in order on one
-// read-only connection through the inspect DSN.
-func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_ *Facts, err error) {
-	f := &Facts{}
-	info, err := os.Stat(l.dbPath + "-wal")
-	switch {
-	case err == nil:
-		f.WALSize = info.Size()
-	case !errors.Is(err, fs.ErrNotExist):
-		return nil, refusal(StateRefused, "stat %s-wal: %w", l.dbPath, err)
-	}
-
+// runReaders runs opts' readers in order against the store in l, whose
+// version is at least [factsVersion], on one read-only connection
+// through the inspect DSN.
+func runReaders(ctx context.Context, l leaf, opts InspectOptions, version int) (err error) {
 	db, err := openInspectConn(l.dbPath, opts.BusyTimeout)
 	if err != nil {
-		return nil, refusal(StateRefused, "open %s: %w", l.dbPath, err)
+		return refusal(StateRefused, "open %s: %w", l.dbPath, err)
 	}
 	defer func() {
 		if cerr := db.Close(); cerr != nil && err == nil {
@@ -254,30 +234,10 @@ func readFacts(ctx context.Context, l leaf, opts InspectOptions, version int) (_
 
 	for _, read := range opts.Readers {
 		if err := read(ctx, db, version); err != nil {
-			return nil, refusal(StateRefused, "inspect %s: %w", l.dbPath, err)
+			return refusal(StateRefused, "inspect %s: %w", l.dbPath, err)
 		}
 	}
-
-	if free, err := freeBytes(l.root); err == nil {
-		f.FreeBytes, f.FreeKnown = free, true
-	}
-
-	entries, err := os.ReadDir(l.snapshotsDir)
-	if err != nil {
-		return nil, refusal(StateRefused, "read %s: %w", l.snapshotsDir, err)
-	}
-	for _, e := range entries {
-		if !e.Type().IsRegular() || !isCopy(e.Name()) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			return nil, refusal(StateRefused, "stat %s: %w", filepath.Join(l.snapshotsDir, e.Name()), err)
-		}
-		f.Copies++
-		f.CopiesSize += info.Size()
-	}
-	return f, nil
+	return nil
 }
 
 // withError returns r carrying err's state and text: a refusal

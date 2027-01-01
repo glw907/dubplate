@@ -53,15 +53,6 @@ const (
 	// so only the transport's WaitDelay kill ends it (R-6bi12).
 	backupStandinHonorEnv = "BACKUP_TEST_STANDIN_HONOR"
 
-	// backupStandinStdoutEnv holds the literal bytes the stand-in
-	// writes to stdout for the "backend" subcommand, Task 7's features
-	// probe.
-	backupStandinStdoutEnv = "BACKUP_TEST_STANDIN_STDOUT"
-
-	// backupStandinStderrEnv holds the literal bytes the stand-in
-	// writes to stderr for the "backend" subcommand.
-	backupStandinStderrEnv = "BACKUP_TEST_STANDIN_STDERR"
-
 	// backupStandinExecEnv names a real rclone that the stand-in runs
 	// in its own place, once it has recorded its argv, for every
 	// subcommand but the one backupStandinSleepEnv names, so a test can
@@ -94,10 +85,6 @@ func backupStandIn(args []string) int {
 	}
 	if pidFile := os.Getenv(backupStandinPIDEnv); pidFile != "" {
 		_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
-	}
-	if sub == "backend" {
-		_, _ = io.WriteString(os.Stdout, os.Getenv(backupStandinStdoutEnv))
-		_, _ = io.WriteString(os.Stderr, os.Getenv(backupStandinStderrEnv))
 	}
 	code := backupStandinExitCode(os.Getenv(backupStandinExitEnv), sub)
 	if !sleeps {

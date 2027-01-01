@@ -21,6 +21,14 @@ const cancelPoll = 2 * time.Second
 // jobErrorCode is the failure code of a body error that carries none.
 const jobErrorCode = "job_error"
 
+// newestSucceeded selects the id of each kind's newest succeeded
+// record, a tie in finish time going to the higher id.
+const newestSucceeded = `SELECT id FROM (
+	SELECT id,
+		row_number() OVER (PARTITION BY kind ORDER BY finished_at DESC, id DESC) AS rank
+	FROM jobs WHERE state = 'succeeded' AND finished_at IS NOT NULL
+) WHERE rank = 1`
+
 // A body is a job's work. It reports each phase through progress,
 // which records the phase and returns the context's error once a
 // cancel has been requested. A body that succeeds may return a final
@@ -79,7 +87,7 @@ VALUES (?, ?, ?, 'queued', ?, ?, ?)`, j.id, kind, at, r.lease.Instance(), actor.
 		if _, err := tx.Exec(ctx, `DELETE FROM jobs
 WHERE state IN ('succeeded', 'failed', 'canceled', 'interrupted')
 	AND finished_at < ?
-	AND id NOT IN (SELECT id FROM (`+newestSucceeded+`))`, cutoff); err != nil {
+	AND id NOT IN (`+newestSucceeded+`)`, cutoff); err != nil {
 			return fmt.Errorf("prune jobs: %w", err)
 		}
 		return nil

@@ -6,11 +6,6 @@ package main
 const (
 	membersDoctorRow       = "members"
 	authDirDoctorRow       = "auth dir"
-	backupLastSuccessRow   = "backup last success"
-	backupWALSizeRow       = "backup wal size"
-	backupFreeSpaceRow     = "backup free space"
-	backupLocalCopiesRow   = "backup local copies"
-	backupRemoteRow        = "backup remote"
 	unidecodeDoctorRow     = "unidecode"
 	clientIPDoctorRow      = "client ip"
 	bindAddrsDoctorRow     = "bind addresses"

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -40,23 +39,6 @@ const membersRowLines = 2
 // the members row, spelled as a literal like the names beside
 // membersDoctorRow.
 const usernamesDoctorRow = "usernames"
-
-// backupDoctorRowsOff and backupDoctorRowsOn are Task 7's backup
-// family's fixed contribution to doctor's line-count assertions: the
-// four facts rows (backupLastSuccessRow, backupWALSizeRow,
-// backupFreeSpaceRow, backupLocalCopiesRow) plus the one "backup
-// remote" row, all of which print unconditionally regardless of reg's
-// own declared families and regardless of DUBPLATE_BACKUP_ENABLED,
-// storeRowLines's own precedent: the backup remote row reads
-// "unavailable" rather than disappear while the flag is off, so both
-// constants carry the same total. Named separately, one per flag
-// state, because the remote row's content, not its presence,
-// is what the flag controls, and a caller asserting a flag-off total
-// should never have to know that fact to pick the right constant.
-const (
-	backupDoctorRowsOff = 5
-	backupDoctorRowsOn  = 5
-)
 
 // unidecodeRowLines is the unidecode row's fixed contribution to
 // doctor's line-count assertions, storeRowLines's own precedent: it
@@ -253,21 +235,7 @@ func TestDoctorCmd(t *testing.T) {
 			}
 			li++
 
-			// The backup rows follow the auth dir row: none of
-			// these cases sets DUBPLATE_BACKUP_ENABLED, and the fresh
-			// state directory holds no store, so every one reads
-			// "not checked" or "unavailable".
-			for _, key := range []string{backupLastSuccessRow, backupWALSizeRow, backupFreeSpaceRow, backupLocalCopiesRow, backupRemoteRow} {
-				if li >= len(lines) {
-					t.Fatalf("stdout ran out of lines before backup row %s", key)
-				}
-				if wantPrefix := fmt.Sprintf("%-32s", key); !strings.HasPrefix(lines[li], wantPrefix) {
-					t.Errorf("backup row %d = %q, want prefix %q", li, lines[li], wantPrefix)
-				}
-				li++
-			}
-
-			// The unidecode row follows the backup rows, always
+			// The unidecode row follows the auth dir row, always
 			// printing exactly one line; every case here installed a
 			// table into the state directory above, so it reads "ok".
 			if li >= len(lines) {
@@ -303,7 +271,7 @@ func TestDoctorCmd(t *testing.T) {
 			}
 
 			if li != len(lines) {
-				t.Errorf("stdout has %d extra line(s) beyond owned+reserved+threshold+store+auth dir+backup rows: %v", len(lines)-li, lines[li:])
+				t.Errorf("stdout has %d extra line(s) beyond owned+reserved+threshold+store+auth dir rows: %v", len(lines)-li, lines[li:])
 			}
 		})
 	}
@@ -335,17 +303,13 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	integrationCount := len(reg.IntegrationClasses())
 	thresholdCount := len(reg.Thresholds())
 	sourceCount := len(reg.IdentitySources())
-	// storeRowLines, membersRowLines, authDirRowLines, and
-	// backupDoctorRowsOff are the store row, the members row, the auth
-	// store row, and the backup rows: each
-	// prints unconditionally, so none is one of reg's own declared
-	// families. doctorLines's own environ
-	// (baseEnviron) never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines
+	// Each *RowLines constant counts rows that print unconditionally, so
+	// none is one of reg's own declared families.
+	wantTotal := ownedCount + reservedCount + integrationCount + thresholdCount + sourceCount + storeRowLines + membersRowLines + authDirRowLines + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines
 	if len(lines) != wantTotal {
-		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + backup %d + unidecode %d + boundary %d + music volume %d + app password %d + copies %d)",
+		t.Fatalf("doctor printed %d lines against a fresh registry, want %d (owned %d + reserved %d + integration %d + threshold %d + source %d + store %d + members %d + auth dir %d + unidecode %d + boundary %d + music volume %d + app password %d + copies %d)",
 			len(lines), wantTotal, ownedCount, reservedCount, integrationCount, thresholdCount, sourceCount,
-			storeRowLines, membersRowLines, authDirRowLines, backupDoctorRowsOff, unidecodeRowLines, probeRowLines, musicVolumeRowLines, appPasswordRowLines, copiesRowLines)
+			storeRowLines, membersRowLines, authDirRowLines, unidecodeRowLines, probeRowLines, musicVolumeRowLines, appPasswordRowLines, copiesRowLines)
 	}
 
 	// Owned wall: one line per declared row.
@@ -420,56 +384,28 @@ func TestDoctorCmd_LineCountFollowsRegistry(t *testing.T) {
 	}
 }
 
-// TestDoctorCmd_BackupRowsWithFlagOn proves backupDoctorRowsOn's own
-// total against a full doctor run with DUBPLATE_BACKUP_ENABLED set and
-// a valid, fully-credentialed remote (through the rclone stand-in, so
-// the features probe never needs a real backend): the same five backup
-// rows print as with the flag off, and the "backup remote" row's own
-// content changes from "unavailable" to the probe's own answer.
-func TestDoctorCmd_BackupRowsWithFlagOn(t *testing.T) {
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if err != nil {
-		t.Fatalf("ffmpeg is required: %v", err)
-	}
-	useBackupStandin(t)
-	// The stand-in's PATH holds rclone alone, and the ffmpeg row fails
-	// without ffmpeg, so the real one joins it.
-	if err := os.Symlink(ffmpeg, filepath.Join(os.Getenv("PATH"), "ffmpeg")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(backupStandinStdoutEnv, `{"Features":{"Copy":false,"Move":true}}`)
-
-	environ := append(doctorEnviron(t),
-		"DUBPLATE_BACKUP_ENABLED=true",
-		"DUBPLATE_BACKUP_REMOTE=name:"+t.TempDir(),
-		"RCLONE_CONFIG_NAME_TYPE=local",
-	)
-	reg := productionRegistry()
+// TestDoctorPrintsNoBackupRow runs doctor over a current store and
+// finds no backup health row. Its registry declares no integration
+// class, because the backup class prints an enabled or disabled row of
+// its own name.
+func TestDoctorPrintsNoBackupRow(t *testing.T) {
+	environ := replaceKey(baseEnviron(), "DUBPLATE_STATE_DIR", t.TempDir())
+	seedBackupStore(t, environValue(environ, "DUBPLATE_STATE_DIR"))
+	seedDoctorAdmin(t, environ)
 
 	var stdout, stderr bytes.Buffer
-	cmd := rootFor(environ, reg, &stdout, &stderr, "doctor")
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("Execute() error = %v, want nil", err)
-	}
+	cmd := rootFor(environ, freshRegistry(), &stdout, &stderr, "doctor")
+	_ = cmd.Execute()
 
-	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOn + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
-	if len(lines) != wantTotal {
-		t.Errorf("stdout has %d line(s), want %d", len(lines), wantTotal)
-	}
-
-	wantPrefix := fmt.Sprintf("%-32s", backupRemoteRow)
-	found := false
-	for _, line := range lines {
-		if strings.HasPrefix(line, wantPrefix) {
-			found = true
-			if strings.Contains(line, "unavailable") {
-				t.Errorf("backup remote row = %q, want it to run the checks now the flag is on, not report unavailable", line)
-			}
+	current := false
+	for line := range strings.Lines(stdout.String()) {
+		current = current || strings.HasPrefix(line, fmt.Sprintf("%-32s current (v", "store"))
+		if strings.HasPrefix(line, "backup") {
+			t.Errorf("doctor printed a backup row: %q", line)
 		}
 	}
-	if !found {
-		t.Fatalf("stdout has no %q row: %q", backupRemoteRow, stdout.String())
+	if !current {
+		t.Fatalf("fixture state: doctor read no current store: %q", stdout.String())
 	}
 }
 
@@ -741,10 +677,8 @@ func TestDoctorCmd_SelectedSourcePrintsOneLine(t *testing.T) {
 		t.Errorf("stdout has %d line(s) starting with %q, want exactly 1: one line per source, not per key", matches, "magic-link")
 	}
 
-	// storeRowLines and backupDoctorRowsOff are the store row and the
-	// backup rows: doctorEnviron loads cleanly, so no unclaimed-error
-	// line prints, and it never sets DUBPLATE_BACKUP_ENABLED.
-	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
+	// doctorEnviron loads cleanly, so no unclaimed-error line prints.
+	wantTotal := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) + len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
 	if len(lines) != wantTotal {
 		t.Errorf("stdout has %d line(s), want %d: one line per source, not per key", len(lines), wantTotal)
 	}
@@ -1196,9 +1130,6 @@ func TestDoctorCmd_ClassRows(t *testing.T) {
 // once it is. The duration-threshold rendering that rides alongside it
 // is proven by TestDoctorCmd_StoreBusyTimeoutDefault.
 func TestDoctorCmd_IntegrationRow(t *testing.T) {
-	useBackupStandin(t)
-	t.Setenv(backupStandinStdoutEnv, `{"Features":{"Copy":false,"Move":true}}`)
-
 	reg := freshRegistry()
 	backup.Register(reg)
 	environ := replaceKey(baseEnviron(), "DUBPLATE_STATE_DIR", t.TempDir())
