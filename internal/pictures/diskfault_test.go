@@ -19,10 +19,13 @@ func TestIsDiskFault(t *testing.T) {
 		{"open, bad sector", &fs.PathError{Op: "open", Path: "x", Err: syscall.EIO}, true},
 		{"stat, corrupt inode", &fs.PathError{Op: "stat", Path: "x", Err: syscall.EUCLEAN}, true},
 		{"read, failed checksum", &fs.PathError{Op: "read", Path: "x", Err: syscall.EBADMSG}, true},
+		{"open, lost medium", &fs.PathError{Op: "open", Path: "x", Err: syscall.ENODATA}, true},
+		{"open, stale mount", &fs.PathError{Op: "open", Path: "x", Err: syscall.ESTALE}, true},
 		{"write, failing target", &fs.PathError{Op: "write", Path: "x", Err: syscall.EIO}, false},
 		{"write, full target", &fs.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC}, false},
 		{"open, no permission", &fs.PathError{Op: "open", Path: "x", Err: syscall.EACCES}, false},
 		{"open, too many files", &fs.PathError{Op: "open", Path: "x", Err: syscall.EMFILE}, false},
+		{"open, no memory", &fs.PathError{Op: "open", Path: "x", Err: syscall.ENOMEM}, false},
 		{"no path", errors.New("other"), false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,6 +81,9 @@ func TestCopyTo_DiskFaults(t *testing.T) {
 		damaged, missing []string
 	}{
 		{"a picture that won't open", "open", fileA, syscall.EIO, 1, []string{fileA}, nil},
+		{"a picture on a lost medium", "open", fileA, syscall.ENODATA, 1, []string{fileA}, nil},
+		{"a picture gone since its folder was read", "open", fileA, syscall.ENOENT, 1, nil, []string{fileA}},
+		{"a folder gone since its parent was read", "readdir", "aa", syscall.ENOENT, 1, nil, []string{fileA}},
 		{"a picture with a corrupt inode", "stat", fileA, syscall.EUCLEAN, 1, []string{fileA}, nil},
 		{"a folder that can't be read", "readdir", "aa", syscall.EBADMSG, 1, []string{"aa"}, []string{fileA}},
 		{"no folder can be read", "readdir", ".", syscall.EIO, 0, []string{""}, []string{fileA, fileB}},
