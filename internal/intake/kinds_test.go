@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -74,7 +75,7 @@ func TestRepairCarriesKinds(t *testing.T) {
 	release := strings.NewReplacer(
 		`"position": 1, "title": "", "track-count"`, `"position": 1, "title": "The Matinee", "track-count"`,
 		`"id": "rg-1"`, `"id": "rg-1", "primary-type": "Album", "secondary-types": ["Compilation", "Live"]`,
-		`"artist": {"id": "artist-1"`, `"artist": {"id": "89ad4ac3-39f7-470e-963a-56509c546377"`,
+		`"artist": {"id": "artist-1"`, `"artist": {"id": "`+musicbrainz.VariousArtistsID+`"`,
 	).Replace(datedRelease(superApe, superApeArtist, "Super Ape", 372, "Zion's Blood", "Croaking Lizard"))
 	m.serveFrom(t, newMBFake(t, &mbFake{releases: map[string]string{superApe: release}}))
 	sub, album := m.album(t, 1, dummyRelease)

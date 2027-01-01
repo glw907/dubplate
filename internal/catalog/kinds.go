@@ -12,10 +12,11 @@ const (
 	kindSong  = "song"
 )
 
-// secondaryKinds are the kinds MusicBrainz's secondary release types
-// give, the first that a release has being its main one. An interview,
-// an audiobook, an audio drama, and a field recording give none.
-var secondaryKinds = []struct{ releaseType, kind string }{
+// releaseKinds are the kinds MusicBrainz's release types give, the first
+// that a release has being its main one: the secondary types, then the
+// primary ones. An interview, an audiobook, an audio drama, and a field
+// recording give none.
+var releaseKinds = []struct{ releaseType, kind string }{
 	{"soundtrack", "soundtrack"},
 	{"dj-mix", "dj_mix"},
 	{"mixtape/street", "mixtape"},
@@ -24,6 +25,11 @@ var secondaryKinds = []struct{ releaseType, kind string }{
 	{"spokenword", "spoken_word"},
 	{"remix", "remixes"},
 	{"compilation", "compilation"},
+	{"album", kindAlbum},
+	{"ep", "ep"},
+	{"single", "single"},
+	{"other", kindAlbum},
+	{"broadcast", kindAlbum},
 }
 
 // A DiscTitle is the title of one disc of an album.
@@ -37,30 +43,15 @@ type DiscTitle struct {
 // shown.
 func KindsOf(types []string) (kind string, others []string) {
 	var kinds []string
-	for _, s := range secondaryKinds {
-		if slices.Contains(types, s.releaseType) {
-			kinds = append(kinds, s.kind)
+	for _, r := range releaseKinds {
+		if slices.Contains(types, r.releaseType) {
+			kinds = append(kinds, r.kind)
 		}
-	}
-	if p := primaryKind(types); p != "" {
-		kinds = append(kinds, p)
 	}
 	if len(kinds) == 0 {
 		return kindAlbum, nil
 	}
 	return kinds[0], kinds[1:]
-}
-
-func primaryKind(types []string) string {
-	for _, t := range types {
-		switch t {
-		case "album", "ep", "single":
-			return t
-		case "other", "broadcast":
-			return kindAlbum
-		}
-	}
-	return ""
 }
 
 // kindColumns are a's kind, other kinds, and disc titles as its row

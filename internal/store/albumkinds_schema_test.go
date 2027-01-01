@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -71,9 +70,7 @@ func TestAlbumKindsSchema(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("%s gives %v, want a refusal holding %q", tc.set, err, tc.want)
-			}
+			assertErrNames(t, err, tc.want)
 		})
 	}
 }
