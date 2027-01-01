@@ -6,10 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
-	"net"
-	"net/http"
-	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -17,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,9 +21,6 @@ import (
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
-
-// testBackupBusy is every backup test store's busy timeout.
-const testBackupBusy = 5 * time.Second
 
 // The environment a re-executed test binary reads to run as the real
 // backup verb, over os.Environ() rather than a constructed slice, so
@@ -76,53 +68,6 @@ const (
 	// block one step of a real transfer. An exec'd run writes no pid.
 	backupStandinExecEnv = "BACKUP_TEST_STANDIN_EXEC"
 )
-
-func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "rclone" {
-		os.Exit(backupStandIn(os.Args[1:]))
-	}
-	if os.Getenv(backupVerbChildEnv) != "" {
-		root := newRootCmd(os.Environ(), newProductionRegistry())
-		root.SetArgs([]string{"backup"})
-		os.Exit(run(root))
-	}
-	if raw := os.Getenv(restoreVerbChildEnv); raw != "" {
-		os.Exit(runRestoreChild(raw))
-	}
-	refused := guardNetwork()
-	code := m.Run()
-	if refused.Load() {
-		code = 1
-	}
-	os.Exit(code)
-}
-
-// guardNetwork replaces [http.DefaultTransport], which serve's
-// MusicBrainz client sends through, with one that refuses every dial
-// but a loopback address and reports whether it refused one, so a
-// probe can never reach live MusicBrainz from a test.
-func guardNetwork() *atomic.Bool {
-	var refused atomic.Bool
-	base, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		panic("http.DefaultTransport is not an *http.Transport")
-	}
-	tr := base.Clone()
-	tr.Proxy = nil
-	var dialer net.Dialer
-	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(addr)
-		ip, perr := netip.ParseAddr(host)
-		if err != nil || perr != nil || !ip.IsLoopback() {
-			refused.Store(true)
-			fmt.Fprintf(os.Stderr, "a test dialed %s %s, past loopback\n", network, addr)
-			return nil, fmt.Errorf("dial %s: tests reach only loopback", addr)
-		}
-		return dialer.DialContext(ctx, network, addr)
-	}
-	http.DefaultTransport = tr
-	return &refused
-}
 
 // backupStandIn is the stand-in rclone's whole life: it records its
 // argv and pid, then, on the one subcommand backupStandinSleepEnv
@@ -1004,24 +949,6 @@ func TestBackupVerb_SignalHandling(t *testing.T) {
 				t.Errorf("stand-in recorded %d SIGINT line(s), want at least 1: the runner's own Cancel", sigintCount)
 			}
 		})
-	}
-}
-
-// seedBackupStore creates a current store under dir, with no handle
-// left open, so a later store.OpenWrite finds a leaf to open.
-func seedBackupStore(t *testing.T, dir string) {
-	t.Helper()
-	h, err := store.OpenServe(context.Background(), dir, store.ServeOptions{
-		BusyTimeout:   testBackupBusy,
-		MigrationWait: 30 * time.Second,
-		Keep:          1,
-		Logger:        slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatalf("OpenServe: %v", err)
-	}
-	if err := h.Close(); err != nil {
-		t.Fatalf("close serve handle: %v", err)
 	}
 }
 

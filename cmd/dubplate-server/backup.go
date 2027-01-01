@@ -162,19 +162,6 @@ func awaitBackup(signalCtx, opsCtx context.Context, runner *jobs.Runner, actor i
 	}
 }
 
-// requestCancel asks the runner to cancel jobID through the cancel
-// operation's write. When that write fails, the job would run on
-// unanswered, so it cancels the job in-process instead and logs the
-// error: the job still ends canceled, and the next poll reports it.
-func requestCancel(opsCtx context.Context, runner *jobs.Runner, actor identity.Actor, jobID id.ID, logger *slog.Logger) {
-	ctx, cancel := context.WithTimeout(opsCtx, storeWait)
-	defer cancel()
-	if _, err := runner.CancelJob(ctx, actor, jobID); err != nil {
-		logger.Error("cancel job", "job", jobID, "err", err)
-		runner.CancelOwn(jobID)
-	}
-}
-
 // reportOutcome prints a succeeded job to stdout and returns nil, and
 // returns every other terminal state of job as an error, carrying its
 // exit status where that is not 1.

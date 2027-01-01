@@ -47,9 +47,9 @@ func TestMain(m *testing.M) {
 }
 
 // runChild is a second process's whole life: it opens a runner over
-// dir's store, starts a backup, and once the body has reported its
-// first phase writes the job's id and its runner's instance to
-// descriptor 3.
+// dir's store, starts a folder-admit run, and once the body has
+// reported its first phase writes the job's id and its runner's
+// instance to descriptor 3.
 func runChild(mode, dir string) int {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	fail := func(err error) int {
@@ -79,13 +79,13 @@ func runChild(mode, dir string) int {
 			return "", nil
 		}
 	}
-	r, err := newRunner(context.Background(), Config{Store: h, Now: time.Now, Backup: BackupConfig{Enabled: true}, Logger: logger}, b)
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: logger})
 	if err != nil {
 		return fail(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	jobID, err := r.StartBackup(ctx, identity.LocalActor("child"))
+	jobID, err := r.StartFolderAdmit(ctx, identity.LocalActor("child"), admit(b))
 	if err != nil {
 		return fail(err)
 	}
@@ -216,7 +216,7 @@ func TestCrossProcess_OpenLeavesLiveOwner(t *testing.T) {
 	touch(t, filepath.Join(leasesDir(dir), deadOwner), 0o600)
 	dead := plant(t, h, record{state: "running", owner: deadOwner, started: time.Now().UnixMicro()})
 
-	newRunnerFor(t, h, nil, succeed)
+	newRunnerFor(t, h, nil)
 
 	if rec := mustRecord(t, h, c.jobID[:]); rec.state != "running" {
 		t.Errorf("the child's record reads %s, want running", rec.state)
@@ -236,7 +236,7 @@ func TestCrossProcess_KilledOwner(t *testing.T) {
 	c.kill(t)
 	h := openWrite(t, dir)
 	logs := &syncBuffer{}
-	r := newRunnerFor(t, h, logs, succeed)
+	r := newRunnerFor(t, h, logs)
 	if rec := mustRecord(t, h, c.jobID[:]); rec.state != "interrupted" {
 		t.Fatalf("the killed child's record reads %s after recovery, want interrupted", rec.state)
 	}
@@ -270,7 +270,7 @@ func TestCrossProcess_Cancel(t *testing.T) {
 	past := time.Now().Add(-time.Hour).UnixMicro()
 	queued := plant(t, h, record{state: "queued", owner: c.instance, at: past})
 	done := plant(t, h, record{state: "succeeded", owner: c.instance, at: past, started: past, finished: past})
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 
 	st, err := r.CancelJob(deadline(t), testActor, id.ID(queued))
 	if err != nil || st.State != ops.JobCanceled {
@@ -302,17 +302,17 @@ func TestCrossProcess_Cancel(t *testing.T) {
 }
 
 // TestCrossProcess_Conflict pins spec criterion 7: a second start
-// while the child's backup runs answers conflict naming the child's
+// while the child's run is going answers conflict naming the child's
 // job id.
 func TestCrossProcess_Conflict(t *testing.T) {
 	dir := newStateDir(t)
 	c := startChild(t, dir, modeHold)
 	h := openWrite(t, dir)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 
-	_, err := r.StartBackup(deadline(t), testActor)
+	_, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 	if !errors.Is(err, ops.CodeConflict) {
-		t.Fatalf("StartBackup() = %v, want a conflict", err)
+		t.Fatalf("StartFolderAdmit() = %v, want a conflict", err)
 	}
 	if !strings.Contains(err.Error(), c.jobID.String()) {
 		t.Errorf("conflict %q does not name the child's job %s", err, c.jobID)

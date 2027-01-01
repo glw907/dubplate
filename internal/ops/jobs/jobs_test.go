@@ -4,17 +4,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
-	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/ops"
-	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -24,14 +19,14 @@ import (
 func TestRun_CancelFirst(t *testing.T) {
 	_, h := newStore(t)
 	logs := &syncBuffer{}
-	r := newRunnerFor(t, h, logs, nil)
+	r := newRunnerFor(t, h, logs)
 	ran := false
 	j := newJob(context.Background())
 	j.body = func(context.Context, func(string) error) (string, error) {
 		ran = true
 		return "", nil
 	}
-	if err := r.insert(deadline(t), testActor, ops.KindBackup, defaultJobRetention, j); err != nil {
+	if err := r.insert(deadline(t), testActor, ops.KindFolderAdmit, defaultJobRetention, j); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 	st, err := r.CancelJob(deadline(t), testActor, j.id)
@@ -90,7 +85,7 @@ func TestCancelJob_States(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := newStore(t)
-			r := newRunnerFor(t, h, nil, succeed)
+			r := newRunnerFor(t, h, nil)
 			jobID := tt.jobID(t, h, r)
 			var before record
 			if tt.wantErr == nil {
@@ -128,9 +123,9 @@ func TestCancelJob_States(t *testing.T) {
 // known one reads its record.
 func TestJobStatus(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 	at := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	jobID := id.ID(plant(t, h, record{state: "succeeded", owner: newInstance(), at: at.UnixMicro(), started: at.UnixMicro(), finished: at.Add(time.Minute).UnixMicro()}))
+	jobID := id.ID(plant(t, h, record{kind: "backup", state: "succeeded", owner: newInstance(), at: at.UnixMicro(), started: at.UnixMicro(), finished: at.Add(time.Minute).UnixMicro()}))
 
 	if _, err := r.JobStatus(deadline(t), testActor, id.New()); !errors.Is(err, ops.CodeNotFound) {
 		t.Errorf("unknown id: JobStatus() = %v, want not found", err)
@@ -176,7 +171,7 @@ func TestRetention(t *testing.T) {
 		}},
 		{"an interrupted record written by recovery", func(t *testing.T, h *store.Handle) ([][]byte, [][]byte) {
 			id := plant(t, h, record{state: "running", owner: newInstance()})
-			r, err := newRunner(context.Background(), Config{Store: h, Now: time.Now, Logger: slog.New(slog.DiscardHandler)}, nil)
+			r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
 			if err != nil {
 				t.Fatalf("recovering runner: %v", err)
 			}
@@ -199,10 +194,10 @@ WHERE id = ? AND state = 'interrupted'`, shift, shift, shift, id)
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := newStore(t)
 			keep, drop := tt.plant(t, h)
-			r := newRunnerFor(t, h, nil, succeed)
-			jobID, err := r.StartBackup(deadline(t), testActor)
+			r := newRunnerFor(t, h, nil)
+			jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 			if err != nil {
-				t.Fatalf("StartBackup: %v", err)
+				t.Fatalf("StartFolderAdmit: %v", err)
 			}
 			if err := r.Close(); err != nil {
 				t.Fatalf("Close: %v", err)
@@ -237,20 +232,19 @@ func TestRetention_ReaderValue(t *testing.T) {
 		at: time.Now().Add(-72 * time.Hour).UnixMicro(), finished: time.Now().Add(-72 * time.Hour).UnixMicro()})
 
 	value := defaultJobRetention
-	r, err := newRunner(context.Background(), Config{
+	r, err := New(context.Background(), Config{
 		Now:       time.Now,
 		Store:     h,
-		Backup:    BackupConfig{Enabled: true},
 		Logger:    slog.New(slog.DiscardHandler),
 		Retention: func(context.Context) (time.Duration, error) { return value, nil },
-	}, succeed)
+	})
 	if err != nil {
-		t.Fatalf("newRunner: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	value = 48 * time.Hour
-	jobID, err := r.StartBackup(deadline(t), testActor)
+	jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 	if err != nil {
-		t.Fatalf("StartBackup: %v", err)
+		t.Fatalf("StartFolderAdmit: %v", err)
 	}
 	if err := r.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -263,159 +257,28 @@ func TestRetention_ReaderValue(t *testing.T) {
 	}
 }
 
-// TestStartBackup_ReaderErrorNoRecord pins the "Backup start ... a
-// stored key outside its bounds" row for each of the four values a
-// backup start reads before it queues a record: a start refuses on
-// the failing reader's own error and leaves no job record. The
-// retention reader fails by a literal error; each backup key fails by
-// its own stored row outside its bounds, read through
-// [backup.PolicyFrom] with the other two keys at their defaults, and
-// the refusal names that key.
-func TestStartBackup_ReaderErrorNoRecord(t *testing.T) {
-	t.Run("Retention", func(t *testing.T) {
-		wantErr := errors.New("value outside its bounds")
-		cfg := backupConfig(t)
-		cfg.Retention = func(context.Context) (time.Duration, error) { return 0, wantErr }
-		r, err := New(context.Background(), cfg)
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
-		t.Cleanup(func() { _ = r.Close() })
-
-		_, err = r.StartBackup(deadline(t), testActor)
-		if !errors.Is(err, wantErr) {
-			t.Fatalf("StartBackup() = %v, want it to wrap %v", err, wantErr)
-		}
-		if n := countRecords(t, r.store); n != 0 {
-			t.Errorf("%d records after a refused start, want 0", n)
-		}
+// TestStartFolderAdmit_RetentionErrorNoRecord pins that a start whose
+// retention read fails refuses on the reader's own error and leaves no
+// job record.
+func TestStartFolderAdmit_RetentionErrorNoRecord(t *testing.T) {
+	_, h := newStore(t)
+	wantErr := errors.New("value outside its bounds")
+	r, err := New(context.Background(), Config{
+		Now:       time.Now,
+		Store:     h,
+		Logger:    slog.New(slog.DiscardHandler),
+		Retention: func(context.Context) (time.Duration, error) { return 0, wantErr },
 	})
-
-	tests := []struct {
-		key   string
-		value string
-	}{
-		{key: "DUBPLATE_BACKUP_GUARD_FRACTION", value: "0.1"},
-		{key: "DUBPLATE_BACKUP_SNAPSHOT_KEEP", value: "2"},
-		{key: "DUBPLATE_BACKUP_ARCHIVE_RETENTION", value: "1h"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.key, func(t *testing.T) {
-			cfg := backupConfig(t)
-			reg := config.NewRegistry()
-			store.Register(reg)
-			backup.Register(reg)
-			cfg.Backup.Policy = backup.PolicyFrom(settings.NewAccessor(cfg.Store, reg))
-			seedSettingRow(t, cfg.Store, tt.key, tt.value)
-			r, err := New(context.Background(), cfg)
-			if err != nil {
-				t.Fatalf("New: %v", err)
-			}
-			t.Cleanup(func() { _ = r.Close() })
-
-			_, err = r.StartBackup(deadline(t), testActor)
-			re, ok := errors.AsType[*settings.ReadError](err)
-			if !ok || re.Key != tt.key {
-				t.Fatalf("StartBackup() = %v, want a read error naming %s", err, tt.key)
-			}
-			if n := countRecords(t, r.store); n != 0 {
-				t.Errorf("%d records after a refused start, want 0", n)
-			}
-		})
-	}
-}
-
-// TestStartBackup_PolicySeesTheCallersContext pins that the backup
-// policy read runs on the context StartBackup was given, so a canceled
-// request stops it.
-func TestStartBackup_PolicySeesTheCallersContext(t *testing.T) {
-	type ctxKey struct{}
-	ctx := context.WithValue(deadline(t), ctxKey{}, "caller")
-	saw := false
-	cfg := backupConfig(t)
-	cfg.Backup.Policy = func(ctx context.Context) (backup.Policy, error) {
-		saw = ctx.Value(ctxKey{}) == "caller"
-		return defaultPolicy(ctx)
-	}
-	r, err := New(context.Background(), cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 
-	if _, err := r.StartBackup(ctx, testActor); err != nil {
-		t.Fatalf("StartBackup: %v", err)
+	_, err = r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("StartFolderAdmit() = %v, want it to wrap %v", err, wantErr)
 	}
-	if !saw {
-		t.Error("the policy reader did not run on the caller's context")
-	}
-}
-
-// backupConfig returns a Config with a fresh store and every backup
-// reader at its passing default, for a test to override the one
-// reader it means to fail.
-func backupConfig(t *testing.T) Config {
-	t.Helper()
-	_, h := newStore(t)
-	return Config{
-		Now:       time.Now,
-		Store:     h,
-		Retention: defaultRetention,
-		Backup: BackupConfig{
-			Enabled:     true,
-			Remote:      "name:dir",
-			LibraryRoot: t.TempDir(),
-			Policy:      defaultPolicy,
-		},
-		Logger: slog.New(slog.DiscardHandler),
-	}
-}
-
-// TestNew_BindsBackupBody pins the backup kind's binding: a start
-// through [New] runs the backup body with the configuration's remote
-// and library root, each refused in turn before rclone runs.
-func TestNew_BindsBackupBody(t *testing.T) {
-	if _, err := exec.LookPath("rclone"); err != nil {
-		t.Fatalf("rclone is a prerequisite of this test: %v", err)
-	}
-	absent := filepath.Join(t.TempDir(), "absent")
-	tests := []struct {
-		name     string
-		remote   string
-		root     string
-		wantCode string
-		wantMsg  string
-	}{
-		{name: "remote", remote: "no-colon", root: absent, wantCode: "remote_invalid", wantMsg: `"no-colon"`},
-		{name: "library root", remote: "name:dir", root: absent, wantCode: "library_missing", wantMsg: absent},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, h := newStore(t)
-			r, err := New(context.Background(), Config{
-				Now:       time.Now,
-				Store:     h,
-				Retention: defaultRetention,
-				Backup: BackupConfig{
-					Enabled: true, Remote: tt.remote, LibraryRoot: tt.root,
-					Policy: defaultPolicy,
-				},
-				Logger: slog.New(slog.DiscardHandler),
-			})
-			if err != nil {
-				t.Fatalf("New: %v", err)
-			}
-			jobID, err := r.StartBackup(deadline(t), testActor)
-			if err != nil {
-				t.Fatalf("StartBackup: %v", err)
-			}
-			if err := r.Close(); err != nil {
-				t.Fatalf("Close: %v", err)
-			}
-			rec := mustRecord(t, h, jobID[:])
-			if rec.state != "failed" || rec.code != tt.wantCode || !strings.Contains(rec.message, tt.wantMsg) {
-				t.Errorf("record = %s, %q, %q; want failed, %q, naming %q", rec.state, rec.code, rec.message, tt.wantCode, tt.wantMsg)
-			}
-		})
+	if n := countRecords(t, h); n != 0 {
+		t.Errorf("%d records after a refused start, want 0", n)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/ops"
@@ -23,17 +22,23 @@ import (
 const testBusy = 5 * time.Second
 
 // defaultJobRetention is the registry default for
-// DUBPLATE_JOB_RETENTION and DUBPLATE_BACKUP_ARCHIVE_RETENTION, 2160h
-// (90 days).
+// DUBPLATE_JOB_RETENTION, 2160h (90 days).
 const defaultJobRetention = 2160 * time.Hour
 
-// defaultRetention and defaultPolicy are the readers a test fills in
-// when it does not set its own, each returning the registry default
-// literally: DUBPLATE_BACKUP_GUARD_FRACTION at 0.5,
-// DUBPLATE_BACKUP_SNAPSHOT_KEEP at 14, and both retentions at 2160h.
+// defaultRetention is the retention reader a test fills in when it
+// does not set its own.
 func defaultRetention(context.Context) (time.Duration, error) { return defaultJobRetention, nil }
-func defaultPolicy(context.Context) (backup.Policy, error) {
-	return backup.Policy{GuardFraction: 0.5, SnapshotKeep: 14, ArchiveRetention: defaultJobRetention}, nil
+
+// folderAdmitLease is the folder-admit kind's lease name, which takes
+// hyphens where the kind takes underscores.
+const folderAdmitLease = "folder-admit"
+
+// admit returns b as a folder-admit run's work, for a test of the
+// runner that needs a job of some kind and no job id in its body.
+func admit(b body) FolderAdmit {
+	return func(ctx context.Context, _ id.ID, progress func(string) error) (string, error) {
+		return b(ctx, progress)
+	}
 }
 
 // testActor is the actor every test start names.
@@ -114,32 +119,9 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// newRunner is [New] with b as every backup job's body, in place of
-// the policy read and the real [backup.Job]. Everything else is the
-// runner's own. cfg's Retention and Backup.Policy readers are kept
-// when set; otherwise each defaults to its default reader, since New
-// requires both.
-func newRunner(ctx context.Context, cfg Config, b body) (*Runner, error) {
-	if cfg.Retention == nil {
-		cfg.Retention = defaultRetention
-	}
-	if cfg.Backup.Policy == nil {
-		cfg.Backup.Policy = defaultPolicy
-	}
-	r, err := New(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	r.bindBackup = func(context.Context) (binder, error) {
-		return func(*store.KindLease, id.ID) body { return b }, nil
-	}
-	return r, nil
-}
-
-// newRunnerFor opens a runner over h with backup on and body as the
-// backup body, logging to logs when it is non-nil, and closes it at
-// cleanup.
-func newRunnerFor(t *testing.T, h *store.Handle, logs *syncBuffer, b body) *Runner {
+// newRunnerFor opens a runner over h, logging to logs when it is
+// non-nil, and closes it at cleanup.
+func newRunnerFor(t *testing.T, h *store.Handle, logs *syncBuffer) *Runner {
 	t.Helper()
 	var logger *slog.Logger
 	if logs != nil {
@@ -147,9 +129,9 @@ func newRunnerFor(t *testing.T, h *store.Handle, logs *syncBuffer, b body) *Runn
 	} else {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	r, err := newRunner(context.Background(), Config{Store: h, Now: time.Now, Backup: BackupConfig{Enabled: true}, Logger: logger}, b)
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: logger})
 	if err != nil {
-		t.Fatalf("newRunner: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	return r
@@ -200,7 +182,7 @@ func plant(t *testing.T, h *store.Handle, rec record) []byte {
 		rec.id = minted[:]
 	}
 	if rec.kind == "" {
-		rec.kind = ops.KindBackup
+		rec.kind = ops.KindFolderAdmit
 	}
 	if rec.actor == "" {
 		rec.actor = "local:planted"

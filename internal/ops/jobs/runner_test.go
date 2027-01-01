@@ -59,7 +59,6 @@ func TestNew_RefusesNilRequiredField(t *testing.T) {
 	}{
 		{name: "retention", mutate: func(c *Config) { c.Retention = nil }, wantErr: "open job runner: nil retention"},
 		{name: "now", mutate: func(c *Config) { c.Now = nil }, wantErr: "open job runner: nil now"},
-		{name: "backup policy", mutate: func(c *Config) { c.Backup.Policy = nil }, wantErr: "open job runner: nil backup policy"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,7 +67,6 @@ func TestNew_RefusesNilRequiredField(t *testing.T) {
 				Store:     h,
 				Now:       time.Now,
 				Retention: defaultRetention,
-				Backup:    BackupConfig{Enabled: true, Policy: defaultPolicy},
 				Logger:    slog.New(slog.DiscardHandler),
 			}
 			tt.mutate(&cfg)
@@ -84,15 +82,6 @@ func TestNew_RefusesNilRequiredField(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("backup policy while disabled", func(t *testing.T) {
-		_, h := newStore(t)
-		r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
-		if err != nil {
-			t.Fatalf("New() = %v, want a runner: Policy may be nil while backup is off", err)
-		}
-		_ = r.Close()
-	})
 }
 
 // TestClose_ReleasesInstanceLease pins that a runner's instance lease
@@ -115,42 +104,15 @@ func TestClose_ReleasesInstanceLease(t *testing.T) {
 	}
 }
 
-// TestStartBackup_FlagOff pins spec criterion 8's start half: the
-// start answers unavailable with the exact reason, writes no record,
-// and takes no kind lease.
-func TestStartBackup_FlagOff(t *testing.T) {
-	dir, h := newStore(t)
-	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close() })
-
-	_, err = r.StartBackup(deadline(t), testActor)
-	var opsErr *ops.Error
-	if !errors.As(err, &opsErr) || !errors.Is(err, ops.CodeUnavailable) {
-		t.Fatalf("StartBackup() = %v, want an unavailable *ops.Error", err)
-	}
-	if opsErr.Reason != "backup integration disabled" {
-		t.Errorf("reason = %q, want %q", opsErr.Reason, "backup integration disabled")
-	}
-	if n := countRecords(t, h); n != 0 {
-		t.Errorf("%d records after a refused start, want 0", n)
-	}
-	if !onlyLease(t, dir, r.lease.Instance()) {
-		t.Errorf("leases/ holds %v, want only the instance lease %s", leaseNames(t, dir), r.lease.Instance())
-	}
-}
-
-// TestStartBackup_RecordsActor pins spec criterion 2's record half:
+// TestStartFolderAdmit_RecordsActor pins spec criterion 2's record half:
 // the start's actor parameter is the record's actor, and the runner's
 // own instance its owner.
-func TestStartBackup_RecordsActor(t *testing.T) {
+func TestStartFolderAdmit_RecordsActor(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
-	jobID, err := r.StartBackup(deadline(t), identity.LocalActor("alice"))
+	r := newRunnerFor(t, h, nil)
+	jobID, err := r.StartFolderAdmit(deadline(t), identity.LocalActor("alice"), admit(succeed))
 	if err != nil {
-		t.Fatalf("StartBackup: %v", err)
+		t.Fatalf("StartFolderAdmit: %v", err)
 	}
 	rec := waitState(t, h, jobID[:], "succeeded", 10*time.Second)
 	if rec.actor != "local:alice" {
@@ -164,29 +126,29 @@ func TestStartBackup_RecordsActor(t *testing.T) {
 	}
 }
 
-// TestStartBackup_KindLeaseBusy pins the two conflict rows: a live
+// TestStartFolderAdmit_KindLeaseBusy pins the two conflict rows: a live
 // record is named by its id, and with none left after recovery the
 // answer names a transfer that outlived its process. The second row's
 // store holds a dead owner's running record, which recovery must
 // interrupt before the answer, so an answer given before recovery
 // names that record's id instead.
-func TestStartBackup_KindLeaseBusy(t *testing.T) {
+func TestStartFolderAdmit_KindLeaseBusy(t *testing.T) {
 	t.Run("a live record", func(t *testing.T) {
 		_, h := newStore(t)
 		release := make(chan struct{})
 		defer close(release)
 		b, started := blockUntil(release)
-		first := newRunnerFor(t, h, nil, b)
-		jobID, err := first.StartBackup(deadline(t), testActor)
+		first := newRunnerFor(t, h, nil)
+		jobID, err := first.StartFolderAdmit(deadline(t), testActor, admit(b))
 		if err != nil {
-			t.Fatalf("first StartBackup: %v", err)
+			t.Fatalf("first StartFolderAdmit: %v", err)
 		}
 		<-started
 
-		second := newRunnerFor(t, h, nil, succeed)
-		_, err = second.StartBackup(deadline(t), testActor)
+		second := newRunnerFor(t, h, nil)
+		_, err = second.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 		if !errors.Is(err, ops.CodeConflict) {
-			t.Fatalf("second StartBackup() = %v, want a conflict", err)
+			t.Fatalf("second StartFolderAdmit() = %v, want a conflict", err)
 		}
 		if !strings.Contains(err.Error(), jobID.String()) {
 			t.Errorf("conflict %q does not name the running job %s", err, jobID)
@@ -195,17 +157,17 @@ func TestStartBackup_KindLeaseBusy(t *testing.T) {
 
 	t.Run("no live record after recovery", func(t *testing.T) {
 		_, h := newStore(t)
-		held, err := h.TakeKindLease(ops.KindBackup)
+		held, err := h.TakeKindLease(folderAdmitLease)
 		if err != nil {
 			t.Fatalf("TakeKindLease: %v", err)
 		}
 		t.Cleanup(func() { _ = held.Release() })
-		r := newRunnerFor(t, h, nil, succeed)
+		r := newRunnerFor(t, h, nil)
 		dead := plant(t, h, record{state: "running", owner: newInstance(), started: time.Now().UnixMicro()})
 
-		_, err = r.StartBackup(deadline(t), testActor)
+		_, err = r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 		if !errors.Is(err, ops.CodeConflict) {
-			t.Fatalf("StartBackup() = %v, want a conflict", err)
+			t.Fatalf("StartFolderAdmit() = %v, want a conflict", err)
 		}
 		if want := "a previous run's transfer is still running"; !strings.Contains(err.Error(), want) {
 			t.Errorf("conflict %q, want it to say %q", err, want)
@@ -249,15 +211,16 @@ func TestRun_BodyOutcomes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, h := newStore(t)
-			r := newRunnerFor(t, h, nil, func(_ context.Context, progress func(string) error) (string, error) {
+			r := newRunnerFor(t, h, nil)
+			b := func(_ context.Context, progress func(string) error) (string, error) {
 				if err := progress("started"); err != nil {
 					return "", err
 				}
 				return tt.final, tt.err
-			})
-			jobID, err := r.StartBackup(deadline(t), testActor)
+			}
+			jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(b))
 			if err != nil {
-				t.Fatalf("StartBackup: %v", err)
+				t.Fatalf("StartFolderAdmit: %v", err)
 			}
 			if err := r.Close(); err != nil {
 				t.Fatalf("Close: %v", err)
@@ -280,13 +243,13 @@ func TestClose_WaitsForRunningJob(t *testing.T) {
 	_, h := newStore(t)
 	release := make(chan struct{})
 	b, started := blockUntil(release)
-	r, err := newRunner(context.Background(), Config{Store: h, Now: time.Now, Backup: BackupConfig{Enabled: true}, Logger: slog.New(slog.DiscardHandler)}, b)
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
-		t.Fatalf("newRunner: %v", err)
+		t.Fatalf("New: %v", err)
 	}
-	jobID, err := r.StartBackup(deadline(t), testActor)
+	jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(b))
 	if err != nil {
-		t.Fatalf("StartBackup: %v", err)
+		t.Fatalf("StartFolderAdmit: %v", err)
 	}
 	<-started
 
@@ -306,20 +269,20 @@ func TestClose_WaitsForRunningJob(t *testing.T) {
 	}
 }
 
-// TestStartBackup_ReleasesKindLease pins that a finished job frees its
+// TestStartFolderAdmit_ReleasesKindLease pins that a finished job frees its
 // kind for the next start.
-func TestStartBackup_ReleasesKindLease(t *testing.T) {
+func TestStartFolderAdmit_ReleasesKindLease(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 	for i := range 2 {
-		jobID, err := r.StartBackup(deadline(t), testActor)
+		jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 		if err != nil {
 			t.Fatalf("start %d: %v", i, err)
 		}
 		waitState(t, h, jobID[:], "succeeded", 10*time.Second)
 		r.wg.Wait()
 	}
-	kl, err := h.TakeKindLease(ops.KindBackup)
+	kl, err := h.TakeKindLease(folderAdmitLease)
 	if errors.Is(err, store.ErrLeaseBusy) {
 		t.Fatal("kind lease still held after both jobs ended")
 	}
@@ -335,7 +298,7 @@ func TestStartBackup_ReleasesKindLease(t *testing.T) {
 // classification of the aborted call.
 func TestOperationBoundary_ContextCanceled(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 	planted := plant(t, h, record{state: "queued"})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -360,7 +323,7 @@ func TestOperationBoundary_ContextCanceled(t *testing.T) {
 // id that does not exist.
 func TestOperationBoundary_ContextAliveClassifiesItsOwnError(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 	missing, err := id.Parse("0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatalf("id.Parse: %v", err)
@@ -383,7 +346,7 @@ func TestOperationBoundary_ContextAliveClassifiesItsOwnError(t *testing.T) {
 // rather than falling through to SQLite's busy handler.
 func TestCancelJob_ContextCanceledDuringWrite(t *testing.T) {
 	_, h := newStore(t)
-	r := newRunnerFor(t, h, nil, succeed)
+	r := newRunnerFor(t, h, nil)
 	planted := plant(t, h, record{state: "running", owner: r.lease.Instance()})
 
 	holding := make(chan struct{})
@@ -421,25 +384,25 @@ func TestCancelJob_ContextCanceledDuringWrite(t *testing.T) {
 	}
 }
 
-// TestStartBackup_AfterCloseRefused pins that a start after Close is
+// TestStartFolderAdmit_AfterCloseRefused pins that a start after Close is
 // refused as unavailable and writes no record: Close has released the
 // instance lease, so a record inserted then would have no live owner
 // and another process's recovery would interrupt a running job.
-func TestStartBackup_AfterCloseRefused(t *testing.T) {
+func TestStartFolderAdmit_AfterCloseRefused(t *testing.T) {
 	_, h := newStore(t)
-	r, err := newRunner(context.Background(), Config{Store: h, Now: time.Now, Backup: BackupConfig{Enabled: true}, Logger: slog.New(slog.DiscardHandler)}, succeed)
+	r, err := New(context.Background(), Config{Store: h, Now: time.Now, Retention: defaultRetention, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
-		t.Fatalf("newRunner: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if err := r.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	jobID, err := r.StartBackup(deadline(t), testActor)
+	jobID, err := r.StartFolderAdmit(deadline(t), testActor, admit(succeed))
 	r.wg.Wait()
 	if !errors.Is(err, ops.CodeUnavailable) {
-		t.Errorf("StartBackup after Close = %v, %v; want an error matching ops.CodeUnavailable", jobID, err)
+		t.Errorf("StartFolderAdmit after Close = %v, %v; want an error matching ops.CodeUnavailable", jobID, err)
 	}
 	if n := countRecords(t, h); n != 0 {
-		t.Errorf("StartBackup after Close left %d records, want 0", n)
+		t.Errorf("StartFolderAdmit after Close left %d records, want 0", n)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -51,50 +50,5 @@ VALUES (?, ?, 'env_seed', ?, 'fixture', 1)`, key, value, value)
 	})
 	if err != nil {
 		t.Fatalf("seed setting %s: %v", key, err)
-	}
-}
-
-// TestBackupConfigFrom proves the assembler fills each field of the
-// backup configuration from its own source: the flag and the remote
-// from the loaded wall, the library root from its wall row, the
-// pictures leaf under the state directory, and the policy from the store, each of its values a stored non-default one
-// so a value read from the wrong key shows.
-func TestBackupConfigFrom(t *testing.T) {
-	_, h := newStore(t)
-	reg := config.NewRegistry()
-	store.Register(reg)
-	backup.Register(reg)
-	cfg, err := config.Load([]string{
-		"DUBPLATE_LIBRARY_ROOT=/srv/music/library",
-		"DUBPLATE_STATE_DIR=/var/lib/dubplate",
-		"DUBPLATE_SITE_NAME=Test Group",
-		"DUBPLATE_ADMIN_EMAIL=admin@example.org",
-		"DUBPLATE_BACKUP_ENABLED=true",
-		"DUBPLATE_BACKUP_REMOTE=offsite:dubplate",
-	}, reg)
-	if err != nil {
-		t.Fatalf("config.Load: %v", err)
-	}
-	seedSettingRow(t, h, "DUBPLATE_BACKUP_GUARD_FRACTION", "0.9")
-	seedSettingRow(t, h, "DUBPLATE_BACKUP_SNAPSHOT_KEEP", "3")
-	seedSettingRow(t, h, "DUBPLATE_BACKUP_ARCHIVE_RETENTION", "168h")
-
-	got := BackupConfigFrom(cfg, settings.NewAccessor(h, reg))
-
-	if !got.Enabled {
-		t.Error("Enabled = false, want true")
-	}
-	if got.Remote != "offsite:dubplate" {
-		t.Errorf("Remote = %q, want %q", got.Remote, "offsite:dubplate")
-	}
-	if got.LibraryRoot != "/srv/music/library" {
-		t.Errorf("LibraryRoot = %q, want %q", got.LibraryRoot, "/srv/music/library")
-	}
-	if got.PicturesDir != "/var/lib/dubplate/pictures" {
-		t.Errorf("PicturesDir = %q, want %q", got.PicturesDir, "/var/lib/dubplate/pictures")
-	}
-	want := backup.Policy{GuardFraction: 0.9, SnapshotKeep: 3, ArchiveRetention: 168 * time.Hour}
-	if p, err := got.Policy(t.Context()); err != nil || p != want {
-		t.Errorf("Policy = %+v, %v, want %+v", p, err, want)
 	}
 }
