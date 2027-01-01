@@ -21,9 +21,8 @@ func testKey(name string) config.KeyDecl {
 // sensitive in the production registry: a live change to one changes
 // how long a member stays signed in, how long a mailed link stays
 // redeemable, how fresh a sign-in a sensitive write needs, whether an
-// unknown address is told so,
-// or how little free space staging may fall to. A key joins it
-// only by a ruling.
+// unknown address is told so, or how little free space staging may fall
+// to. A key joins it only by a ruling.
 var storeHomedSensitive = []string{
 	"DUBPLATE_INTAKE_FREE_SPACE_FLOOR",
 	"DUBPLATE_MAGIC_LINK_EXPIRY",

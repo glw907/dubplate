@@ -119,13 +119,10 @@ func holdersError(what, path string, sentinel error) error {
 }
 
 // holdersPhrase names the pids /proc/locks records as having acquired a
-// lock, or says "held by another process" when it names none. It says
-// "acquired by" because /proc/locks records the process that took the
-// lock, which may have exited while a child that inherited the
-// descriptor holds it still. /proc/locks names none when it is
-// unreadable, when no line matches the file's device and inode (btrfs
-// reports a per-subvolume st_dev that /proc/locks does not use), or when
-// only a queued waiter's line matches.
+// lock, or says "held by another process" when it names none.
+// /proc/locks names none when it is unreadable, when no line matches the
+// file's device and inode (btrfs reports a per-subvolume st_dev that
+// /proc/locks does not use), or when only a queued waiter's line matches.
 func holdersPhrase(pids []string) string {
 	switch len(pids) {
 	case 0:

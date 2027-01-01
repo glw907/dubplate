@@ -179,11 +179,7 @@ type FolderAdmit func(ctx context.Context, jobID id.ID, progress func(phase stri
 // while another run holds the kind's lease, naming that run's job.
 func (r *Runner) StartFolderAdmit(ctx context.Context, actor identity.Actor, run FolderAdmit) (jobID id.ID, err error) {
 	defer func() { err = wrapCanceled(ctx, err) }()
-	return r.start(ctx, actor, ops.KindFolderAdmit, func(jobID id.ID) body {
-		return func(ctx context.Context, progress func(string) error) (string, error) {
-			return run(ctx, jobID, progress)
-		}
-	})
+	return r.start(ctx, actor, ops.KindFolderAdmit, run)
 }
 
 // FolderAdmitOpen returns a reader of whether a folder-admit run's job

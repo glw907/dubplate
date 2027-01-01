@@ -246,17 +246,12 @@ func TestPrepareServe_SeedMakesTheStringsTrue(t *testing.T) {
 	plantSettingRow(t, path, "720h", "env_seed")
 	reg := productionRegistry()
 
-	inspect := func() (store.Report, settings.Facts) {
+	doctorRow := func() string {
 		t.Helper()
 		var stored settings.Facts
 		report := store.Inspect(context.Background(), store.InspectOptions{
 			StateDir: stateDir, BusyTimeout: testBackupBusy, Readers: []store.Reader{stored.Reader()},
 		})
-		return report, stored
-	}
-	doctorRow := func() string {
-		t.Helper()
-		report, stored := inspect()
 		rows := settings.DoctorRows(environ, reg, report, stored)
 		for _, r := range rows {
 			if r.Failed {

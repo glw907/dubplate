@@ -115,12 +115,12 @@ func (r *Runner) Close() error {
 }
 
 // start reads the retention value in force, takes kind's lease,
-// recovers, inserts a queued record, and runs the body bind makes on a
-// goroutine that releases the lease when it ends. The job is tracked
-// before its record exists, so recovery never finds the record
-// unfinished here without a job running it, and a start after
-// [Runner.Close] has begun answers unavailable and writes nothing.
-func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, bind binder) (id.ID, error) {
+// recovers, inserts a queued record, and runs run on a goroutine that
+// releases the lease when it ends. The job is tracked before its record
+// exists, so recovery never finds the record unfinished here without a
+// job running it, and a start after [Runner.Close] has begun answers
+// unavailable and writes nothing.
+func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, run FolderAdmit) (id.ID, error) {
 	retention, err := r.retention(ctx)
 	if err != nil {
 		return id.ID{}, fmt.Errorf("start %s job: %w", kind, err)
@@ -138,7 +138,9 @@ func (r *Runner) start(ctx context.Context, actor identity.Actor, kind string, b
 		return id.ID{}, errors.Join(fmt.Errorf("start %s job: %w", kind, err), kl.Release())
 	}
 	j := newJob(ctx)
-	j.body = bind(j.id)
+	j.body = func(ctx context.Context, progress func(string) error) (string, error) {
+		return run(ctx, j.id, progress)
+	}
 	if err := r.track(j); err != nil {
 		j.cancel()
 		return id.ID{}, errors.Join(err, kl.Release())

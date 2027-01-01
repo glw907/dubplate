@@ -31,10 +31,10 @@ var templateEnvPaths = []string{
 // It lives in this package rather than in internal/config as a
 // consequence of the rung 1b registry contract: a rung declares its
 // keys in its own file, so internal/config's base registry cannot see
-// DUBPLATE_SERVE_* (serve.go), and classifying a template there would report every such
-// name as unknown. Only the composed production registry knows the
-// whole wall, and productionRegistry (serve_test.go) builds it exactly
-// as newRootCmd does. Rung 5 is the pass that moved this test, because
+// DUBPLATE_SERVE_* (serve.go), and classifying a template there would
+// report every such name as unknown. Only the composed production
+// registry knows the whole wall, and productionRegistry (serve_test.go)
+// builds it exactly as newRootCmd does. Rung 5 is the pass that moved this test, because
 // it is the first to declare a name in its own file that a template
 // already lists and no reserved class covers.
 func TestTemplateKeysClassifiedAgainstProductionRegistry(t *testing.T) {
