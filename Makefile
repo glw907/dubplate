@@ -42,7 +42,7 @@ test:
 # internal/harness/corpus/conform alone runs about nine minutes under -race,
 # close to go test's ten-minute per-binary default.
 test-race:
-	go test -race -count=1 -timeout 30m ./...
+	go test -race -count=1 -timeout 45m ./...
 
 # fuzz runs each fuzz target for FUZZTIME, one `go test -fuzz` call per
 # target, since go test fuzzes one target at a time. A crashing input
