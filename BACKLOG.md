@@ -785,7 +785,7 @@ Items that wait for work on a named path.
   `restore.go:24` prints, so a reworded or emptied instruction still passes. Compare against the literal text. Found
   by PR #25's `cmd` read #test (2026-11-29) *(swept 2026-11-30)*
   Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
-  Placement: on touch `cmd/dubplate-server/restore_test.go`.
+  Placement: on touch `docs/server-runbook.md`.
 - [ ] **#177** The option structs the health-check move added take a zero value unguarded: a nil
   `InstallOptions.Client` reaches `Fetch` and panics (`internal/unidecode/fetch.go:32`). It has one production caller
   that fills every field; a constructor or default could refuse it. Found by `structure-doctor`'s readers (PR #25)
@@ -827,7 +827,7 @@ Items that wait for work on a named path.
   library half. Add the fixture and decide the other two. Found by `cleanup-store` (PR #14) #test #store
   *(swept 2026-11-30)*
   Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
-  Placement: on touch `internal/store/intent.go`.
+  Placement: on touch `docs/server-runbook.md`.
 - [ ] **#142** `internal/store` lock tests and constants still carry the old shape: the `TestAcquireShared_*`,
   `TestAcquireExclusive_*`, and `TestAcquireSharedNonblocking_*` names refer to removed functions, and
   `holdersLogInterval` and `holdersLogMsg` sit in `open.go` though only `lock.go` uses them. Rename and move. Found by
@@ -843,7 +843,7 @@ Items that wait for work on a named path.
   after reading the same three handlers. Found by `cleanup-store`'s T10 (PR #14) #improvement #store
   *(swept 2026-11-30)*
   Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
-  Placement: on touch `internal/store/intent.go`.
+  Placement: on touch `docs/server-runbook.md`.
 - [ ] **#137** The rendered fixture leaks credentials to local processes and test output (all pre-existing, loopback
   and run-length only). `cmd/dubplate-server/rendered_test.go:352-375` logs every request's query and headers, so
   `?t=<link token>` and the admin `Cookie` sit in a log that `logSrv` (`:881`) serves unauthenticated on 127.0.0.1;
@@ -899,7 +899,7 @@ Items that wait for work on a named path.
 - [ ] **#76** After a restore, an epoch lost with the auth leaf revives a removed member. The runbook's "After a
   restore" step covers it by process until a code fix. From PR #4, 2026-10-12 #auth *(swept 2026-11-30)*
   Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
-  Placement: on touch `internal/backup/restore.go`.
+  Placement: on touch `docs/server-runbook.md`.
 - [ ] **#79** On a long settings page a successful save shows its alert far from the field; a per-row outcome is a
   redesign. From PR #4, 2026-10-12 #web *(swept 2026-11-30)*
   Placement: on touch `web/src/routes/server-settings/+page.svelte`.
