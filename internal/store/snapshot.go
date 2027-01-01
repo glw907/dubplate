@@ -414,9 +414,23 @@ func (h *Handle) BackupCopy(ctx context.Context, logger *slog.Logger, instance s
 	return staged, nil
 }
 
-// backupCopy is BackupCopy once staged is named. It removes staged on
-// any failure after it created it, the maintenance connection's close
-// included.
+// SnapshotTo writes a verified copy of the store to staged, a path in
+// any existing directory, at mode 0600. Writers in this or any other
+// process keep committing across the copy. It refuses before it creates
+// anything when staged exists or when the filesystem holding its
+// directory lacks room for one copy, and it removes staged on any later
+// failure. The copy's bytes are durable once SnapshotTo returns, and its
+// directory entry once the caller syncs the directory.
+func (h *Handle) SnapshotTo(ctx context.Context, logger *slog.Logger, staged string) error {
+	if err := h.backupCopy(ctx, logger, staged); err != nil {
+		return fmt.Errorf("snapshot %s: %w", staged, err)
+	}
+	return nil
+}
+
+// backupCopy is the copy BackupCopy and SnapshotTo share. It removes
+// staged on any failure after it created it, the maintenance
+// connection's close included.
 func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged string) (err error) {
 	copied := false
 	defer func() {
@@ -431,7 +445,7 @@ func (h *Handle) backupCopy(ctx context.Context, logger *slog.Logger, staged str
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 
-	if err := checkFreeSpace(ctx, db, h.leaf.stagingDir); err != nil {
+	if err := checkFreeSpace(ctx, db, filepath.Dir(staged)); err != nil {
 		return err
 	}
 	if err := stageCopy(ctx, db, staged, h.busyTimeout, h.version); err != nil {
@@ -469,17 +483,23 @@ func checkpointNoWait(ctx context.Context, db *sql.DB, logger *slog.Logger, path
 	return nil
 }
 
-// ReadBackupCopy calls read with a handle on stage, a copy that
-// [Handle.BackupCopy] made, and returns read's error. SQLite itself
+// ReadBackupCopy is [Handle.ReadSnapshot] on stage, a copy that
+// [Handle.BackupCopy] made.
+func (h *Handle) ReadBackupCopy(stage string, read func(copied *Handle) error) error {
+	return h.ReadSnapshot(stage, read)
+}
+
+// ReadSnapshot calls read with a handle on staged, a copy that
+// [Handle.SnapshotTo] made, and returns read's error. SQLite itself
 // refuses every write through the handle, so the file stays as it was
 // verified. The handle holds no store lock, belongs to no state
 // directory, and closes when read returns.
-func (h *Handle) ReadBackupCopy(stage string, read func(copied *Handle) error) (err error) {
-	db, err := openInspectConn(stage, h.busyTimeout)
+func (h *Handle) ReadSnapshot(staged string, read func(copied *Handle) error) (err error) {
+	db, err := openInspectConn(staged, h.busyTimeout)
 	if err != nil {
-		return fmt.Errorf("read backup copy %s: %w", stage, err)
+		return fmt.Errorf("read snapshot %s: %w", staged, err)
 	}
-	copied := &Handle{write: db, read: db, path: stage, version: h.version, busyTimeout: h.busyTimeout}
+	copied := &Handle{write: db, read: db, path: staged, version: h.version, busyTimeout: h.busyTimeout}
 	defer func() { err = errors.Join(err, copied.Close()) }()
 	return read(copied)
 }

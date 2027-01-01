@@ -58,7 +58,13 @@ func Open(stateDir string, h *store.Handle, now func() time.Time) (*Store, error
 // path is where the picture whose hash is name, in lowercase hex, is
 // stored.
 func (s *Store) path(name string) string {
-	return filepath.Join(s.dir, name[:2], name+".jpg")
+	return picturePath(s.dir, name)
+}
+
+// picturePath returns the path in the pictures folder dir of the picture
+// whose hash in hex is name.
+func picturePath(dir, name string) string {
+	return filepath.Join(dir, name[:2], name+".jpg")
 }
 
 // writeFile stores n's bytes under their hash. Each name is written
