@@ -263,21 +263,32 @@ func TestStateString(t *testing.T) {
 	}
 }
 
-// TestInspect_MissingSnapshotsRefuses: a store whose snapshots folder
-// is gone is refused, since the next migration could not keep its copy.
-func TestInspect_MissingSnapshotsRefuses(t *testing.T) {
-	stateDir := currentStore(t)
-	l := newLeaf(stateDir)
-	if err := os.Remove(l.snapshotsDir); err != nil {
-		t.Fatal(err)
+// TestInspect_SnapshotsFolderRefuses: a store is refused when its
+// snapshots folder is missing or can't be read.
+func TestInspect_SnapshotsFolderRefuses(t *testing.T) {
+	tests := []struct {
+		name  string
+		spoil func(dir string) error
+	}{
+		{"missing", os.Remove},
+		{"unreadable", func(dir string) error { return os.Chmod(dir, 0) }},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stateDir := currentStore(t)
+			l := newLeaf(stateDir)
+			if err := tt.spoil(l.snapshotsDir); err != nil {
+				t.Fatal(err)
+			}
 
-	r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
-	if r.State != StateRefused || !strings.Contains(r.Reason, l.snapshotsDir) {
-		t.Errorf("inspect = %v (%s), want refused naming %s", r.State, r.Reason, l.snapshotsDir)
-	}
-	if r.Facts != nil {
-		t.Errorf("facts = %+v, want none for a refused store", r.Facts)
+			r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
+			if r.State != StateRefused || !strings.Contains(r.Reason, l.snapshotsDir) {
+				t.Errorf("inspect = %v (%s), want refused naming %s", r.State, r.Reason, l.snapshotsDir)
+			}
+			if r.Facts != nil {
+				t.Errorf("facts = %+v, want none for a refused store", r.Facts)
+			}
+		})
 	}
 }
 
