@@ -3,36 +3,29 @@ package intake
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 )
 
-// genresReply is an invented reply for strongRelease whose release group,
-// release, and artist each carry genres.
-const genresReply = `{
-	"id": "` + strongRelease + `", "title": "Probe Album", "status": "Official",
-	"genres": [{"id": "g-1", "name": "trip hop", "disambiguation": "", "count": 3}],
-	"artist-credit": [{"name": "Probe Artist", "joinphrase": "", "artist": {
-		"id": "artist-1", "name": "Probe Artist", "sort-name": "Probe Artist",
-		"genres": [{"id": "g-3", "name": "dub", "disambiguation": "", "count": 6}]}}],
-	"release-group": {"id": "rg-1", "title": "Probe Album", "genres": [
-		{"id": "g-2", "name": "electronic", "disambiguation": "", "count": 5},
-		{"id": "g-1", "name": "trip hop", "disambiguation": "", "count": 4},
-		{"id": "g-4", "name": "rock", "disambiguation": "", "count": 0}]},
-	"media": [{"position": 1, "title": "", "track-count": 2, "tracks": [
-		{"id": "track-1", "position": 1, "title": "Track One", "recording": {"id": "rec-1", "title": "Track One",
-			"artist-credit": [{"name": "Probe Artist", "artist": {"id": "artist-1", "name": "Probe Artist"}}]}},
-		{"id": "track-2", "position": 2, "title": "Track Two", "recording": {"id": "rec-2", "title": "Track Two",
-			"artist-credit": [{"name": "Probe Artist", "artist": {"id": "artist-1", "name": "Probe Artist"}}]}}]}],
-	"relations": []}`
+// genresReply is strongRelease's reply with invented genres on its
+// release, its release group, and its artist.
+func genresReply() string {
+	return strings.NewReplacer(
+		`"status": "Official"`, `"status": "Official", "genres": [{"name": "trip hop", "count": 3}]`,
+		`"id": "rg-1"`, `"id": "rg-1", "genres": [{"name": "electronic", "count": 5},
+			{"name": "trip hop", "count": 4}, {"name": "rock", "count": 0}]`,
+		`"id": "artist-1"`, `"id": "artist-1", "genres": [{"name": "dub", "count": 6}]`,
+	).Replace(probeReleases()[strongRelease])
+}
 
 // An accepted album's stored match holds its release's genre names, and
 // readStoredMatch returns them.
 //
 // Mutation: AppliedRelease's Genres is left out of its JSON.
 func TestProbeStoresGenres(t *testing.T) {
-	fake := newMBFake(t, &mbFake{releases: map[string]string{strongRelease: genresReply}})
+	fake := newMBFake(t, &mbFake{releases: map[string]string{strongRelease: genresReply()}})
 	f, _ := probeFixture(t, fake)
 	sub := f.matchingAlbum(t, member(t, f.h), false, strongAlbum(t))
 
