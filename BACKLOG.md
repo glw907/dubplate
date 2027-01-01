@@ -263,6 +263,18 @@ operator doc tasks edit in place); `~/Projects/household-it/roles/dubplate-host/
 Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by the launch bar's part 1. Waits on:
 #209 and #39; no cutover ruling is open.
 
+- [ ] **#518** A snapshot of a new, empty store replaces a good one and exits 0. `#bug` `#backup` *(2026-12-31)*
+  `runSnapshot` in `cmd/dubplate-server/snapshot.go` puts the new database in place without comparing it with the
+  one in the folder. Run against a freshly set up server, it overwrites the last good copy and reports success.
+  Found by the reviews of #228.
+  Placement: milestone launch.
+
+- [ ] **#519** A snapshot that fails late doesn't print the damaged pictures it found. `#bug` `#backup` *(2026-12-31)*
+  `runSnapshot` in `cmd/dubplate-server/snapshot.go` reports picture faults only after the new database is in place.
+  If a later step fails, the run ends without naming them, and the operator learns of the damage only on a run
+  that gets that far. Found by the reviews of #228.
+  Placement: milestone launch.
+
 - [ ] **#444** Stop a request answered after sign-out from restoring the session `#bug` `#infra` *(2026-12-23)*
   A request in flight at sign-out can set a fresh session cookie (`internal/auth/gate.go:140`), so the member is signed back in. `endSession` waits only for `get_me` (`web/src/lib/api/me.svelte.ts:55`), and the fix belongs on the server. Rated Medium by PRs #176, #178, #180, and #181. A late answer to a first
   sign-in link can likewise replace the second link's session cookie (PR #217).
