@@ -2,6 +2,8 @@
 
 Initiative: dubplate-server
 Status: approved. Geoff approved the spec and its merges on 2027-01-01, by answering "approved".
+Amended: 2027-01-01, on Geoff's "recomendations accepted". `app-dates`, `apps-kinds`, and `apps-genres` may
+update the pinned difference counts in `cmd/harness/grade_dubplate_test.go`.
 Merge rule: deviation
 
 ## Intent
@@ -147,6 +149,7 @@ No check is weakened. Each edit below adds a subject or moves an assertion to th
 | Check | Task | Change |
 | --- | --- | --- |
 | `TestBrowse`, `TestAlbumLists`, `TestSearch` (`internal/subsonic`) | `app-dates`, `apps-kinds`, `apps-genres` | The literal answers move the year from `releaseDate` to `originalReleaseDate`; then gain `"releaseTypes":["album"]` and `"isCompilation":false`; then read the genre from the album's rows. No other field changes |
+| `TestGradeDubplateUnledgered` (`cmd/harness`) | `app-dates`, `apps-kinds`, `apps-genres` | The three pinned counts of differences from Navidrome, and the test's comment, move to what the task's new answer fields produce. The pull request shows that those fields account for every count that moves |
 | `TestAdmissionFacts` and `admissionFacts` | `album-kinds`, `genre-fill`, `genre-refill` | Rows are added for `albums.kind`, `other_kinds`, `compilation`, `disc_titles`, `mb_genres`, and `album_genres`. None leaves |
 | `internal/store/*_test.go`, `cmd/dubplate-server/olderstore_test.go` | `album-kinds`, `genre-seed`, `entered-kind` | Each migration's number, fixture, and column lists, as `6c20c412` did for 0024 |
 | `internal/store/owners_test.go` | `genre-seed`, `genre-fill`, `genre-list-ops` | `genres`, `genre_names`, and `album_genres` join `tableOwners` as `{round: "library"}` with the migration. `album_genres` moves under the catalog with its first writer, and the other two with theirs |
@@ -320,7 +323,7 @@ fail; `## Proofs` holds both and the `--- FAIL` output.
 | --- | --- | --- | --- |
 | The full gate passes on the head | `bash scripts/gate.sh --merge` | not run | `gate exit: 0` |
 | The other chain's last files are untouched | `git diff --name-only "$B" -- internal/backup internal/auth internal/settings internal/config internal/intake/config.go cmd/dubplate-server/servewire.go cmd/dubplate-server/servewire_test.go cmd/dubplate-server/folderadmit.go web/scripts/rendered/run.ts docs/decisions docs/server-runbook.md README.md` | nothing | nothing; for `genre-list-ops`, `servewire.go` and the record; for `genres-page`, `run.ts` |
-| Tasks 1 to 3 stay out of the files that wait | `git diff --name-only "$B" -- internal/store internal/ops cmd internal/catalog/tracks.go internal/catalog/tracks_test.go internal/catalog/repairs_closed.go internal/catalog/repairs_closed_test.go internal/catalog/collection.go` | nothing | nothing |
+| Tasks 1 to 3 stay out of the files that wait | `git diff --name-only "$B" -- internal/store internal/ops cmd internal/catalog/tracks.go internal/catalog/tracks_test.go internal/catalog/repairs_closed.go internal/catalog/repairs_closed_test.go internal/catalog/collection.go ':!cmd/harness/grade_dubplate_test.go'` | nothing | nothing |
 | The ledgers and the seed file are untouched | `git diff --name-only "$B" -- BACKLOG.md IDEAS.md docs/STATUS.md .claude docs/research` | nothing | nothing |
 | No shipped migration changes | `git diff --name-only --diff-filter=MD "$B" -- internal/store/migrations` | nothing | nothing |
 | The dead-code list doesn't grow | `git diff --numstat "$B" -- scripts/deadcode-exclusions.txt` | nothing | nothing |
@@ -353,7 +356,7 @@ Its fixtures are invented replies. The harness's 53 tag keys and its recorded re
 ### Task 2: `app-dates`
 
 Name: app-dates
-Files: `internal/catalog/browse.go`, `internal/catalog/browse_test.go`, `internal/subsonic/browse.go`, `internal/subsonic/dates_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`
+Files: `internal/catalog/browse.go`, `internal/catalog/browse_test.go`, `internal/subsonic/browse.go`, `internal/subsonic/dates_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`, `cmd/harness/grade_dubplate_test.go`
 Parent: none
 
 `albums.year`, `month`, and `day` already hold the original date, and `wireAlbum` sends the year as `releaseDate`.
@@ -362,8 +365,8 @@ Parent: none
 from the three and sends `releaseDate` empty, since no pressing's date is stored. `year` stays.
 
 `ArtistAlbums` orders by `coalesce(a.original_year, a.year)`, with an album that has neither last, then by title
-and id as now. The harness holds no recorded dubplate session, so no gate leg compares these dates with
-Navidrome's. #393's hand run will show the empty `releaseDate`.
+and id as now. `TestGradeDubplateUnledgered` grades dubplate's answers against Navidrome's, so these dates
+raise its three pinned counts. #393's hand run will show the empty `releaseDate`.
 
 | # | Claim | Command | Today | When it holds |
 | --- | --- | --- | --- | --- |
@@ -421,7 +424,7 @@ It launches by the run rule "The first wait". `matchAlbum` drops `AlbumType`, `A
 ### Task 5: `apps-kinds`
 
 Name: apps-kinds
-Files: `internal/catalog/browse.go`, `internal/subsonic/browse.go`, `internal/subsonic/kinds_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`
+Files: `internal/catalog/browse.go`, `internal/subsonic/browse.go`, `internal/subsonic/kinds_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`, `cmd/harness/grade_dubplate_test.go`
 Parent: album-kinds
 Hold: app-dates
 
@@ -520,7 +523,7 @@ operations call.
 ### Task 9: `apps-genres`
 
 Name: apps-genres
-Files: `internal/catalog/browse.go`, `internal/catalog/lists.go`, `internal/subsonic/browse.go`, `internal/subsonic/lists.go`, `internal/subsonic/genres_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`
+Files: `internal/catalog/browse.go`, `internal/catalog/lists.go`, `internal/subsonic/browse.go`, `internal/subsonic/lists.go`, `internal/subsonic/genres_test.go`, `internal/subsonic/browse_test.go`, `internal/subsonic/lists_test.go`, `internal/subsonic/search_test.go`, `cmd/harness/grade_dubplate_test.go`
 Parent: genre-refill
 
 Five reads in `browse.go` and `lists.go` take a genre from `tracks.genre` today. Each moves to `album_genres`

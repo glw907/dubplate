@@ -28,9 +28,6 @@ func TestMain(m *testing.M) {
 		root.SetArgs([]string{"backup"})
 		os.Exit(run(root))
 	}
-	if raw := os.Getenv(restoreVerbChildEnv); raw != "" {
-		os.Exit(runRestoreChild(raw))
-	}
 	refused := guardNetwork()
 	code := m.Run()
 	if refused.Load() {

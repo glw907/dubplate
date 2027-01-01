@@ -132,29 +132,13 @@ type leafState struct {
 	complete  bool
 	hasLock   bool
 	hasLeases bool
-
-	// intent is the leaf's restore-intent record, nil when it has none.
-	intent *intentRecord
 }
 
-// stat runs the steps every mode takes before the filesystem
-// probe: statLeaf's, and then a read of the restore-intent record,
-// refusing one it cannot read. Each mode decides what a record it read
-// means.
-func (l leaf) stat() (leafState, error) {
-	ls, err := l.statLeaf()
-	if err != nil || !ls.exists {
-		return ls, err
-	}
-	ls.intent, err = l.readIntent()
-	return ls, err
-}
-
-// statLeaf stats l's leaf and its five names, and checks a present
+// stat stats l's leaf and its five names, and checks a present
 // leaf's shape and its owner against geteuid(). An absent leaf reports
 // exists false and meets no owner check, since there is nothing yet to
 // own.
-func (l leaf) statLeaf() (leafState, error) {
+func (l leaf) stat() (leafState, error) {
 	info, err := os.Stat(l.root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return leafState{}, nil
@@ -185,6 +169,17 @@ func (l leaf) statLeaf() (leafState, error) {
 		ls.complete = ls.complete && ok
 	}
 	return ls, nil
+}
+
+// checkIntent refuses a leaf holding a restore-intent file, whatever its
+// bytes. The restore command that wrote it is gone, and the database
+// beside it may be half swapped, so only an operator can settle it.
+func (l leaf) checkIntent() error {
+	ok, err := pathExists(l.restoreIntentPath)
+	if err != nil || !ok {
+		return err
+	}
+	return refusal(StateRestoreInProgress, "%s marks a restore that never finished: follow the restore steps under \"Backup\" in docs/server-runbook.md", l.restoreIntentPath)
 }
 
 // probeAndWarn is probe for a mode that opens the store: it logs the

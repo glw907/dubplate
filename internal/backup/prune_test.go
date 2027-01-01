@@ -1,9 +1,7 @@
 package backup_test
 
 import (
-	"bytes"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -306,66 +303,6 @@ func TestPrune_LocalCopyNames(t *testing.T) {
 		if removed := !slices.Contains(names, tt.name); removed != tt.want {
 			t.Errorf("prune removed %s: %v, want %v", tt.name, removed, tt.want)
 		}
-	}
-}
-
-// TestPrune_KeepsPreRestoreCopy is a real restore followed by a backup
-// that starts after the pre-restore copy's mtime: the backup prunes an
-// older pre-migration copy but keeps the pre-restore copy, and the
-// restore told the operator where the copy is and that only they
-// remove it.
-func TestPrune_KeepsPreRestoreCopy(t *testing.T) {
-	remote, _ := localRemote(t)
-	src := newStateDir(t)
-	hs := openWrite(t, src)
-	file, err := hs.BackupCopy(deadline(t), slog.New(slog.DiscardHandler), "0123456789abcdef0123456789abcdef")
-	if err != nil {
-		t.Fatalf("BackupCopy: %v", err)
-	}
-	dir := newStateDir(t)
-	var out bytes.Buffer
-	err = backup.Restore(deadline(t), backup.RestoreConfig{
-		StateDir:    dir,
-		BusyTimeout: testBusy,
-		Now:         time.Now,
-		FromFile:    file,
-		Out:         &out,
-		Logger:      slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatalf("Restore(): %v", err)
-	}
-	var preRestore string
-	for _, n := range localSnapshotNames(t, dir) {
-		if strings.HasPrefix(n, "pre-restore-") {
-			preRestore = n
-		}
-	}
-	if preRestore == "" {
-		t.Fatalf("local snapshots/ holds %q, no pre-restore copy", localSnapshotNames(t, dir))
-	}
-	snapDir := filepath.Join(dir, "store", "snapshots")
-	wantOut := "the replaced store is kept at " + filepath.Join(snapDir, preRestore) + " until you remove it by hand"
-	if !strings.Contains(out.String(), wantOut) {
-		t.Errorf("Restore printed %q, want it to hold %q", out.String(), wantOut)
-	}
-
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(snapDir, preRestore), old, old); err != nil {
-		t.Fatal(err)
-	}
-	plantLocalCopy(t, snapDir, "pre-migrate-v1.db", old)
-	lib := t.TempDir()
-	writeTree(t, lib, "a/one.flac")
-	_, st := runBackup(t, openWrite(t, dir), remote, lib)
-	wantState(t, st, ops.JobSucceeded, "")
-
-	names := localSnapshotNames(t, dir)
-	if !slices.Contains(names, preRestore) {
-		t.Errorf("local snapshots/ holds %q after the backup, want the pre-restore copy %s kept", names, preRestore)
-	}
-	if slices.Contains(names, "pre-migrate-v1.db") {
-		t.Errorf("local snapshots/ holds %q after the backup, want pre-migrate-v1.db pruned", names)
 	}
 }
 

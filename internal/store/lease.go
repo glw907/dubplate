@@ -169,7 +169,7 @@ type KindLease struct {
 // process" when it names none. An acquirer's pid is not proof of a
 // live holder: a child that inherited the lock holds it after the
 // acquirer exits, and on some filesystems /proc/locks names no one. A
-// handle that holds no store lock, such as [RestoreSession.OpenRead]'s,
+// handle that holds no store lock, such as [Handle.ReadSnapshot]'s,
 // refuses before it touches leases/.
 func (h *Handle) TakeKindLease(kind string) (*KindLease, error) {
 	if !validKind(kind) {

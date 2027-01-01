@@ -73,8 +73,6 @@ func deadline(t *testing.T) context.Context {
 
 // plantAlbum inserts an admitted submission of user's into coll and the
 // album row admitted from it, with valid placeholder facts.
-// reconcile_test.go, in the internal test package, holds the same
-// helper.
 func plantAlbum(ctx context.Context, tx *store.Tx, user, coll, album id.ID) error {
 	sub := id.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,

@@ -30,29 +30,22 @@ type transport struct {
 
 	// inherit returns the descriptors the child inherits, from 3 on,
 	// which run closes once the child exits: a backup's kind lease and
-	// store lock, or a restore's exclusive store lock. A nil inherit
-	// passes none.
+	// store lock. A nil inherit passes none.
 	inherit func() ([]*os.File, error)
 
 	// scrub, when set, hands the child the environment [scrubbedEnv]
-	// returns. See [transport.scrubbed].
+	// returns. See [transport.runPictures].
 	scrub bool
 }
 
-// scrubbed returns t with a scrubbed environment, for every run over
-// the pictures: an RCLONE_INCLUDE, RCLONE_FILTER, or RCLONE_LOCAL_LINKS
-// in the environment adds to a run's flags rather than yielding to
-// them, so it could widen the name filter, empty a listing, or make
-// links.
-func (t transport) scrubbed() transport {
-	t.scrub = true
-	return t
-}
-
-// runPictures runs rclone over the pictures leaf, scrubbed, with
-// [pictureArgs] appended to args.
+// runPictures runs rclone over the pictures leaf, with [pictureArgs]
+// appended to args and a scrubbed environment: an RCLONE_INCLUDE,
+// RCLONE_FILTER, or RCLONE_LOCAL_LINKS in the environment adds to a
+// run's flags rather than yielding to them, so it could widen the name
+// filter or change how links are handled.
 func (t transport) runPictures(ctx context.Context, args ...string) error {
-	return t.scrubbed().run(ctx, nil, append(args, pictureArgs...)...)
+	t.scrub = true
+	return t.run(ctx, nil, append(args, pictureArgs...)...)
 }
 
 // scrubbedEnv returns environ without its RCLONE_* entries, keeping the
@@ -164,12 +157,10 @@ func (t transport) run(ctx context.Context, stdout io.Writer, args ...string) (e
 	return classify(ctx, args[0], cmd.Run(), stderr.String())
 }
 
-// A remoteEntry is one object rclone's lsjson lists. Size is -1 for a
-// directory, and for an object whose backend does not report a size.
+// A remoteEntry is one object rclone's lsjson lists.
 type remoteEntry struct {
 	Name  string `json:"Name"`
 	IsDir bool   `json:"IsDir"`
-	Size  int64  `json:"Size"`
 }
 
 // snapshotStamp reports the stamp e names, when e is a file named

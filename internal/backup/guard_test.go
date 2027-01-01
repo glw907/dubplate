@@ -166,3 +166,59 @@ func TestGuard(t *testing.T) {
 		})
 	}
 }
+
+// TestRefuseSymlinks holds the walk over the pictures leaf to its three
+// outcomes: a symlink or an unreadable directory is refused by name, and
+// the root's lost+found is passed over unread. A symlink named lost+found
+// is a symlink like any other.
+func TestRefuseSymlinks(t *testing.T) {
+	unreadable := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, root string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads every directory")
+			}
+			dir := filepath.Join(root, name)
+			if err := os.Mkdir(dir, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		}
+	}
+	link := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, root string) {
+			if err := os.Symlink(t.TempDir(), filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tests := []struct {
+		name  string
+		plant func(t *testing.T, root string)
+		want  string
+	}{
+		{name: "a file", plant: func(t *testing.T, root string) {
+			writeTree(t, root, "a.jpg")
+		}},
+		{name: "an unreadable lost+found", plant: unreadable("lost+found")},
+		{name: "an unreadable directory", plant: unreadable("private"), want: "private cannot be read"},
+		{name: "a symlink", plant: link("ab"), want: "ab is a symlink"},
+		{name: "a symlink named lost+found", plant: link("lost+found"), want: "lost+found is a symlink"},
+		{name: "a symlink whose name is not UTF-8", plant: link("caf\xe9"), want: `caf\xe9" is a symlink`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			tt.plant(t, root)
+			err := refuseSymlinks(root)
+			if tt.want == "" {
+				if err != nil {
+					t.Errorf("refuseSymlinks = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("refuseSymlinks = %v, want an error naming %q", err, tt.want)
+			}
+		})
+	}
+}

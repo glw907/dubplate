@@ -219,16 +219,6 @@ func EarliestAdmin(ctx context.Context, tx *store.Tx) (identity.UserID, bool, er
 	return id, true, nil
 }
 
-// Live counts the members who can sign in: every row of the users table
-// that is not tombstoned.
-func Live(ctx context.Context, h *store.Handle) (int, error) {
-	var n int
-	if err := h.QueryRow(ctx, `SELECT count(*) FROM users WHERE tombstoned_at IS NULL`).Scan(&n); err != nil {
-		return 0, err
-	}
-	return n, nil
-}
-
 // CheckAdmin returns nil when id names a live member holding the admin
 // flag as tx reads the users table, [ErrActorNotAdmin] when it does not,
 // and the store's error when the read fails. A write

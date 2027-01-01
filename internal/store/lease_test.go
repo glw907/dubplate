@@ -110,6 +110,23 @@ func TestKindLease_TwoHandles(t *testing.T) {
 	}
 }
 
+// TestTakeKindLease_NoStoreLock: a handle on a copy holds no store lock
+// for a child to inherit, so it refuses a kind lease.
+func TestTakeKindLease_NoStoreLock(t *testing.T) {
+	h := writeHandle(t, currentStore(t))
+	staged := filepath.Join(t.TempDir(), "copy.db")
+	if err := h.SnapshotTo(context.Background(), slog.New(slog.DiscardHandler), staged); err != nil {
+		t.Fatal(err)
+	}
+	err := h.ReadSnapshot(staged, func(copied *Handle) error {
+		_, err := copied.TakeKindLease("backup")
+		return err
+	})
+	if !errors.Is(err, errNoStoreLock) {
+		t.Errorf("TakeKindLease on a copy's handle = %v, want errNoStoreLock", err)
+	}
+}
+
 // TestTakeKindLease_Refusals: a kind that is not lowercase ASCII
 // letters, digits, and hyphens is refused before any path is built
 // from it, so it can never join outside leases/. A shape the rule

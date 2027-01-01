@@ -61,8 +61,9 @@ func shmLockFile(t *testing.T) string {
 // takeRawExclusive holds path's flock exclusively on a fresh
 // descriptor, independent of this package's own lock functions, so
 // the test proves those functions see a real external holder rather
-// than agreeing with themselves.
-func takeRawExclusive(t *testing.T, path string) {
+// than agreeing with themselves. The lock is held until the test ends
+// or the caller closes the returned file.
+func takeRawExclusive(t *testing.T, path string) *os.File {
 	t.Helper()
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
@@ -72,6 +73,7 @@ func takeRawExclusive(t *testing.T, path string) {
 		t.Fatalf("take raw exclusive flock: %v", err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
+	return f
 }
 
 func TestAcquireSharedNonblocking_HeldExclusiveNamesOwnPid(t *testing.T) {

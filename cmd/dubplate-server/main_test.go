@@ -147,18 +147,6 @@ func TestExecuteWithSignalContext_GivesTheCommandACancellableContext(t *testing.
 	}
 }
 
-// TestNewRootCmd_RegistersRestore proves the root command carries the
-// restore verb.
-func TestNewRootCmd_RegistersRestore(t *testing.T) {
-	found, _, err := newRootCmd(nil, productionRegistry()).Find([]string{"restore"})
-	if err != nil {
-		t.Fatalf("Find(restore): %v", err)
-	}
-	if found.Name() != "restore" {
-		t.Errorf("Find(restore) = %q, want the restore verb", found.Name())
-	}
-}
-
 // TestNewRootCmd_RegistersSnapshot proves the root command carries the
 // snapshot verb.
 func TestNewRootCmd_RegistersSnapshot(t *testing.T) {

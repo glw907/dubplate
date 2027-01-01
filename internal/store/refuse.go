@@ -36,14 +36,8 @@ func newerStore(l leaf, version, head int) error {
 	return refusal(StateNewer, "%s", newerThanBinary("store "+l.dbPath, version, head))
 }
 
-// newerRestored is the refusal of a restored store above the binary's
-// version, naming the binary that can resume the restore.
-func newerRestored(path string, version, head int) error {
-	return fmt.Errorf("%s: resume with a binary at version %d or above", newerThanBinary("restored store "+path, version, head), version)
-}
-
-// newerThanBinary words the refusal of what, a store or a copy of one,
-// at a version above the binary's head.
+// newerThanBinary words the refusal of what, a store, at a version above
+// the binary's head.
 func newerThanBinary(what string, version, head int) string {
 	return fmt.Sprintf("%s at version %d is newer than this binary's version %d", what, version, head)
 }

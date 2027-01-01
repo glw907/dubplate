@@ -13,13 +13,17 @@ status but `ok`.
   import Field from '#lib/components/Field.svelte';
   import Icon from '#lib/components/Icon.svelte';
   import PageShell from '#lib/components/PageShell.svelte';
+  import Tabs from '#lib/components/Tabs.svelte';
   import { MEMBER_STATE } from '#lib/copy/memberstate.js';
   import AlbumList from './AlbumList.svelte';
-  import { createAlbums } from './albums.svelte.js';
-  import ViewTabs from './ViewTabs.svelte';
+  import { createAlbums, type View } from './albums.svelte.js';
 
   const TABS_ID = 'album-tab';
   const PANEL_ID = 'album-panel';
+  const TABS: { key: View; label: string }[] = [
+    { key: 'mine', label: MEMBER_STATE.al_tab_mine },
+    { key: 'all', label: MEMBER_STATE.al_tab_all }
+  ];
 
   const albums = createAlbums();
   onDestroy(albums.stop);
@@ -50,7 +54,7 @@ status but `ok`.
   <p>{MEMBER_STATE.al_lead}</p>
 
   {#if albums.admin}
-    <ViewTabs view={albums.view} open={albums.open} id={TABS_ID} panelId={PANEL_ID} />
+    <Tabs tabs={TABS} selected={albums.view} open={albums.open} label={MEMBER_STATE.al_tabs_label} id={TABS_ID} panelId={PANEL_ID} />
     <div bind:this={panel} role="tabpanel" id={PANEL_ID} aria-labelledby={`${TABS_ID}-${albums.view}`} tabindex="0" class="flow">
       {#if albums.view === 'all'}
         <form role="search" onsubmit={search}>

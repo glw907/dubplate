@@ -144,78 +144,51 @@ func copyInto(ctx context.Context, db *sql.DB, staged string, busyTimeout time.D
 	return verifyCopy(ctx, staged, busyTimeout, want)
 }
 
-// versionRule is how a copy's user_version must compare with the
-// version a verifier wants.
-type versionRule int
-
-const (
-	// versionExact accepts only the wanted version: a copy the store
-	// takes of itself.
-	versionExact versionRule = iota + 1
-
-	// versionAtMost accepts the wanted version or any below it: a
-	// snapshot a restore brings in, which serve migrates.
-	versionAtMost
-)
-
 // verifyCopy refuses the copy at path unless PRAGMA integrity_check
 // answers the single row "ok", user_version reads want, and
 // application_id reads the store marker. It opens the copy through the
 // inspect DSN: the copy is a rollback-journal database, and a writing
 // DSN would convert it to WAL and leave -wal and -shm files beside it.
+// An empty file passes the integrity check, so the version and the
+// marker are what refuse it.
 func verifyCopy(ctx context.Context, path string, busyTimeout time.Duration, want int) (err error) {
 	db, err := openInspectConn(path, busyTimeout)
 	if err != nil {
 		return fmt.Errorf("verify %s: %w", path, err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	_, err = verifyOpen(ctx, db, path, want, versionExact)
-	return err
-}
 
-// verifyOpen is the check a verifier runs on db, open on the copy at
-// path, and returns the copy's user_version. It refuses unless PRAGMA
-// integrity_check answers the single row "ok", user_version meets want
-// under rule, and application_id reads the store marker. An empty file
-// passes the integrity check and reads version 0, so the marker is
-// what refuses it.
-func verifyOpen(ctx context.Context, db *sql.DB, path string, want int, rule versionRule) (int, error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA integrity_check")
 	if err != nil {
-		return 0, fmt.Errorf("verify %s: integrity check: %w", path, err)
+		return fmt.Errorf("verify %s: integrity check: %w", path, err)
 	}
 	var report []string
 	for rows.Next() {
 		var line string
 		if err := rows.Scan(&line); err != nil {
 			_ = rows.Close()
-			return 0, fmt.Errorf("verify %s: integrity check: %w", path, err)
+			return fmt.Errorf("verify %s: integrity check: %w", path, err)
 		}
 		report = append(report, line)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return 0, fmt.Errorf("verify %s: integrity check: %w", path, err)
+		return fmt.Errorf("verify %s: integrity check: %w", path, err)
 	}
 	if !slices.Equal(report, []string{"ok"}) {
-		return 0, fmt.Errorf("verify %s: integrity check: %s", path, strings.Join(report, "; "))
+		return fmt.Errorf("verify %s: integrity check: %s", path, strings.Join(report, "; "))
 	}
 
 	var version, marker int
 	if err := db.QueryRowContext(ctx, "SELECT user_version, application_id FROM pragma_user_version, pragma_application_id").Scan(&version, &marker); err != nil {
-		return 0, fmt.Errorf("verify %s: read version and marker: %w", path, err)
+		return fmt.Errorf("verify %s: read version and marker: %w", path, err)
 	}
-	switch {
-	case rule == versionExact && version != want:
-		return 0, fmt.Errorf("verify %s: copy at version %d, want %d", path, version, want)
-	case rule == versionAtMost && version > want:
-		return 0, fmt.Errorf("verify %s: %s", path, newerThanBinary("copy", version, want))
-	case version < 0:
-		return 0, fmt.Errorf("verify %s: %s", path, belowAnyVersion(int64(version)))
+	if version != want {
+		return fmt.Errorf("verify %s: copy at version %d, want %d", path, version, want)
 	}
 	if marker != storeMarker {
-		return 0, fmt.Errorf("verify %s: application_id %#x, want the store marker %#x", path, marker, storeMarker)
+		return fmt.Errorf("verify %s: application_id %#x, want the store marker %#x", path, marker, storeMarker)
 	}
-	return version, nil
+	return nil
 }
 
 // checkFreeSpace refuses unless the filesystem holding dir has room for
@@ -226,12 +199,7 @@ func checkFreeSpace(ctx context.Context, db *sql.DB, dir string) error {
 	if err := db.QueryRowContext(ctx, "SELECT page_count, page_size FROM pragma_page_count, pragma_page_size").Scan(&pages, &pageSize); err != nil {
 		return fmt.Errorf("read store size: %w", classifyErr(err))
 	}
-	return requireFree(dir, pages*pageSize+journalSizeLimit)
-}
-
-// requireFree refuses unless the filesystem holding dir has need bytes
-// available to an unprivileged user.
-func requireFree(dir string, need uint64) error {
+	need := pages*pageSize + journalSizeLimit
 	free, err := freeBytes(dir)
 	if err != nil {
 		return err
@@ -291,8 +259,7 @@ func pruneSnapshots(dir string, keep int) error {
 // removal's error joined. A copy written after before was not captured
 // by the backup run that began then, so it stays. A pre-restore copy
 // always stays: it holds the rows its restore did not bring back, so no
-// backup captured them, and like a discarded store it is removed only
-// by hand. The backup reference and every other name are untouched.
+// backup captured them, and it is removed only by hand. The backup reference and every other name are untouched.
 func (h *Handle) PrunePreMigrateCopies(before time.Time) error {
 	dir := h.leaf.snapshotsDir
 	entries, err := os.ReadDir(dir)
@@ -364,7 +331,7 @@ func newestCopy(dir string) (string, error) {
 	)
 	for _, e := range entries {
 		name := e.Name()
-		_, ref := parseBackupRefName(name)
+		ref := isBackupRef(name)
 		if !e.Type().IsRegular() || !isCopy(name) && !ref {
 			continue
 		}
@@ -533,18 +500,12 @@ func (h *Handle) RemoveBackupStages() error {
 //
 // The reference is what tells a lost database from a store never
 // made once a backup has deleted every local copy: serve refuses to
-// create a store beside one, naming the stamp to restore.
+// create a store beside one, naming the reference.
 //
 // It refuses a remote containing a newline, a carriage return, or a
-// NUL, since the reference's body is line-oriented and any of those
-// would corrupt it or a later parse of it.
+// NUL, since the reference's body is line-oriented, for an operator to
+// read, and any of those would corrupt it.
 func (h *Handle) WriteBackupRef(stamp, remote string) error {
-	return h.leaf.writeBackupRef(stamp, remote)
-}
-
-// writeBackupRef is [Handle.WriteBackupRef] on l, which a restore
-// session shares so the two writers cannot drift.
-func (l leaf) writeBackupRef(stamp, remote string) error {
 	if _, err := ParseStamp(stamp); err != nil {
 		return fmt.Errorf("write backup reference: %w", err)
 	}
@@ -552,7 +513,7 @@ func (l leaf) writeBackupRef(stamp, remote string) error {
 		return fmt.Errorf("write backup reference: remote %q contains a newline, a carriage return, or a NUL", remote)
 	}
 	name := backupPrefix + stamp + backupRefSuffix
-	path := filepath.Join(l.snapshotsDir, name)
+	path := filepath.Join(h.leaf.snapshotsDir, name)
 	body := "stamp " + stamp + "\nremote " + remote + "\n"
 	err := atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		_, err := io.WriteString(w, body)
@@ -562,35 +523,32 @@ func (l leaf) writeBackupRef(stamp, remote string) error {
 		return fmt.Errorf("write backup reference: %w", err)
 	}
 
-	entries, err := os.ReadDir(l.snapshotsDir)
+	entries, err := os.ReadDir(h.leaf.snapshotsDir)
 	if err != nil {
 		return fmt.Errorf("remove earlier backup references: %w", err)
 	}
 	for _, e := range entries {
-		if _, ok := parseBackupRefName(e.Name()); !ok || e.Name() == name {
+		if !isBackupRef(e.Name()) || e.Name() == name {
 			continue
 		}
-		if err := os.Remove(filepath.Join(l.snapshotsDir, e.Name())); err != nil {
+		if err := os.Remove(filepath.Join(h.leaf.snapshotsDir, e.Name())); err != nil {
 			return fmt.Errorf("remove earlier backup reference: %w", err)
 		}
 	}
 	return nil
 }
 
-// parseBackupRefName reports the stamp name carries when name is a
-// backup reference's, backup-<stamp>.ref with a stamp [ParseStamp]
-// accepts.
-func parseBackupRefName(name string) (string, bool) {
+// isBackupRef reports whether name is a backup reference's,
+// backup-<stamp>.ref with a stamp [ParseStamp] accepts.
+func isBackupRef(name string) bool {
 	stamp, ok := strings.CutPrefix(name, backupPrefix)
 	if !ok {
-		return "", false
+		return false
 	}
 	stamp, ok = strings.CutSuffix(stamp, backupRefSuffix)
 	if !ok {
-		return "", false
+		return false
 	}
-	if _, err := ParseStamp(stamp); err != nil {
-		return "", false
-	}
-	return stamp, true
+	_, err := ParseStamp(stamp)
+	return err == nil
 }
