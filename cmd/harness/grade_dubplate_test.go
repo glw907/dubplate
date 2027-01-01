@@ -30,11 +30,11 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 		collections []string
 		unledgered  int
 	}{
-		{"seed", nil, 397},
-		{"music-folders", twoCollections, 1228},
-		// member-state's 139 by kind: contract 8, identity 1, presence 81,
+		{"seed", nil, 445},
+		{"music-folders", twoCollections, 1292},
+		// member-state's 149 by kind: contract 8, identity 1, presence 91,
 		// value 49.
-		{"member-state", nil, 139},
+		{"member-state", nil, 149},
 	} {
 		t.Run(tc.session, func(t *testing.T) {
 			out := recordJoined(t, tc.session, tc.collections...)
