@@ -8,8 +8,8 @@ import (
 )
 
 // TestAlbumDates proves an album's stored date goes out as its original
-// release date, each part only when the library holds it, and that no
-// pressing's date is claimed. Fixture state: member's private shelf,
+// release date, each part only when the library holds it and none
+// without a year, and that no pressing's date is claimed. Fixture state: member's private shelf,
 // whose one album, Demo Tape, takes each row's date in turn.
 //
 // Mutation: still-release-date, the year sent as releaseDate.
@@ -36,6 +36,7 @@ func TestAlbumDates(t *testing.T) {
 			`"year":1973,`, `{"year":1973}`,
 			` year="1973"`, `<originalReleaseDate year="1973"></originalReleaseDate>`},
 		{"no year", nil, nil, nil, "", `{}`, "", ""},
+		{"a month and a day with no year", nil, 5, 12, "", `{}`, "", ""},
 	}
 	for _, tt := range tests {
 		err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {

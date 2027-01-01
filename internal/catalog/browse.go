@@ -99,8 +99,9 @@ func Artists(ctx context.Context, h *store.Handle, v Viewer, folder int64) ([]Ar
 // An AlbumView is one album row as browsing shows it. Artist is the
 // album's first credited artist, zero when it credits none, and Duration
 // is in whole seconds. Year, Month, and Day are the original release
-// date, each 0 where the album has none. Genre, its first track's that
-// carries one, and MBID are empty where it has none.
+// date, or the matched release's own where MusicBrainz gives no original,
+// each 0 where the album has none. Genre, its first track's that carries
+// one, and MBID are empty where it has none.
 type AlbumView struct {
 	ID, Artist          id.ID
 	Title, ArtistName   string

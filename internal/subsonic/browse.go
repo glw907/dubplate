@@ -302,7 +302,8 @@ func getArtists(c *call) {
 
 // album is an AlbumID3. Its cover is drawn from the album's own id.
 // Members from version on are OpenSubsonic additions. ReleaseDate is
-// always empty, since the library stores no pressing's date.
+// always empty, since the library keeps one date per album and it goes
+// out as the original.
 type album struct {
 	ID                  string        `json:"id" xml:"id,attr"`
 	Name                string        `json:"name" xml:"name,attr"`
@@ -331,11 +332,17 @@ type album struct {
 }
 
 func wireAlbum(a catalog.AlbumView) album {
+	// MusicBrainz allows a date with no year, and a lone month and day
+	// would read as a date to an app.
+	var original itemDate
+	if a.Year != 0 {
+		original = itemDate{Year: a.Year, Month: a.Month, Day: a.Day}
+	}
 	return album{
 		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
 		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
-		DiscTitles: []discTitle{}, OriginalReleaseDate: itemDate{Year: a.Year, Month: a.Month, Day: a.Day}, ReleaseTypes: []string{},
+		DiscTitles: []discTitle{}, OriginalReleaseDate: original, ReleaseTypes: []string{},
 		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
 		DisplayArtist: a.ArtistName, item: a.ID,
 	}
