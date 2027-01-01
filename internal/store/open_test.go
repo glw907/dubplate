@@ -1086,6 +1086,43 @@ func TestOpenServe_WaitsForExclusive(t *testing.T) {
 	}
 }
 
+// TestOpenServe_IntentWrittenBeforeExclusive: a restore-intent file an
+// older binary writes after serve has released its shared lock, and
+// before serve holds the exclusive one, is refused under the exclusive
+// lock. Serve neither clears staging/ nor migrates the store.
+func TestOpenServe_IntentWrittenBeforeExclusive(t *testing.T) {
+	stateDir := t.TempDir()
+	l := buildStore(t, stateDir, 2)
+	staged := filepath.Join(l.stagingDir, "restore-x.db")
+	if err := os.WriteFile(staged, []byte("half a store"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := holdShared(t, l.lockPath)
+
+	logs := newHoldersHandler("exclusive")
+	done := startServe(stateDir, logs)
+	awaitSignal(t, logs)
+	if err := os.WriteFile(l.restoreIntentPath, nil, 0o600); err != nil {
+		t.Error(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Error(err)
+	}
+
+	res := <-done
+	if res.err == nil {
+		t.Errorf("OpenServe succeeded; close = %v", res.h.Close())
+	} else if state := errState(t, res.err); state != StateRestoreInProgress {
+		t.Errorf("state = %v (%v), want %v", state, res.err, StateRestoreInProgress)
+	}
+	if got := queryInt(t, l.dbPath, "PRAGMA user_version"); got != 2 {
+		t.Errorf("user_version = %d, want 2 unchanged", got)
+	}
+	if got, err := os.ReadFile(staged); err != nil || string(got) != "half a store" {
+		t.Errorf("staged file = %q, %v, want it untouched", got, err)
+	}
+}
+
 // TestOpenServe_ConversionLost is spec criterion 14's second row: while
 // serve waits between its shared and exclusive holds it holds no lock
 // and no connection, so another process can take the lock exclusively
