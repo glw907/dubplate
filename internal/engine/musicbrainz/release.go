@@ -35,6 +35,7 @@ type Release struct {
 	Media          []medium       `json:"media"`
 	ReleaseGroup   releaseGroup   `json:"release-group"`
 	Relations      []relation     `json:"relations"`
+	Genres         []GenreCount   `json:"genres"`
 }
 
 // textRep is a release's text representation. Both values are
@@ -65,10 +66,11 @@ type creditPart struct {
 
 // artist is a credit element's artist entity.
 type artist struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	SortName string  `json:"sort-name"`
-	Aliases  []alias `json:"aliases"`
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	SortName string       `json:"sort-name"`
+	Aliases  []alias      `json:"aliases"`
+	Genres   []GenreCount `json:"genres"`
 }
 
 // releaseEvent is one dated release event. Area is a pointer because
@@ -96,12 +98,14 @@ type label struct {
 	Name string `json:"name"`
 }
 
-// releaseGroup carries the original-release date and the album types.
+// releaseGroup carries the original-release date, the album types, and
+// the genres voted for on every release of it.
 type releaseGroup struct {
-	ID               string   `json:"id"`
-	PrimaryType      *string  `json:"primary-type"`
-	SecondaryTypes   []string `json:"secondary-types"`
-	FirstReleaseDate string   `json:"first-release-date"`
+	ID               string       `json:"id"`
+	PrimaryType      *string      `json:"primary-type"`
+	SecondaryTypes   []string     `json:"secondary-types"`
+	FirstReleaseDate string       `json:"first-release-date"`
+	Genres           []GenreCount `json:"genres"`
 }
 
 // medium is one disc.
