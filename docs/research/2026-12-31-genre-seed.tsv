@@ -1,0 +1,1574 @@
+# Genres, styles, and the other names that lead to them. Seeds migration 0026 (spec 2026-12-31-kinds-and-genres).
+# genre<TAB>name | style<TAB>name<TAB>genre<TAB>ticked 1 or 0 | name<TAB>name<TAB>the genres or styles it leads to, split by |
+genre	Blues
+genre	Brass & Military
+genre	Children's
+genre	Classical
+genre	Electronic
+genre	Folk, World, & Country
+genre	Funk / Soul
+genre	Hip Hop
+genre	Jazz
+genre	Latin
+genre	Non-Music
+genre	Pop
+genre	Reggae
+genre	Rock
+genre	Stage & Screen
+style	Boogie Woogie	Blues	0
+style	Chicago Blues	Blues	0
+style	Country Blues	Blues	0
+style	Delta Blues	Blues	0
+style	East Coast Blues	Blues	0
+style	Electric Blues	Blues	0
+style	Harmonica Blues	Blues	0
+style	Hill Country Blues	Blues	0
+style	Jug Band	Blues	0
+style	Jump Blues	Blues	0
+style	Louisiana Blues	Blues	0
+style	Memphis Blues	Blues	0
+style	Modern Electric Blues	Blues	0
+style	Piano Blues	Blues	0
+style	Piedmont Blues	Blues	0
+style	Texas Blues	Blues	0
+style	Brass Band	Brass & Military	0
+style	Concert Band	Brass & Military	0
+style	Guggenmusik	Brass & Military	0
+style	Marches	Brass & Military	0
+style	Military	Brass & Military	0
+style	Pipe & Drum	Brass & Military	0
+style	Educational	Children's	0
+style	Lullaby	Children's	0
+style	Nursery Rhymes	Children's	0
+style	Story	Children's	0
+style	Aleatoric	Classical	0
+style	Art Song	Classical	0
+style	Atonal	Classical	0
+style	Ballet	Classical	0
+style	Baroque	Classical	0
+style	Bel Canto	Classical	0
+style	Brass Instrument	Classical	0
+style	Cantata	Classical	0
+style	Capriccio	Classical	0
+style	Chamber Music	Classical	0
+style	Choral	Classical	0
+style	Classical Guitar	Classical	0
+style	Concerto	Classical	0
+style	Concerto Grosso	Classical	0
+style	Contemporary	Classical	0
+style	Dances	Classical	0
+style	Divertimento	Classical	0
+style	Early	Classical	0
+style	Etude	Classical	0
+style	Expressionist	Classical	0
+style	Fantasia	Classical	0
+style	Formes Fixes	Classical	0
+style	Futurism	Classical	0
+style	Grand Opera	Classical	0
+style	Harpsichord	Classical	0
+style	Impressionist	Classical	0
+style	Incidental Music	Classical	0
+style	Keyboard	Classical	0
+style	Late Romantic	Classical	0
+style	Lied	Classical	0
+style	Madrigal	Classical	0
+style	Magnificat	Classical	0
+style	Mass	Classical	0
+style	Medieval	Classical	0
+style	Microtonal	Classical	0
+style	Minimalism	Classical	0
+style	Modern	Classical	0
+style	Motet	Classical	0
+style	Neo-Classical	Classical	0
+style	Neo-Romantic	Classical	0
+style	Nocturne	Classical	0
+style	Opera	Classical	0
+style	Operetta	Classical	0
+style	Oratorio	Classical	0
+style	Orchestra	Classical	0
+style	Organ	Classical	0
+style	Overture	Classical	0
+style	Passion	Classical	0
+style	Percussion Ensemble	Classical	0
+style	Piano	Classical	0
+style	Plainchant	Classical	0
+style	Post-Modern	Classical	0
+style	Prelude	Classical	0
+style	Program Music	Classical	0
+style	Renaissance	Classical	0
+style	Requiem	Classical	0
+style	Rhapsody	Classical	0
+style	Romantic	Classical	0
+style	Serenade	Classical	0
+style	Serial	Classical	0
+style	Singspiel	Classical	0
+style	Solo	Classical	0
+style	Sonata	Classical	0
+style	Spectralism	Classical	0
+style	String Ensemble	Classical	0
+style	String Instrument	Classical	0
+style	Style Galant	Classical	0
+style	Suite	Classical	0
+style	Symphony	Classical	0
+style	Te Deum	Classical	0
+style	Theme With Variations	Classical	0
+style	Tone Poem	Classical	0
+style	Twelve-tone	Classical	0
+style	Verismo	Classical	0
+style	Wind Ensemble	Classical	0
+style	Woodwind Instrument	Classical	0
+style	Zarzuela	Classical	0
+style	Abstract	Electronic	0
+style	Acid	Electronic	0
+style	Acid House	Electronic	0
+style	Acid Jazz	Electronic	0
+style	Amapiano	Electronic	0
+style	Ambient	Electronic	1
+style	Ambient House	Electronic	0
+style	Balearic	Electronic	0
+style	Ballroom	Electronic	0
+style	Baltimore Club	Electronic	0
+style	Bassline	Electronic	0
+style	Beatdown	Electronic	0
+style	Berlin-School	Electronic	0
+style	Big Beat	Electronic	0
+style	Bitpop	Electronic	0
+style	Bleep	Electronic	0
+style	Bouncy Techno	Electronic	0
+style	Breakbeat	Electronic	0
+style	Breakcore	Electronic	0
+style	Breaks	Electronic	0
+style	Broken Beat	Electronic	0
+style	Chillwave	Electronic	0
+style	Chiptune	Electronic	0
+style	Comfy Synth	Electronic	0
+style	Dance-pop	Electronic	0
+style	Dark Ambient	Electronic	0
+style	Dark Electro	Electronic	0
+style	Darkwave	Electronic	0
+style	Deconstructed Club	Electronic	0
+style	Deep House	Electronic	0
+style	Deep Techno	Electronic	0
+style	Disco	Electronic	0
+style	Disco Polo	Electronic	0
+style	Donk	Electronic	0
+style	Doomcore	Electronic	0
+style	Downtempo	Electronic	0
+style	Drone	Electronic	0
+style	Drum n Bass	Electronic	0
+style	Dubstep	Electronic	0
+style	Dub Techno	Electronic	0
+style	Dungeon Synth	Electronic	0
+style	EBM	Electronic	0
+style	Electro	Electronic	0
+style	Electroacoustic	Electronic	0
+style	Electroclash	Electronic	0
+style	Electro House	Electronic	0
+style	Electro Swing	Electronic	0
+style	Eurobeat	Electronic	0
+style	Eurodance	Electronic	0
+style	Euro-Disco	Electronic	0
+style	Euro House	Electronic	0
+style	Euro Trance	Electronic	0
+style	Experimental	Electronic	0
+style	Footwork	Electronic	0
+style	Freestyle	Electronic	0
+style	Freetekno	Electronic	0
+style	French House	Electronic	0
+style	Funkot	Electronic	0
+style	Future Bass	Electronic	0
+style	Future House	Electronic	0
+style	Future Jazz	Electronic	0
+style	Future Pop	Electronic	0
+style	Gabber	Electronic	0
+style	Garage House	Electronic	0
+style	Ghetto	Electronic	0
+style	Ghetto House	Electronic	0
+style	Ghettotech	Electronic	0
+style	Glitch	Electronic	0
+style	Glitch Hop	Electronic	0
+style	Goa Trance	Electronic	0
+style	Gqom	Electronic	0
+style	Grime	Electronic	0
+style	Halftime	Electronic	0
+style	Hands Up	Electronic	0
+style	Happy Hardcore	Electronic	0
+style	Hard Beat	Electronic	0
+style	Hard House	Electronic	0
+style	Hardstyle	Electronic	0
+style	Hard Techno	Electronic	0
+style	Hard Trance	Electronic	0
+style	Harsh Noise Wall	Electronic	0
+style	Hi NRG	Electronic	0
+style	Hip-House	Electronic	0
+style	House	Electronic	1
+style	Hyperpop	Electronic	0
+style	Hyper Techno	Electronic	0
+style	Hypnagogic pop	Electronic	0
+style	IDM	Electronic	0
+style	Illbient	Electronic	0
+style	Industrial	Electronic	0
+style	Italodance	Electronic	0
+style	Italo-Disco	Electronic	0
+style	Italo House	Electronic	0
+style	Jazzdance	Electronic	0
+style	J-Core	Electronic	0
+style	Jersey Club	Electronic	0
+style	Juke	Electronic	0
+style	Jumpstyle	Electronic	0
+style	Jungle	Electronic	0
+style	Leftfield	Electronic	0
+style	Lento Violento	Electronic	0
+style	Lowercase	Electronic	0
+style	Makina	Electronic	0
+style	Microhouse	Electronic	0
+style	Minimal	Electronic	0
+style	Minimal Techno	Electronic	0
+style	Modern Classical	Electronic	0
+style	Moombahton	Electronic	0
+style	Musique Concrète	Electronic	0
+style	Neo Trance	Electronic	0
+style	Nerdcore Techno	Electronic	0
+style	New Age	Electronic	0
+style	New Beat	Electronic	0
+style	Noise	Electronic	0
+style	Nu-Disco	Electronic	0
+style	Plunderphonics	Electronic	0
+style	Power Electronics	Electronic	0
+style	Progressive Breaks	Electronic	0
+style	Progressive House	Electronic	0
+style	Progressive Trance	Electronic	0
+style	Psy-Trance	Electronic	0
+style	Rhythmic Noise	Electronic	0
+style	Schranz	Electronic	0
+style	Skweee	Electronic	0
+style	Sound Collage	Electronic	0
+style	Speedcore	Electronic	0
+style	Speed Garage	Electronic	0
+style	Suomisaundi	Electronic	0
+style	Synth-pop	Electronic	0
+style	Synthpunk	Electronic	0
+style	Synthwave	Electronic	0
+style	Tech House	Electronic	0
+style	Techno	Electronic	1
+style	Tech Trance	Electronic	0
+style	Trance	Electronic	0
+style	Tribal	Electronic	0
+style	Tribal House	Electronic	0
+style	Trip Hop	Electronic	0
+style	Tropical House	Electronic	0
+style	UK Funky	Electronic	0
+style	UK Garage	Electronic	0
+style	Vaporwave	Electronic	0
+style	Vocaloid	Electronic	0
+style	Witch House	Electronic	0
+style	Aboriginal	Folk, World, & Country	0
+style	African	Folk, World, & Country	1
+style	Andalusian Classical	Folk, World, & Country	0
+style	Andean Music	Folk, World, & Country	0
+style	Antifolk	Folk, World, & Country	0
+style	Appalachian Music	Folk, World, & Country	0
+style	Baila	Folk, World, & Country	0
+style	Bakersfield Sound	Folk, World, & Country	0
+style	Bangladeshi Classical	Folk, World, & Country	0
+style	Basque Music	Folk, World, & Country	0
+style	Bećarac	Folk, World, & Country	0
+style	Bengali Music	Folk, World, & Country	0
+style	Bhangra	Folk, World, & Country	0
+style	Bluegrass	Folk, World, & Country	0
+style	Byzantine	Folk, World, & Country	0
+style	Caipira	Folk, World, & Country	0
+style	Cajun	Folk, World, & Country	0
+style	Cambodian Classical	Folk, World, & Country	0
+style	Cantorial	Folk, World, & Country	0
+style	Canzone Napoletana	Folk, World, & Country	0
+style	Carnatic	Folk, World, & Country	0
+style	Catalan Music	Folk, World, & Country	0
+style	Celtic	Folk, World, & Country	0
+style	Chacarera	Folk, World, & Country	0
+style	Chamamé	Folk, World, & Country	0
+style	Chinese Classical	Folk, World, & Country	0
+style	Chutney	Folk, World, & Country	0
+style	Cobla	Folk, World, & Country	0
+style	Copla	Folk, World, & Country	0
+style	Country	Folk, World, & Country	1
+style	Cretan	Folk, World, & Country	0
+style	Dabke	Folk, World, & Country	0
+style	Dangdut	Folk, World, & Country	0
+style	Desert Blues	Folk, World, & Country	0
+style	Éntekhno	Folk, World, & Country	0
+style	Fado	Folk, World, & Country	0
+style	Filk	Folk, World, & Country	0
+style	Flamenco	Folk, World, & Country	0
+style	Folk	Folk, World, & Country	1
+style	Funaná	Folk, World, & Country	0
+style	Gagaku	Folk, World, & Country	0
+style	Galician Traditional	Folk, World, & Country	0
+style	Gamelan	Folk, World, & Country	0
+style	Geet	Folk, World, & Country	0
+style	Ghazal	Folk, World, & Country	0
+style	Gnawa	Folk, World, & Country	0
+style	Griot	Folk, World, & Country	0
+style	Guarania	Folk, World, & Country	0
+style	Gusle	Folk, World, & Country	0
+style	Gwo Ka	Folk, World, & Country	0
+style	Għana	Folk, World, & Country	0
+style	Hawaiian	Folk, World, & Country	0
+style	Highlife	Folk, World, & Country	0
+style	Hillbilly	Folk, World, & Country	0
+style	Hindustani	Folk, World, & Country	0
+style	Honkyoku	Folk, World, & Country	0
+style	Honky Tonk	Folk, World, & Country	0
+style	Huayno	Folk, World, & Country	0
+style	Indian Classical	Folk, World, & Country	0
+style	Izvorna	Folk, World, & Country	0
+style	Jiuta	Folk, World, & Country	0
+style	Jota	Folk, World, & Country	0
+style	Kaseko	Folk, World, & Country	0
+style	Kaskawi	Folk, World, & Country	0
+style	Keroncong	Folk, World, & Country	0
+style	Khaliji	Folk, World, & Country	0
+style	Kizomba	Folk, World, & Country	0
+style	Klasik	Folk, World, & Country	0
+style	Klezmer	Folk, World, & Country	0
+style	Kolo	Folk, World, & Country	0
+style	Korean Court Music	Folk, World, & Country	0
+style	Kuduro	Folk, World, & Country	0
+style	Laïkó	Folk, World, & Country	0
+style	Lao Music	Folk, World, & Country	0
+style	Liscio	Folk, World, & Country	0
+style	Luk Krung	Folk, World, & Country	0
+style	Luk Thung	Folk, World, & Country	0
+style	Maloya	Folk, World, & Country	0
+style	Mbalax	Folk, World, & Country	0
+style	Milonga	Folk, World, & Country	0
+style	Min'yō	Folk, World, & Country	0
+style	Mizrahi	Folk, World, & Country	0
+style	Mo Lam	Folk, World, & Country	0
+style	Morna	Folk, World, & Country	0
+style	Mouth Music	Folk, World, & Country	0
+style	Mugham	Folk, World, & Country	0
+style	Nagauta	Folk, World, & Country	0
+style	Néo Kyma	Folk, World, & Country	0
+style	Neopagan	Folk, World, & Country	0
+style	Népzene	Folk, World, & Country	0
+style	Nhạc Vàng	Folk, World, & Country	0
+style	Nordic	Folk, World, & Country	0
+style	Occitan	Folk, World, & Country	0
+style	Ojkača	Folk, World, & Country	0
+style	Ottoman Classical	Folk, World, & Country	0
+style	Overtone Singing	Folk, World, & Country	0
+style	Pacific	Folk, World, & Country	0
+style	Pasodoble	Folk, World, & Country	0
+style	Persian Classical	Folk, World, & Country	0
+style	Philippine Classical	Folk, World, & Country	0
+style	Phleng Phuea Chiwit	Folk, World, & Country	0
+style	Piobaireachd	Folk, World, & Country	0
+style	Polka	Folk, World, & Country	0
+style	Progressive Bluegrass	Folk, World, & Country	0
+style	Qawwali	Folk, World, & Country	0
+style	Raï	Folk, World, & Country	0
+style	Rara	Folk, World, & Country	0
+style	Rebetiko	Folk, World, & Country	0
+style	Religious	Folk, World, & Country	0
+style	Rōkyoku	Folk, World, & Country	0
+style	Romani	Folk, World, & Country	0
+style	Rune Singing	Folk, World, & Country	0
+style	Salegy	Folk, World, & Country	0
+style	Sámi Music	Folk, World, & Country	0
+style	Sankyoku	Folk, World, & Country	0
+style	Sean-nós	Folk, World, & Country	0
+style	Sea Shanties	Folk, World, & Country	0
+style	Séga	Folk, World, & Country	0
+style	Sephardic	Folk, World, & Country	0
+style	Sertanejo	Folk, World, & Country	0
+style	Shaabi	Folk, World, & Country	0
+style	Shinkyoku	Folk, World, & Country	0
+style	Shomyo	Folk, World, & Country	0
+style	Singeli	Folk, World, & Country	0
+style	Singer-Songwriter	Folk, World, & Country	1
+style	Sokyoku	Folk, World, & Country	0
+style	Soukous	Folk, World, & Country	0
+style	Spirituals	Folk, World, & Country	0
+style	Taarab	Folk, World, & Country	0
+style	Tamburitza	Folk, World, & Country	0
+style	Tamil Film Music	Folk, World, & Country	0
+style	Thai Classical	Folk, World, & Country	0
+style	Trallalero	Folk, World, & Country	0
+style	Villancicos	Folk, World, & Country	0
+style	Volksmusik	Folk, World, & Country	0
+style	Waiata	Folk, World, & Country	0
+style	Western Swing	Folk, World, & Country	0
+style	Yemenite Jewish	Folk, World, & Country	0
+style	Yoruba	Folk, World, & Country	0
+style	Zamba	Folk, World, & Country	0
+style	Zemer Ivri	Folk, World, & Country	0
+style	Zouk	Folk, World, & Country	0
+style	Zydeco	Folk, World, & Country	0
+style	Afrobeat	Funk / Soul	0
+style	Bayou Funk	Funk / Soul	0
+style	Boogie	Funk / Soul	0
+style	Contemporary R&B	Funk / Soul	1
+style	Free Funk	Funk / Soul	0
+style	Funk	Funk / Soul	1
+style	Gospel	Funk / Soul	1
+style	Minneapolis Sound	Funk / Soul	0
+style	Neo Soul	Funk / Soul	0
+style	New Jack Swing	Funk / Soul	0
+style	P.Funk	Funk / Soul	0
+style	Psychedelic	Funk / Soul	0
+style	Rhythm & Blues	Funk / Soul	0
+style	Soul	Funk / Soul	1
+style	Swingbeat	Funk / Soul	0
+style	UK Street Soul	Funk / Soul	0
+style	Bass Music	Hip Hop	0
+style	Beatbox	Hip Hop	0
+style	Bongo Flava	Hip Hop	0
+style	Boom Bap	Hip Hop	0
+style	Bounce	Hip Hop	0
+style	Britcore	Hip Hop	0
+style	Cloud Rap	Hip Hop	0
+style	Conscious	Hip Hop	0
+style	Crunk	Hip Hop	0
+style	Cut-up/DJ	Hip Hop	0
+style	DJ Battle Tool	Hip Hop	0
+style	Drill	Hip Hop	0
+style	Favela Funk	Hip Hop	0
+style	Gangsta	Hip Hop	0
+style	G-Funk	Hip Hop	0
+style	Go-Go	Hip Hop	0
+style	Hardcore Hip-Hop	Hip Hop	0
+style	Hiplife	Hip Hop	0
+style	Horrorcore	Hip Hop	0
+style	Hyphy	Hip Hop	0
+style	Instrumental	Hip Hop	0
+style	Jazzy Hip-Hop	Hip Hop	0
+style	Kwaito	Hip Hop	0
+style	Low Bap	Hip Hop	0
+style	Memphis Rap	Hip Hop	0
+style	Miami Bass	Hip Hop	0
+style	Motswako	Hip Hop	0
+style	Phonk	Hip Hop	0
+style	Pop Rap	Hip Hop	0
+style	Ragga HipHop	Hip Hop	0
+style	RnB/Swing	Hip Hop	0
+style	Screw	Hip Hop	0
+style	Snap	Hip Hop	0
+style	Spaza	Hip Hop	0
+style	Thug Rap	Hip Hop	0
+style	Trap	Hip Hop	0
+style	Turntablism	Hip Hop	0
+style	Afro-Cuban Jazz	Jazz	0
+style	Avant-garde Jazz	Jazz	0
+style	Big Band	Jazz	0
+style	Bop	Jazz	0
+style	Bossa Nova	Jazz	0
+style	Cape Jazz	Jazz	0
+style	Contemporary Jazz	Jazz	0
+style	Cool Jazz	Jazz	0
+style	Dark Jazz	Jazz	0
+style	Dixieland	Jazz	0
+style	Easy Listening	Jazz	0
+style	Free Improvisation	Jazz	0
+style	Free Jazz	Jazz	0
+style	Fusion	Jazz	0
+style	Gypsy Jazz	Jazz	0
+style	Hard Bop	Jazz	0
+style	Jazz-Funk	Jazz	0
+style	Jazz-Rock	Jazz	0
+style	Latin Jazz	Jazz	0
+style	Modal	Jazz	0
+style	Post Bop	Jazz	0
+style	Ragtime	Jazz	0
+style	Smooth Jazz	Jazz	0
+style	Soul-Jazz	Jazz	0
+style	Space-Age	Jazz	0
+style	Spiritual Jazz	Jazz	0
+style	Stride	Jazz	0
+style	Swing	Jazz	0
+style	Afro-Cuban	Latin	0
+style	Aguinaldo	Latin	0
+style	Axé	Latin	0
+style	Bachata	Latin	0
+style	Baião	Latin	0
+style	Bambuco	Latin	0
+style	Banda	Latin	0
+style	Batucada	Latin	0
+style	Beguine	Latin	0
+style	Bolero	Latin	0
+style	Bomba	Latin	0
+style	Boogaloo	Latin	0
+style	Brega	Latin	0
+style	Candombe	Latin	0
+style	Carimbó	Latin	0
+style	Cha-Cha	Latin	0
+style	Champeta	Latin	0
+style	Charanga	Latin	0
+style	Choro	Latin	0
+style	Compas	Latin	0
+style	Conjunto	Latin	0
+style	Corrido	Latin	0
+style	Cuatro	Latin	0
+style	Cubano	Latin	0
+style	Cumbia	Latin	0
+style	Currulao	Latin	0
+style	Danzon	Latin	0
+style	Descarga	Latin	0
+style	Duranguense	Latin	0
+style	Forró	Latin	0
+style	Frevo	Latin	0
+style	Gaita	Latin	0
+style	Guaguancó	Latin	0
+style	Guajira	Latin	0
+style	Guaracha	Latin	0
+style	Jibaro	Latin	0
+style	Joropo	Latin	0
+style	Lambada	Latin	0
+style	Mambo	Latin	0
+style	Marcha Carnavalesca	Latin	0
+style	Mariachi	Latin	0
+style	Marimba	Latin	0
+style	Merengue	Latin	0
+style	MPB	Latin	0
+style	Música Criolla	Latin	0
+style	Norteño	Latin	0
+style	Nueva Cancion	Latin	0
+style	Nueva Trova	Latin	0
+style	Pachanga	Latin	0
+style	Pagode	Latin	0
+style	Plena	Latin	0
+style	Porro	Latin	0
+style	Quechua	Latin	0
+style	Ranchera	Latin	0
+style	Reggaeton	Latin	0
+style	Rumba	Latin	0
+style	Salsa	Latin	0
+style	Samba	Latin	0
+style	Samba-Canção	Latin	0
+style	Seresta	Latin	0
+style	Son	Latin	0
+style	Sonero	Latin	0
+style	Son Montuno	Latin	0
+style	Tango	Latin	0
+style	Tejano	Latin	0
+style	Timba	Latin	0
+style	Trova	Latin	0
+style	Vallenato	Latin	0
+style	Audiobook	Non-Music	0
+style	Comedy	Non-Music	1
+style	Dialogue	Non-Music	0
+style	Education	Non-Music	0
+style	Erotic	Non-Music	0
+style	Field Recording	Non-Music	0
+style	Health-Fitness	Non-Music	0
+style	Interview	Non-Music	0
+style	Medical	Non-Music	0
+style	Monolog	Non-Music	0
+style	Movie Effects	Non-Music	0
+style	Occult	Non-Music	0
+style	Poetry	Non-Music	0
+style	Political	Non-Music	0
+style	Promotional	Non-Music	0
+style	Public Broadcast	Non-Music	0
+style	Public Service Announcement	Non-Music	0
+style	Radioplay	Non-Music	0
+style	Sermon	Non-Music	0
+style	Sound Art	Non-Music	0
+style	Sound Poetry	Non-Music	0
+style	Special Effects	Non-Music	0
+style	Speech	Non-Music	0
+style	Spoken Word	Non-Music	0
+style	Sport	Non-Music	0
+style	Technical	Non-Music	0
+style	Therapy	Non-Music	0
+style	Alt-Pop	Pop	0
+style	Arabic Pop	Pop	0
+style	Ballad	Pop	0
+style	Barbershop	Pop	0
+style	Break-In	Pop	0
+style	Bubblegum	Pop	0
+style	Cantopop	Pop	0
+style	Chanson	Pop	0
+style	City Pop	Pop	0
+style	Dansband	Pop	0
+style	Enka	Pop	0
+style	Ethno-pop	Pop	0
+style	Europop	Pop	0
+style	Exotica	Pop	0
+style	Hokkien Pop	Pop	0
+style	Holiday	Pop	0
+style	Indie Pop	Pop	0
+style	Indo-Pop	Pop	0
+style	J-pop	Pop	0
+style	Karaoke	Pop	0
+style	Kayōkyoku	Pop	0
+style	K-pop	Pop	0
+style	Latin Pop	Pop	0
+style	Levenslied	Pop	0
+style	Light Music	Pop	0
+style	Mandopop	Pop	0
+style	Manila Sound	Pop	0
+style	Musette	Pop	0
+style	Music Hall	Pop	0
+style	Novelty	Pop	0
+style	Parody	Pop	0
+style	Persian Pop	Pop	0
+style	Russian Pop	Pop	0
+style	Ryūkōka	Pop	0
+style	Schlager	Pop	0
+style	Shibuya-Kei	Pop	0
+style	Shidaiqu	Pop	0
+style	Sunshine Pop	Pop	0
+style	Vocal	Pop	0
+style	V-pop	Pop	0
+style	Zhongguo Feng	Pop	0
+style	Azonto	Reggae	0
+style	Bubbling	Reggae	0
+style	Calypso	Reggae	0
+style	Dancehall	Reggae	0
+style	Dub	Reggae	0
+style	Dub Poetry	Reggae	0
+style	Junkanoo	Reggae	0
+style	Lovers Rock	Reggae	0
+style	Mento	Reggae	0
+style	Ragga	Reggae	0
+style	Rapso	Reggae	0
+style	Reggae Gospel	Reggae	0
+style	Reggae-Pop	Reggae	0
+style	Rocksteady	Reggae	0
+style	Roots Reggae	Reggae	0
+style	Ska	Reggae	1
+style	Soca	Reggae	0
+style	Steel Band	Reggae	0
+style	Toasting	Reggae	0
+style	Acid Rock	Rock	0
+style	Acoustic	Rock	0
+style	Alternative Metal	Rock	0
+style	Alternative Rock	Rock	1
+style	Anarcho-Punk	Rock	0
+style	Anatolian Rock	Rock	0
+style	AOR	Rock	0
+style	Arena Rock	Rock	0
+style	Art Rock	Rock	0
+style	Atmospheric Black Metal	Rock	0
+style	Avantgarde	Rock	0
+style	Baroque Pop	Rock	0
+style	Beat	Rock	0
+style	Blackgaze	Rock	0
+style	Black Metal	Rock	0
+style	Blues Rock	Rock	0
+style	Britpop	Rock	0
+style	Brutal Death Metal	Rock	0
+style	Classic Rock	Rock	0
+style	Coldwave	Rock	0
+style	Concert Film	Rock	0
+style	Country Rock	Rock	0
+style	Crossover Thrash	Rock	0
+style	Crust	Rock	0
+style	Deathcore	Rock	0
+style	Death Metal	Rock	0
+style	Deathrock	Rock	0
+style	Depressive Black Metal	Rock	0
+style	Doom Metal	Rock	0
+style	Doo Wop	Rock	0
+style	Dream Pop	Rock	0
+style	Emo	Rock	0
+style	Ethereal	Rock	0
+style	Folk Metal	Rock	0
+style	Folk Rock	Rock	0
+style	Funeral Doom Metal	Rock	0
+style	Funk Metal	Rock	0
+style	Garage Rock	Rock	0
+style	Glam	Rock	0
+style	Goregrind	Rock	0
+style	Gothic Metal	Rock	0
+style	Goth Rock	Rock	0
+style	Grindcore	Rock	0
+style	Groove Metal	Rock	0
+style	Group Sounds	Rock	0
+style	Grunge	Rock	0
+style	Hardcore	Rock	0
+style	Hard Rock	Rock	0
+style	Heavy Metal	Rock	0
+style	Horror Rock	Rock	0
+style	Indie Rock	Rock	1
+style	Industrial Metal	Rock	0
+style	Jangle Pop	Rock	0
+style	J-Rock	Rock	0
+style	Krautrock	Rock	0
+style	K-Rock	Rock	0
+style	Lo-Fi	Rock	0
+style	Lounge	Rock	0
+style	Mathcore	Rock	0
+style	Math Rock	Rock	0
+style	Melodic Death Metal	Rock	0
+style	Melodic Hardcore	Rock	0
+style	Metal	Rock	1
+style	Metalcore	Rock	0
+style	Midwest Emo	Rock	0
+style	Mod	Rock	0
+style	Music Video	Rock	0
+style	NDW	Rock	0
+style	Neo-Classical Metal	Rock	0
+style	Neofolk	Rock	0
+style	New Wave	Rock	0
+style	Nintendocore	Rock	0
+style	Noisecore	Rock	0
+style	Noise Rock	Rock	0
+style	No Wave	Rock	0
+style	Nu Metal	Rock	0
+style	Oi	Rock	0
+style	Pop Punk	Rock	0
+style	Pop Rock	Rock	0
+style	Pornogrind	Rock	0
+style	Post-Grunge	Rock	0
+style	Post-Hardcore	Rock	0
+style	Post-Metal	Rock	0
+style	Post-Punk	Rock	0
+style	Post Rock	Rock	0
+style	Power Metal	Rock	0
+style	Power Pop	Rock	0
+style	Power Violence	Rock	0
+style	Progressive Metal	Rock	0
+style	Prog Rock	Rock	0
+style	Psychedelic Rock	Rock	0
+style	Psychobilly	Rock	0
+style	Pub Rock	Rock	0
+style	Punk	Rock	1
+style	Rockabilly	Rock	0
+style	Rock & Roll	Rock	0
+style	Rock Opera	Rock	0
+style	Screamo	Rock	0
+style	Shoegaze	Rock	0
+style	Skiffle	Rock	0
+style	Slowcore	Rock	0
+style	Sludge Metal	Rock	0
+style	Soft Rock	Rock	0
+style	Southern Rock	Rock	0
+style	Space Rock	Rock	0
+style	Speed Metal	Rock	0
+style	Stoner Rock	Rock	0
+style	Surf	Rock	0
+style	Swamp Pop	Rock	0
+style	Symphonic Metal	Rock	0
+style	Symphonic Rock	Rock	0
+style	Technical Death Metal	Rock	0
+style	Thrash	Rock	0
+style	Twist	Rock	0
+style	Unblack Metal	Rock	0
+style	Viking Metal	Rock	0
+style	Yé-Yé	Rock	0
+style	Anison	Stage & Screen	0
+style	Bollywood	Stage & Screen	0
+style	Cabaret	Stage & Screen	0
+style	Musical	Stage & Screen	0
+style	Score	Stage & Screen	0
+style	Soundtrack	Stage & Screen	1
+style	Theme	Stage & Screen	0
+style	Vaudeville	Stage & Screen	0
+style	Video Game Music	Stage & Screen	0
+name	2 tone	Ska
+name	abkhazian folk music	Folk
+name	abstract hip hop	Hip Hop
+name	acid breaks	Breaks
+name	acid house	Acid House|House
+name	acid techno	Techno
+name	acid trance	Trance
+name	acoustic blues	Blues
+name	acoustic chicago blues	Chicago Blues
+name	acoustic rock	Rock
+name	acoustic texas blues	Texas Blues
+name	adult contemporary	Pop
+name	aegean islands folk music	Folk
+name	african folk music	Folk
+name	african music	African
+name	afrobeats	African
+name	afro-funk	Funk
+name	afro-house	House
+name	afro-jazz	Jazz
+name	afro-rock	Rock
+name	afro trap	Trap
+name	aggrotech	Industrial
+name	ainu folk music	Folk
+name	akan music	Folk, World, & Country
+name	albanian folk music	Folk
+name	alevi folk music	Folk
+name	alpine folk music	Folk
+name	alsatian folk music	Folk
+name	altai traditional music	Folk, World, & Country
+name	alt-country	Country
+name	alternative	Alternative Rock
+name	alternative & punk	Alternative Rock
+name	alternative/indie	Indie Rock
+name	alternative metal	Alternative Metal|Metal
+name	alternative music	Alternative Rock
+name	alternative r&b	Contemporary R&B
+name	alt rock	Alternative Rock
+name	ambient dub	Ambient
+name	ambient house	Ambient House|House
+name	ambient pop	Pop
+name	ambient techno	Techno
+name	ambient trance	Trance
+name	americana	Country
+name	american folk music	Folk
+name	andalusian classical music	Classical
+name	andalusian folk music	Folk
+name	andalusian rock	Rock
+name	andean new age	New Age
+name	andean rock	Rock
+name	animal sounds	Field Recording
+name	appalachian folk music	Folk
+name	arabesque rap	Hip Hop
+name	arabic classical music	Classical
+name	arabic folk music	Folk
+name	arabic jazz	Jazz
+name	arabic music	Folk, World, & Country
+name	aragonese folk music	Folk
+name	armenian folk music	Folk
+name	armenian music	Folk, World, & Country
+name	art pop	Pop
+name	art punk	Punk
+name	assamese folk music	Folk
+name	assyrian folk music	Folk
+name	asturian folk music	Folk
+name	atmospheric black metal	Atmospheric Black Metal|Metal
+name	atmospheric drum and bass	Drum n Bass
+name	atmospheric sludge metal	Sludge Metal|Metal
+name	audiobooks	Audiobook
+name	australian folk music	Folk
+name	austronesian traditional music	Folk, World, & Country
+name	auvergnat folk music	Folk
+name	avant-folk	Folk
+name	avant-garde metal	Metal
+name	avant-prog	Prog Rock
+name	avar folk music	Folk
+name	balearic beat	Balearic
+name	balkan brass band	Brass Band
+name	balkan folk music	Folk
+name	balkan music	Folk, World, & Country
+name	balkan pop-folk	Folk
+name	balochi traditional music	Folk, World, & Country
+name	bamar folk music	Folk
+name	baroque music	Baroque
+name	bashkir folk music	Folk
+name	basque folk music	Folk
+name	bass house	House
+name	batak pop	Pop
+name	beatdown hardcore	Hardcore|Punk
+name	beat music	Beat
+name	beat poetry	Poetry
+name	bebop	Bop
+name	bedroom pop	Pop
+name	belarusian folk music	Folk
+name	bengali folk music	Folk
+name	bhojpuri folk music	Folk
+name	birdsong	Field Recording
+name	black ambient	Ambient
+name	black metal	Black Metal|Metal
+name	bleep techno	Techno
+name	blue-eyed soul	Soul
+name	bluegrass gospel	Gospel
+name	bolero-beat	Beat
+name	bolero son	Son
+name	boogie rock	Rock
+name	books & spoken	Spoken Word
+name	bouncy techno	Bouncy Techno|Techno
+name	boy band	Pop
+name	brazilian classical music	Classical
+name	brazilian music	Latin
+name	breakbeat hardcore	Electronic
+name	brega-funk	Funk
+name	breton celtic folk music	Folk
+name	breton folk music	Folk
+name	brill building	Pop
+name	britfunk	Funk
+name	british beat	Beat
+name	british blues	Blues
+name	british folk rock	Folk Rock
+name	british rhythm & blues	Blues
+name	bro-country	Country
+name	brutal death metal	Brutal Death Metal|Metal
+name	bubbling house	House
+name	bulawayo jazz	Jazz
+name	bulgarian folk music	Folk
+name	burger-highlife	Highlife
+name	burmese classical music	Classical
+name	buryat folk music	Folk
+name	byzantine chant	Religious
+name	byzantine music	Religious
+name	cabo-zouk	Zouk
+name	cambodian pop	Pop
+name	campus folk	Folk
+name	canadian folk music	Folk
+name	canadian maritime folk	Folk
+name	canarian folk music	Folk
+name	canción melódica	Pop
+name	candombe beat	Candombe
+name	canterbury scene	Prog Rock
+name	cantonese opera	Folk, World, & Country
+name	cape breton folk music	Folk
+name	cape verdean music	Folk, World, & Country
+name	caribbean folk music	Folk
+name	caribbean music	Latin
+name	carnatic classical music	Classical
+name	carols	Holiday
+name	cartoon music	Soundtrack
+name	catalan folk music	Folk
+name	caucasian folk music	Folk
+name	caucasian music	Folk, World, & Country
+name	ccm	Religious
+name	celtic folk music	Folk
+name	celtic metal	Metal
+name	celtic new age	New Age
+name	celtic punk	Punk
+name	celtic rock	Rock
+name	central african music	Folk, World, & Country
+name	chamber folk	Folk
+name	chamber jazz	Jazz
+name	chamber pop	Pop
+name	chechen folk music	Folk
+name	chicago hard house	Hard House|House
+name	chicago house	House
+name	chicago soul	Soul
+name	chicano rap	Hip Hop
+name	children	Children's
+name	children's music	Children's
+name	chinese classical music	Classical
+name	chinese folk music	Folk
+name	chinese music	Folk, World, & Country
+name	chinese opera	Folk, World, & Country
+name	chipmunk soul	Soul
+name	christian	Religious
+name	christian & gospel	Gospel|Religious
+name	christian hardcore	Hardcore|Punk
+name	christian hip hop	Hip Hop
+name	christian liturgical music	Religious
+name	christian music	Religious
+name	christian rock	Rock
+name	christmas	Holiday
+name	christmas music	Holiday
+name	chuvash folk music	Folk
+name	cinematic classical	Classical
+name	circassian folk music	Folk
+name	circus march	Marches
+name	classical crossover	Classical
+name	classical march	Marches
+name	classical music	Classical
+name	classical period	Classical
+name	classic country	Country
+name	classic rock & pop	Rock
+name	club	Electronic
+name	college rock	Alternative Rock
+name	comedy rap	Hip Hop
+name	comedy rock	Rock
+name	comorian music	Folk, World, & Country
+name	conscious hip hop	Hip Hop
+name	contemporary country	Country
+name	contemporary folk	Folk
+name	contemporary rnb	Contemporary R&B
+name	coptic music	Folk, World, & Country
+name	cornish folk music	Folk
+name	corsican folk music	Folk
+name	country & irish	Country
+name	country boogie	Boogie
+name	country/folk	Country
+name	country gospel	Gospel
+name	countrypolitan	Pop|Country
+name	country pop	Pop|Country
+name	country rap	Hip Hop
+name	country soul	Soul
+name	cowboy	Country
+name	cowpunk	Punk
+name	c-pop	Pop
+name	cretan folk music	Folk
+name	croatian folk music	Folk
+name	crossover prog	Prog Rock
+name	crust punk	Crust|Punk
+name	csango folk music	Folk
+name	cuban charanga	Charanga
+name	cuban music	Latin
+name	cuban rumba	Rumba
+name	cyber metal	Metal
+name	czech folk music	Folk
+name	dance	Electronic
+name	dance/electronic	Electronic
+name	dancefloor drum and bass	Drum n Bass
+name	dance music	Electronic
+name	dance-punk	Punk
+name	dance-rock	Rock
+name	d&b	Drum n Bass
+name	danish folk music	Folk
+name	dansbandsmusik	Pop
+name	dark ambient	Dark Ambient|Ambient
+name	dark cabaret	Cabaret
+name	dark folk	Folk
+name	dark psytrance	Psy-Trance
+name	darkside hardcore	Electronic
+name	d-beat	Beat
+name	death doom metal	Doom Metal|Metal
+name	death industrial	Industrial
+name	death metal	Death Metal|Metal
+name	deejay	Reggae
+name	deep funk	Funk
+name	deep house	Deep House|House
+name	deep soul	Soul
+name	depressive black metal	Depressive Black Metal|Metal
+name	detroit techno	Techno
+name	deutschpunk	Punk
+name	digital cumbia	Cumbia
+name	digital dancehall	Dancehall
+name	digital hardcore	Electronic
+name	dirty south	Hip Hop
+name	disco/funk	Disco|Funk
+name	disco rap	Hip Hop
+name	dnb	Drum n Bass
+name	doom metal	Doom Metal|Metal
+name	dream trance	Trance
+name	drone metal	Metal
+name	drum and bass	Drum n Bass
+name	dub techno	Dub Techno|Techno
+name	dutch cabaret	Cabaret
+name	dutch folk music	Folk
+name	dutch house	House
+name	east african music	Folk, World, & Country
+name	east asian classical music	Classical
+name	east asian folk music	Folk
+name	east asian music	Folk, World, & Country
+name	east coast hip hop	Hip Hop
+name	ecm style jazz	Jazz
+name	edm	Electronic
+name	electric texas blues	Texas Blues
+name	electro-disco	Disco
+name	electro-funk	Funk
+name	electro house	Electro House|House
+name	electro-industrial	Industrial
+name	electronica	Electronic
+name	electronica/dance	Electronic
+name	electronic/dance	Electronic
+name	electronic dance music	Electronic
+name	electronic rock	Rock
+name	electropop	Pop
+name	emo-pop	Pop
+name	emo rap	Hip Hop
+name	english folk music	Folk
+name	estonian folk music	Folk
+name	ethio-jazz	Jazz
+name	euphoric hardstyle	Hardstyle
+name	euro house	Euro House|House
+name	european folk music	Folk
+name	european free jazz	Free Jazz
+name	ewe music	Folk, World, & Country
+name	experimental big band	Big Band
+name	experimental electronic	Electronic
+name	experimental hip hop	Hip Hop
+name	experimental rock	Rock
+name	fairy tales	Story
+name	fanfare	Marches
+name	faroese folk music	Folk
+name	festival progressive house	Progressive House|House
+name	fidget house	House
+name	field recordings	Field Recording
+name	fijian music	Folk, World, & Country
+name	filmi	Bollywood
+name	film music	Soundtrack
+name	film score	Score|Soundtrack
+name	film soundtrack	Soundtrack
+name	finnish folk music	Folk
+name	finnish tango	Tango
+name	flamenco jazz	Jazz
+name	flamenco pop	Pop
+name	flemish folk music	Folk
+name	folk baroque	Folk
+name	folk metal	Folk Metal|Metal
+name	folk pop	Pop
+name	folk punk	Punk
+name	folktronica	Electronic
+name	freakbeat	Beat
+name	freak folk	Folk
+name	free folk	Folk
+name	freeform hardcore	Electronic
+name	french-canadian folk music	Folk
+name	french caribbean music	Folk, World, & Country
+name	french electro	Electro
+name	french folk music	Folk
+name	french hip hop	Hip Hop
+name	french house	French House|House
+name	french pop	Pop
+name	fula music	Folk, World, & Country
+name	full-on psytrance	Psy-Trance
+name	funeral doom metal	Funeral Doom Metal|Metal
+name	funk metal	Funk Metal|Metal
+name	funk rock	Rock
+name	funky house	House
+name	future bounce	Electronic
+name	future funk	Electronic
+name	future house	Future House|House
+name	gagauz folk music	Folk
+name	galician folk music	Folk
+name	game	Video Game Music
+name	game music	Video Game Music
+name	game soundtrack	Soundtrack
+name	gangsta rap	Gangsta
+name	garage house	Garage House|House
+name	garage punk	Punk
+name	garage rock revival	Garage Rock
+name	garifuna folk music	Folk
+name	gascon folk music	Folk
+name	general rock	Rock
+name	georgian folk music	Folk
+name	german folk music	Folk
+name	ghetto house	Ghetto House|House
+name	girl group	Pop
+name	glam metal	Metal
+name	glam punk	Punk
+name	glam rock	Glam
+name	glitch pop	Pop
+name	gospel & religious	Religious
+name	gothic country	Country
+name	gothic metal	Gothic Metal|Metal
+name	gothic rock	Goth Rock
+name	greek folk music	Folk
+name	greek music	Folk, World, & Country
+name	gregorian chant	Religious
+name	groove metal	Groove Metal|Metal
+name	gujarati folk music	Folk
+name	gypsy punk	Punk
+name	halloween music	Holiday
+name	han folk music	Folk
+name	hardcore breaks	Breaks
+name	hardcore [edm]	Electronic
+name	hardcore punk	Hardcore|Punk
+name	hardgroove	Techno
+name	hard house	Hard House|House
+name	harsh noise	Noise
+name	hausa music	Folk, World, & Country
+name	hawaiian music	Folk, World, & Country
+name	heartland rock	Rock
+name	heavy metal	Heavy Metal|Metal
+name	heavy psych	Psychedelic Rock
+name	hindustani classical music	Classical
+name	hip-hop/rap	Hip Hop
+name	hip house	Hip-House|House
+name	hispanic american folk music	Folk
+name	hispanic american music	Latin
+name	hispanic music	Latin
+name	hi-tech psytrance	Psy-Trance
+name	hmong folk music	Folk
+name	hmong pop	Pop
+name	holiday music	Holiday
+name	horror punk	Punk
+name	humor	Comedy
+name	humour	Comedy
+name	hungarian folk music	Folk
+name	hymns	Religious
+name	ibiza trance	Trance
+name	icelandic folk music	Folk
+name	idol kayō	Pop
+name	igbo music	Folk, World, & Country
+name	impressionism	Impressionist
+name	indian pop	Pop
+name	indie	Indie Rock
+name	indie/alternative	Indie Rock
+name	indie & alternative	Indie Rock
+name	indie folk	Folk
+name	indietronica	Electronic
+name	indigenous american music	Folk, World, & Country
+name	indigenous andean music	Folk, World, & Country
+name	indigenous australian music	Folk, World, & Country
+name	indigenous taiwanese music	Folk, World, & Country
+name	indorock	Rock
+name	industrial hardcore	Electronic
+name	industrial hip hop	Hip Hop
+name	industrial metal	Industrial Metal|Metal
+name	industrial music	Industrial
+name	industrial rock	Rock
+name	industrial techno	Techno
+name	instrumental hip hop	Hip Hop
+name	international	Folk, World, & Country
+name	ionian islands folk music	Folk
+name	iranian folk music	Folk
+name	iranian music	Folk, World, & Country
+name	irish folk music	Folk
+name	israeli folk music	Folk
+name	italian folk music	Folk
+name	italo house	Italo House|House
+name	italo pop	Pop
+name	jackin house	House
+name	jamaican music	Reggae
+name	jamaican ska	Ska
+name	jam band	Rock
+name	japanese classical music	Classical
+name	japanese folk music	Folk
+name	japanese hardcore	Electronic
+name	japanese hip hop	Hip Hop
+name	japanese music	Folk, World, & Country
+name	jazz and blues	Jazz
+name	jazz fusion	Fusion
+name	jazz manouche	Gypsy Jazz
+name	jazz poetry	Poetry
+name	jazz pop	Pop
+name	jazz rap	Jazzy Hip-Hop
+name	jerk rap	Hip Hop
+name	jewish liturgical music	Religious
+name	jewish music	Folk, World, & Country
+name	kabye folk music	Folk
+name	kalmyk traditional music	Folk, World, & Country
+name	karakalpak traditional music	Folk, World, & Country
+name	kawaii future bass	Future Bass
+name	kawaii metal	Metal
+name	kazakh traditional music	Folk, World, & Country
+name	khakas traditional music	Folk, World, & Country
+name	khmer folk music	Folk
+name	khoisan folk music	Folk
+name	kids	Children's
+name	korean classical music	Classical
+name	korean folk music	Folk
+name	korean music	Folk, World, & Country
+name	kurdish folk music	Folk
+name	kurpian folk music	Folk
+name	kyrgyz traditional music	Folk, World, & Country
+name	lao folk music	Folk
+name	latin american classical music	Classical
+name	latin disco	Disco
+name	latin electronic	Electronic
+name	latin freestyle	Freestyle
+name	latin funk	Funk
+name	latin house	House
+name	latin music	Latin
+name	latin pop	Latin
+name	latin rap	Hip Hop
+name	latin rock	Rock
+name	latin soul	Soul
+name	latvian folk music	Folk
+name	lectures	Spoken Word
+name	lieder	Classical
+name	liquid drum and bass	Drum n Bass
+name	liquid funk	Drum n Bass
+name	lithuanian folk music	Folk
+name	lo-fi hip hop	Hip Hop
+name	lo-fi / slacker rock	Rock
+name	lullabies	Children's
+name	luri folk music	Folk
+name	macedonian folk music	Folk
+name	mainstream rock	Rock
+name	malagasy folk music	Folk
+name	malayali folk music	Folk
+name	malay classical music	Classical
+name	malay folk music	Folk
+name	mangue beat	Rock
+name	manx folk music	Folk
+name	māori traditional music	Folk, World, & Country
+name	mapuche folk music	Folk
+name	march	Marches
+name	mari folk music	Folk
+name	martial industrial	Industrial
+name	medieval classical music	Classical
+name	medieval folk metal	Folk Metal|Metal
+name	medieval lyric poetry	Poetry
+name	medieval rock	Rock
+name	melanesian music	Folk, World, & Country
+name	melbourne bounce	Electronic
+name	melodic black metal	Black Metal|Metal
+name	melodic death metal	Melodic Death Metal|Metal
+name	melodic dubstep	Dubstep
+name	melodic metalcore	Metalcore
+name	merseybeat	Beat
+name	mesopotamian music	Folk, World, & Country
+name	mexican folk music	Folk
+name	mexican music	Folk, World, & Country
+name	micronesian traditional music	Folk, World, & Country
+name	microtonal classical	Classical
+name	mid-school hip hop	Hip Hop
+name	minimal drum and bass	Drum n Bass
+name	minimal synth	Minimal
+name	minimal techno	Minimal Techno|Techno
+name	minimal wave	Minimal
+name	modal jazz	Modal
+name	modern laiko	Laïkó
+name	mongolian traditional music	Folk, World, & Country
+name	moorish music	Folk, World, & Country
+name	moravian folk music	Folk
+name	motown	Soul
+name	motown sound	Soul
+name	movie soundtrack	Soundtrack
+name	musical comedy	Musical
+name	musical parody	Parody
+name	musicals	Musical
+name	musical theatre and entertainment	Musical
+name	nashville sound	Pop|Country
+name	nature recordings	Field Recording
+name	nederpop	Pop
+name	neoclassical darkwave	Darkwave
+name	neoclassical metal	Neo-Classical Metal|Metal
+name	neoclassical new age	New Age
+name	neoclassicism	Classical
+name	neo-medieval folk	Folk
+name	neo-pagan folk	Folk
+name	neo-prog	Prog Rock
+name	neo-psychedelia	Psychedelic Rock
+name	neo-traditionalist country	Country
+name	nerdcore hip hop	Hip Hop
+name	nerdcore techno	Nerdcore Techno|Techno
+name	newa folk music	Folk
+name	newfoundland folk music	Folk
+name	new orleans blues	Blues
+name	new orleans brass band	Brass Band
+name	new romantic	New Wave
+name	new york hardcore	Hardcore|Punk
+name	nguni folk music	Folk
+name	noise pop	Pop
+name	nordic folk music	Folk
+name	nordic folk rock	Folk Rock
+name	north african music	Folk, World, & Country
+name	northeastern african music	Folk, World, & Country
+name	northern soul	Soul
+name	northumbrian folk music	Folk
+name	norwegian folk music	Folk
+name	novelty piano	Ragtime
+name	novo dub	Dub
+name	nubian music	Folk, World, & Country
+name	nu jazz	Jazz
+name	nu metal	Nu Metal|Metal
+name	nursery rhymes	Children's
+name	nu skool breaks	Breaks
+name	nu style gabber	Gabber
+name	occitan folk music	Folk
+name	occult rock	Rock
+name	odia folk music	Folk
+name	odissi classical music	Classical
+name	orchestral	Classical
+name	organic house	House
+name	oriental jewish music	Folk, World, & Country
+name	original soundtrack	Soundtrack
+name	ossetian folk music	Folk
+name	ost	Soundtrack
+name	outlaw country	Country
+name	outsider house	House
+name	pagan black metal	Black Metal|Metal
+name	papuan folk music	Folk
+name	pashto folk music	Folk
+name	peking opera	Folk, World, & Country
+name	persian classical music	Classical
+name	philly soul	Soul
+name	piano rock	Rock
+name	pinoy folk rock	Folk Rock
+name	poetry reading	Spoken Word
+name	polish carpathian folk music	Folk
+name	polish folk music	Folk
+name	political hip hop	Hip Hop
+name	polynesian music	Folk, World, & Country
+name	pon-chak disco	Disco
+name	pop ghazal	Ghazal
+name	pop metal	Metal
+name	pop punk	Pop Punk|Punk
+name	pop raï	Raï
+name	pop reggae	Reggae
+name	pop/rock	Rock
+name	pops orchestra	Orchestra
+name	pop soul	Soul
+name	portuguese folk music	Folk
+name	portuguese music	Folk, World, & Country
+name	power metal	Power Metal|Metal
+name	power noise	Noise
+name	power soca	Soca
+name	prehistoric music	Folk, World, & Country
+name	prog	Prog Rock
+name	progressive	Prog Rock
+name	progressive big band	Big Band
+name	progressive country	Country
+name	progressive electronic	Electronic
+name	progressive folk	Folk
+name	progressive house	Progressive House|House
+name	progressive metal	Progressive Metal|Metal
+name	progressive pop	Pop
+name	progressive psytrance	Psy-Trance
+name	progressive rock	Prog Rock
+name	progressive soul	Soul
+name	proto-punk	Punk
+name	psychedelia	Psychedelic Rock
+name	psychedelic	Psychedelic Rock
+name	psychedelic folk	Folk
+name	psychedelic pop	Pop
+name	psychedelic soul	Soul
+name	punjabi folk music	Folk
+name	punk blues	Blues
+name	punk rock	Punk
+name	qasidah modern	Folk, World, & Country
+name	raga rock	Rock
+name	ragga jungle	Jungle
+name	rajasthani folk music	Folk
+name	r&b	Contemporary R&B
+name	r&b/soul	Contemporary R&B|Soul
+name	rap	Hip Hop
+name	rap & hip-hop	Hip Hop
+name	rap/hip hop	Hip Hop
+name	rap metal	Metal
+name	rap rock	Rock
+name	ritual ambient	Ambient
+name	rnb	Contemporary R&B
+name	rock music	Rock
+name	rock/pop	Rock
+name	romanian folk music	Folk
+name	romanian music	Folk, World, & Country
+name	romani folk music	Folk
+name	romantic classical	Romantic
+name	roots rock	Rock
+name	russian chanson	Chanson
+name	russian folk music	Folk
+name	russian music	Folk, World, & Country
+name	sakha traditional music	Folk, World, & Country
+name	saluang klasik	Folk, World, & Country
+name	samba-choro	Choro
+name	samba-jazz	Jazz
+name	samba-reggae	Reggae
+name	samba-rock	Rock
+name	samba soul	Soul
+name	samoan music	Folk, World, & Country
+name	samoyedic traditional music	Folk, World, & Country
+name	scottish folk music	Folk
+name	scouse house	House
+name	sephardic music	Folk, World, & Country
+name	serbian folk music	Folk
+name	shangaan electro	Electronic
+name	shaoxing opera	Folk, World, & Country
+name	shetland & orkney folk music	Folk
+name	show tunes	Musical
+name	sinhalese folk music	Folk
+name	ska punk	Ska|Punk
+name	skate punk	Punk
+name	sketch comedy	Comedy
+name	skinhead reggae	Reggae
+name	slacker rock	Rock
+name	slam death metal	Death Metal|Metal
+name	slam poetry	Poetry
+name	slap house	House
+name	slavic folk music	Folk
+name	slovak folk music	Folk
+name	slovenian folk music	Folk
+name	sludge metal	Sludge Metal|Metal
+name	smooth soul	Soul
+name	son cubano	Son|Cubano
+name	sophisti-pop	Pop
+name	sotho-tswana folk music	Folk
+name	soul and funk	Funk / Soul
+name	soul blues	Blues
+name	soul/funk	Funk / Soul
+name	soundtracks	Soundtrack
+name	south asian classical music	Classical
+name	south asian folk music	Folk
+name	south asian music	Folk, World, & Country
+name	southeast asian classical music	Classical
+name	southeast asian folk music	Folk
+name	southeast asian music	Folk, World, & Country
+name	southern african folk music	Folk
+name	southern african music	Folk, World, & Country
+name	southern gospel	Gospel
+name	southern hip hop	Hip Hop
+name	southern metal	Metal
+name	southern soul	Soul
+name	space age pop	Pop
+name	space ambient	Ambient
+name	space disco	Disco
+name	spanish classical music	Classical
+name	spanish folk music	Folk
+name	spanish music	Folk, World, & Country
+name	speech	Spoken Word
+name	speed metal	Speed Metal|Metal
+name	spoken	Spoken Word
+name	stand-up	Comedy
+name	stand-up comedy	Comedy
+name	stochastic music	Folk, World, & Country
+name	stoner metal	Metal
+name	sufi rock	Rock
+name	surf music	Surf
+name	surf punk	Punk
+name	surf rock	Surf
+name	swamp blues	Blues
+name	swamp rock	Rock
+name	swedish folk music	Folk
+name	symphonic black metal	Black Metal|Metal
+name	symphonic metal	Symphonic Metal|Metal
+name	synth funk	Funk
+name	synth punk	Synthpunk|Punk
+name	tajik traditional music	Folk, World, & Country
+name	talking blues	Blues
+name	tamil folk music	Folk
+name	tatar folk music	Folk
+name	tech house	Tech House|House
+name	technical death metal	Technical Death Metal|Metal
+name	technical thrash metal	Thrash|Metal
+name	teen pop	Pop
+name	telugu folk music	Folk
+name	thai classical music	Classical
+name	thai folk music	Folk
+name	third wave ska	Ska
+name	thrash metal	Thrash|Metal
+name	tibetan traditional music	Folk, World, & Country
+name	township bubblegum	African
+name	toytown pop	Pop
+name	tradi-modern	Modern
+name	traditional arabic pop	Arabic Pop
+name	traditional black gospel	Gospel
+name	traditional cajun	Cajun
+name	traditional country	Country
+name	traditional doom metal	Doom Metal|Metal
+name	traditional folk music	Folk
+name	traditional maloya	Maloya
+name	traditional pop	Pop
+name	traditional raï	Raï
+name	traditional séga	Séga
+name	trance metal	Metal
+name	trap metal	Metal
+name	trás-os-montes folk music	Folk
+name	tribal ambient	Ambient
+name	tribal house	Tribal House|House
+name	tropical house	Tropical House|House
+name	truck driving country	Country
+name	tsonga disco	Disco
+name	turbo-folk	Folk
+name	turkic-mongolic traditional music	Folk, World, & Country
+name	turkish black sea region folk music	Folk
+name	turkish classical music	Classical
+name	turkish folk music	Folk
+name	turkish music	Folk, World, & Country
+name	turkish pop	Pop
+name	turkmen traditional music	Folk, World, & Country
+name	twee pop	Pop
+name	two-tone	Ska
+name	uk drill	Drill
+name	uk hardcore	Electronic
+name	uk hard house	Hard House|House
+name	uk hip hop	Hip Hop
+name	ukrainian folk music	Folk
+name	uplifting trance	Trance
+name	uptempo hardcore	Electronic
+name	us power metal	Power Metal|Metal
+name	uzbek traditional music	Folk, World, & Country
+name	vaudeville blues	Blues
+name	vgm	Video Game Music
+name	vietnamese bolero	Bolero
+name	vietnamese classical music	Classical
+name	vietnamese folk music	Folk
+name	vietnamese music	Folk, World, & Country
+name	vietnamese opera	Folk, World, & Country
+name	viking metal	Viking Metal|Metal
+name	viking rock	Rock
+name	vocal jazz	Jazz
+name	vocal surf	Surf
+name	vocal trance	Trance
+name	walloon folk music	Folk
+name	war metal	Metal
+name	warsaw city folk	Folk
+name	welsh folk music	Folk
+name	west african music	Folk, World, & Country
+name	west asian folk music	Folk
+name	west asian music	Folk, World, & Country
+name	west coast hip hop	Hip Hop
+name	western classical	Classical
+name	western classical music	Classical
+name	wonky techno	Techno
+name	world	Folk, World, & Country
+name	worldbeat	Folk, World, & Country
+name	world music	Folk, World, & Country
+name	xmas	Holiday
+name	yacht rock	Rock
