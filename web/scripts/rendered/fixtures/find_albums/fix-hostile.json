@@ -1,0 +1,19 @@
+{
+  "albums": [
+    {
+      "album_id": "0190a00000007000800000000000006f",
+      "title": "Live at Fabrik Hamburg",
+      "artist": "The Skatalites",
+      "cover_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "year": 2005,
+      "tracks": [],
+      "release": {
+        "release_id": "x\"><b>",
+        "title": "London Calling",
+        "year": 1979,
+        "country": "GB",
+        "label": "CBS"
+      }
+    }
+  ]
+}

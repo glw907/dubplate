@@ -1,7 +1,7 @@
 # Spec: the decision queue's pages
 
 Initiative: dubplate-server
-Status: approved. Geoff approved it on 2026-12-29 by answering "approved" to "Do you approve the spec with this wording,
+Status: done 2026-12-31, approved. Geoff approved it on 2026-12-29 by answering "approved" to "Do you approve the spec with this wording,
 including updating your main dubplate checkout and pushing the spec, its research notes, the backlog finding, and a
 status update to dubplate's master branch?"
 Merge rule: deviation

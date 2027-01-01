@@ -166,6 +166,9 @@ Each is a pinned value that this work replaces. A reviewer reads this table befo
 | `site-header/name-width` | `get_me` answers no `waiting` | The same six targets with a count of 3 | `waiting-count` |
 | `site-header/name-menu` | No count, and no "Music" or "Settings" title | The count and the two menu titles | `waiting-count` |
 | `site-header/item-geometry` | 7 menu items | 8 menu items | `waiting-count` |
+| `site-header/item-geometry` | 8 menu items | 9 menu items | `report-page` |
+| `site-header/name-menu` | No "Report a problem" in the menu lists or keyboard steps | "Report a problem" after App passwords | `report-page` |
+| `site-header/waiting-count`, `failed-read`, `refused-read`, `overtaken-read`, `sign-out-order` | A member's menu holds App passwords and Sign out | It also holds Report a problem, as do the admin lists | `report-page` |
 | `site-header/failed-read`, `site-header/refused-read`, and the other rows that expect the admin menu | The old menu entries | The menu with "Music", "Waiting on you", and "Settings" | `waiting-count` |
 | `upload/summary-links` | "Not found on MusicBrainz" | "MusicBrainz doesn’t have a match" | `upload-states` |
 | `upload/admitted` | "In this library"; no check for "All done" | "Added to" the site's name, with its day under Earlier; "All done. You can close this page." when it is the only upload | `upload-states` |

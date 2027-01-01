@@ -24,3 +24,12 @@ function countryName(code: string): string {
 export function releaseText({ title, year, country, label }: Release): string {
   return [title, year > 0 ? String(year) : '', countryName(country), label].filter((part) => part !== '').join(', ');
 }
+
+const RELEASE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The MusicBrainz page of a release, or an empty string when `id` is not a MusicBrainz id. */
+export const releaseAddress = (id: string): string => (RELEASE_ID.test(id) ? `https://musicbrainz.org/release/${id}` : '');
+
+/** MusicBrainz's search for the releases of an album. */
+export const releaseSearch = (artist: string, album: string): string =>
+  `https://musicbrainz.org/search?type=release&query=${encodeURIComponent(`${artist} ${album}`.trim())}`;

@@ -1,0 +1,105 @@
+{
+  "albums": [
+    {
+      "album_id": "0190b000000070008000000000000001",
+      "title": "Coast to Coast Motel",
+      "artist": "G. Love & Special Sauce",
+      "cover_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "year": 1995,
+      "tracks": [
+        {
+          "track_id": "0190b000000070008000000000000100",
+          "disc": 1,
+          "number": 1,
+          "title": "Sweet Sugar Mama"
+        },
+        {
+          "track_id": "0190b000000070008000000000000101",
+          "disc": 1,
+          "number": 2,
+          "title": "Leaving the City"
+        },
+        {
+          "track_id": "0190b000000070008000000000000102",
+          "disc": 1,
+          "number": 3,
+          "title": "Nancy"
+        },
+        {
+          "track_id": "0190b000000070008000000000000103",
+          "disc": 1,
+          "number": 4,
+          "title": "Kiss and Tell"
+        },
+        {
+          "track_id": "0190b000000070008000000000000104",
+          "disc": 1,
+          "number": 5,
+          "title": "Chains #3"
+        },
+        {
+          "track_id": "0190b000000070008000000000000105",
+          "disc": 1,
+          "number": 6,
+          "title": "Sometimes"
+        },
+        {
+          "track_id": "0190b000000070008000000000000106",
+          "disc": 1,
+          "number": 7,
+          "title": "Everybody"
+        },
+        {
+          "track_id": "0190b000000070008000000000000107",
+          "disc": 1,
+          "number": 8,
+          "title": "Soda Pop"
+        },
+        {
+          "track_id": "0190b000000070008000000000000108",
+          "disc": 1,
+          "number": 9,
+          "title": "Bye Bye Baby"
+        },
+        {
+          "track_id": "0190b000000070008000000000000109",
+          "disc": 1,
+          "number": 10,
+          "title": "Tomorrow Night"
+        },
+        {
+          "track_id": "0190b00000007000800000000000010a",
+          "disc": 1,
+          "number": 11,
+          "title": "Small Fish"
+        },
+        {
+          "track_id": "0190b00000007000800000000000010b",
+          "disc": 1,
+          "number": 12,
+          "title": "Coming Home"
+        }
+      ]
+    },
+    {
+      "album_id": "0190b000000070008000000000000002",
+      "title": "Coasting <b>Home</b>",
+      "artist": "Various Artists",
+      "cover_hash": null,
+      "tracks": [
+        {
+          "track_id": "0190b000000070008000000000000200",
+          "disc": 1,
+          "number": 1,
+          "title": "One"
+        },
+        {
+          "track_id": "0190b000000070008000000000000240",
+          "disc": 2,
+          "number": 1,
+          "title": "Two"
+        }
+      ]
+    }
+  ]
+}

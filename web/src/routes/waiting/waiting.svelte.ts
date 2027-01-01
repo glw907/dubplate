@@ -3,13 +3,17 @@ import { SvelteMap } from 'svelte/reactivity';
 import { announce, clearAnnouncements } from '#lib/announcer.svelte.js';
 import {
   answerReport,
+  changeRelease,
   closedFirst,
   decideAsk,
   dismissReport,
   dropStopped,
   listWaiting,
+  readAlbum,
   retryStopped,
+  type AlbumRepair,
   type Decision,
+  type FixableAlbum,
   type StoppedAlbum,
   type WaitingAsk,
   type WaitingList,
@@ -17,22 +21,31 @@ import {
 } from '#lib/api/queue.js';
 import { me, readMe } from '#lib/api/me.svelte.js';
 import { isId, type Failure } from '#lib/api/request.js';
+import { API_DETAILS } from '#lib/copy/deck.js';
 import { WAITING } from '#lib/copy/waiting.js';
 import { announceFeedback, failureFeedback } from '#lib/feedback.js';
+import { releaseAddress, releaseText } from '#lib/release.js';
 import { closedLine } from './rows.js';
 
-/** How often the list is read while the server tries a stopped album again, and for how long. */
+/** How often the page reads how the server gets on, with a stopped album or with an album's files. */
 const POLL_MS = 3000;
+/** How long the page waits for a stopped album's new try. */
 const RETRY_MS = 60_000;
 
 /** What the reader can have on its way for a row. */
-export type Sending = 'decide' | 'answer' | 'dismiss' | 'retry' | 'drop';
+export type Sending = 'decide' | 'answer' | 'dismiss' | 'retry' | 'drop' | 'fix';
 
 /** A line over the list about what the reader just did: `success` when it went through as asked. */
 export interface Said {
   tone: 'success' | 'status';
   text: string;
 }
+
+/** How a reported album's files get on after a fix. */
+export type Fixing =
+  | AlbumRepair
+  /** They match `release`, and this page saw them get there. */
+  | { state: 'done'; release: string };
 
 export interface Waiting {
   readonly status: AdminPageStatus;
@@ -83,6 +96,16 @@ export interface Waiting {
   retry(album: StoppedAlbum): Promise<Failure | null>;
   /** Gives up on a stopped album and takes it off the list. Answers the failure of one that stays. */
   drop(album: StoppedAlbum): Promise<Failure | null>;
+  /** The MusicBrainz address of the album's release, or empty for one that has none or isn't read yet. */
+  releaseOf(albumId: string): string;
+  /** How the album's files get on, or undefined when no fix is under way. */
+  fixing(albumId: string): Fixing | undefined;
+  /**
+   * Changes the release of the report's album. The report stays, and
+   * `fixing` follows the files. One that was closed first leaves the
+   * list. Answers the failure of a change the reader can try again.
+   */
+  fix(report: WaitingReport, release: string): Promise<Failure | null>;
 }
 
 /** The ask the page's address names. Anything else there is dropped, and never sent. */
@@ -98,18 +121,28 @@ export function createWaiting(): Waiting {
   let opened = $state<string | null>(null);
   let named = $state<string | null>(null);
   let said = $state.raw<Said | null>(null);
+  /** The album whose files `said` calls updating. The line goes when they are not. */
+  let savedFor: string | null = null;
   let stale = $state(false);
   const sent = new SvelteMap<string, Sending>();
   let reading = false;
   let newest: Promise<void> = Promise.resolve();
   let latest = 0;
   let left = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The address of each reported album's release, and how its files get on, by album id. */
+  const addresses = new SvelteMap<string, string>();
+  const files = new SvelteMap<string, Fixing>();
+  /** The latest read of each album, for which an earlier answer is dropped. An album with none was not read since the page was shown. */
+  const looks = new Map<string, number>();
+  let looked = 0;
+  let watching = false;
 
   $effect(() => () => {
     left = true;
-    clearTimeout(timer);
   });
+
+  /** The time between two reads of how the server gets on. Whoever waits checks `left` after it. */
+  const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 
   /** Reads the list. A read that a later one overtakes ends with that one, so the list is never older than the call. */
   function read(quiet: boolean): Promise<void> {
@@ -131,6 +164,9 @@ export function createWaiting(): Waiting {
       if (stale) clearAnnouncements();
       stale = false;
       status = 'ok';
+      if (left) return;
+      for (const { albumId } of list.reports) if (!looks.has(albumId)) void look(albumId);
+      void watch();
       return;
     }
     const failed = pageStatusOf(result);
@@ -150,6 +186,7 @@ export function createWaiting(): Waiting {
 
   function tell(tone: Said['tone'], text: string): void {
     named = null;
+    savedFor = null;
     said = { tone, text };
     announce(text, 'polite');
   }
@@ -232,7 +269,7 @@ export function createWaiting(): Waiting {
   async function follow(album: StoppedAlbum): Promise<void> {
     const deadline = Date.now() + RETRY_MS;
     while (!left) {
-      await new Promise((resolve) => (timer = setTimeout(resolve, POLL_MS)));
+      await pause();
       if (left || document.visibilityState !== 'visible') continue;
       await read(true);
       if (left || status !== 'ok' || list === null) return;
@@ -244,6 +281,102 @@ export function createWaiting(): Waiting {
       }
       if (Date.now() >= deadline) return tell('status', WAITING.still_trying);
     }
+  }
+
+  /** Reads how the files of a reported album get on. Answers false when the read failed. */
+  async function look(albumId: string): Promise<boolean> {
+    const turn = ++looked;
+    looks.set(albumId, turn);
+    const result = await readAlbum(albumId);
+    if (left || looks.get(albumId) !== turn) return true;
+    const watched = files.get(albumId)?.state;
+    if (result.kind !== 'ok') {
+      // `watch` reads an updating album again. For any other, the next read of the list does.
+      if (watched !== 'updating') looks.delete(albumId);
+      return false;
+    }
+    const album = result.value;
+    if (savedFor === albumId && album?.repair?.state !== 'updating') said = null;
+    if (album === null) {
+      addresses.delete(albumId);
+      files.delete(albumId);
+      return true;
+    }
+    addresses.set(albumId, releaseAddress(album.releaseId));
+    if (album.repair !== null) {
+      files.set(albumId, album.repair);
+      if (album.repair.state === 'updating') void watch();
+      else if (watched === 'updating') announce(WAITING.fix_failed, 'assertive');
+    } else if (watched === 'updating') {
+      finish(albumId, album);
+    } else if (watched === 'failed') {
+      files.delete(albumId);
+    }
+    return true;
+  }
+
+  /** Says that the files went through, and reads the list, whose row may have a new name and cover. */
+  function finish(albumId: string, { release }: FixableAlbum): void {
+    const named = release === null ? '' : releaseText(release);
+    if (named === '') {
+      files.delete(albumId);
+    } else {
+      files.set(albumId, { state: 'done', release: named });
+      announce(WAITING.fix_done(named), 'polite');
+    }
+    void read(true);
+  }
+
+  /** The reported albums whose files are updating, each once. */
+  const updating = (): string[] =>
+    [...new Set(list?.reports.map((report) => report.albumId))].filter((albumId) => files.get(albumId)?.state === 'updating');
+
+  /** Follows the files that are updating until none is, one album a turn, so that several cost no more reads than one. */
+  async function watch(): Promise<void> {
+    if (watching) return;
+    watching = true;
+    let unread = false;
+    for (let turn = 0; !left && status === 'ok' && updating().length > 0; turn++) {
+      await pause();
+      const waits = updating();
+      if (left || document.visibilityState !== 'visible' || waits.length === 0) continue;
+      if (stale || unread) {
+        // After a read that failed, the list says whether the server is out of reach, and the page shows that.
+        await read(true);
+        unread = false;
+      } else {
+        unread = !(await look(waits[turn % waits.length] ?? ''));
+      }
+    }
+    watching = false;
+  }
+
+  async function change({ reportId, albumId, title }: WaitingReport, release: string): Promise<Failure | null> {
+    const result = await changeRelease(albumId, release, reportId);
+    if (result.kind === 'ok') {
+      files.set(albumId, { state: 'updating', done: 0, total: 0 });
+      tell('success', WAITING.fix_saved(title));
+      savedFor = albumId;
+      void look(albumId);
+      void watch();
+      return null;
+    }
+    if (result.kind !== 'refused') {
+      // The save may have gone through with its answer lost, and then the files are updating.
+      void look(albumId);
+      return result;
+    }
+    if (result.detail === 'album_gone') {
+      remove(reportId, 'status', API_DETAILS.album_gone);
+      return null;
+    }
+    // The server says neither who closed the report nor how.
+    if (result.code === 'not_found') {
+      remove(reportId, 'status', WAITING.closed_already);
+      return null;
+    }
+    if (result.detail === 'album_busy') void look(albumId);
+    return result;
   }
 
   /** Runs `write` with the row marked as busy. */
@@ -287,10 +420,13 @@ export function createWaiting(): Waiting {
       opened = asked;
       named = asked;
       said = null;
+      looks.clear();
       await read(false);
     },
     async refresh() {
-      if (!reading) await read(status === 'ok');
+      if (reading) return;
+      looks.clear();
+      await read(status === 'ok');
     },
     sending: (id) => sent.get(id),
     decide: (ask, decision, outcome) => send(ask.submissionId, 'decide', () => settle(ask.submissionId, decision, outcome)),
@@ -298,6 +434,9 @@ export function createWaiting(): Waiting {
       send(report.reportId, 'answer', () => close(report, answerReport, note, WAITING.answered(report.who, report.title))),
     dismiss: (report, note) => send(report.reportId, 'dismiss', () => close(report, dismissReport, note, WAITING.dismissed(report.who, report.title))),
     retry: (album) => send(album.submissionId, 'retry', () => tryAgain(album)),
-    drop: (album) => send(album.submissionId, 'drop', () => giveUp(album))
+    drop: (album) => send(album.submissionId, 'drop', () => giveUp(album)),
+    releaseOf: (albumId) => addresses.get(albumId) ?? '',
+    fixing: (albumId) => files.get(albumId),
+    fix: (report, release) => send(report.reportId, 'fix', () => change(report, release))
   };
 }

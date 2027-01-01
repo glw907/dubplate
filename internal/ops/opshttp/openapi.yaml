@@ -2207,6 +2207,7 @@ components:
         by: { type: string, description: "The display name of the admin who closed it; absent while it is open." }
         closed_at: { type: string, format: date-time, description: "Absent while the report is open." }
         answer: { type: string, description: "The admin's note; absent when they wrote none." }
+        note: { type: string, description: "The caller's own note; absent when they wrote none." }
     AnswerReportRequest:
       type: object
       required: [report_id, note]

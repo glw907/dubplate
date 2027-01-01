@@ -95,6 +95,7 @@ func newFixtureBuildFS(loginPlaceholderCount, linkPlaceholderCount int) fstest.M
 		"albums.html":              &fstest.MapFile{Data: []byte(membersDoc)},
 		"playlists.html":           &fstest.MapFile{Data: []byte(membersDoc)},
 		"waiting.html":             &fstest.MapFile{Data: []byte(membersDoc)},
+		"report.html":              &fstest.MapFile{Data: []byte(membersDoc)},
 		"app-passwords.html":       &fstest.MapFile{Data: []byte(membersDoc)},
 		"app-passwords/admin.html": &fstest.MapFile{Data: []byte(linkDoc)},
 		"listening-volume.html":    &fstest.MapFile{Data: []byte(membersDoc)},

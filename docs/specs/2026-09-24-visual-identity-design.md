@@ -154,12 +154,13 @@ end. It is 60rem wide and shares the page's center line, because the 40rem page 
 58px beside three places. Below 60rem the places take a second row and the bar keeps the page's measure.
 The Tab key follows the one-row order at every width.
 
-The name opens a list of links: App passwords, then an admin's pages under "Run the server", then Sign out.
+The name opens a list of links: App passwords, Report a problem, then an admin's pages under "Run the server",
+then Sign out.
 The button says "Account" until the name arrives, and when it can't be read. A long name ends in an ellipsis
 on screen and keeps its whole text for a screen reader. In the menu, daisyUI's active fill marks the page.
 
 For an admin the server counts what waits for, the menu opens with "Waiting on you" under "Music", and App
-passwords stands under "Settings". The count is a solid red mark, `.nav-count`, beside the name and at the end
+passwords and Report a problem stand under "Settings". The count is a solid red mark, `.nav-count`, beside the name and at the end
 of that link. A screen reader hears it after the name, as ", 3 waiting on you". At 0 the marks go and the link
 stays. A member's menu has neither the link nor the two titles.
 

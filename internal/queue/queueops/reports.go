@@ -159,7 +159,7 @@ func checkTrack(ctx context.Context, tx *store.Tx, album id.ID, track *id.ID) er
 // [queue.CountWaiting] gives.
 const (
 	reportColumns = `i.id, i.report_kind, i.opened_at, a.id, a.title, a.artist, a.cover_hash,
-		t.id, coalesce(t.disc, 0), coalesce(t.track, 0), coalesce(t.title, '')`
+		t.id, coalesce(t.disc, 0), coalesce(t.track, 0), coalesce(t.title, ''), coalesce(i.note, '')`
 	reportJoins = ` FROM queue_items i CROSS JOIN albums a ON a.id = i.album_id LEFT JOIN tracks t ON t.id = i.track_id`
 )
 
@@ -171,6 +171,7 @@ type reported struct {
 	at    time.Time
 	album ops.ReportedAlbum
 	track *ops.AlbumTrack
+	note  string
 }
 
 // scanReported reads a row of reportColumns, then the columns after them
@@ -182,7 +183,7 @@ func scanReported(rows *sql.Rows, more ...any) (reported, error) {
 	var track *id.ID
 	var on ops.AlbumTrack
 	if err := rows.Scan(append([]any{&r.id, &r.kind, &opened, &r.album.AlbumID, &r.album.Title, &r.album.Artist, &cover,
-		&track, &on.Disc, &on.Number, &on.Title}, more...)...); err != nil {
+		&track, &on.Disc, &on.Number, &on.Title, &r.note}, more...)...); err != nil {
 		return reported{}, err
 	}
 	r.at = store.TimeFromMicros(opened)
@@ -208,7 +209,7 @@ func (s *Service) ListMyReports(ctx context.Context, actor identity.Actor, _ ops
 		if err != nil {
 			return ops.MyReport{}, err
 		}
-		mine.ReportID, mine.Kind, mine.Album, mine.Track, mine.ReportedAt = r.id, r.kind, r.album, r.track, r.at
+		mine.ReportID, mine.Kind, mine.Album, mine.Track, mine.Note, mine.ReportedAt = r.id, r.kind, r.album, r.track, r.note, r.at
 		if closed != nil {
 			at := store.TimeFromMicros(*closed)
 			mine.ClosedAt = &at
@@ -233,13 +234,13 @@ func (s *Service) waitingReports(ctx context.Context, admin identity.UserID) ([]
 	}
 	reports, err := store.QueryAll(ctx, s.h, func(rows *sql.Rows) (ops.WaitingReport, error) {
 		var w ops.WaitingReport
-		r, err := scanReported(rows, &w.Who, &w.Note)
+		r, err := scanReported(rows, &w.Who)
 		if err != nil {
 			return ops.WaitingReport{}, err
 		}
-		w.ReportID, w.Kind, w.Album, w.Track, w.ReportedAt = r.id, r.kind, r.album, r.track, r.at
+		w.ReportID, w.Kind, w.Album, w.Track, w.Note, w.ReportedAt = r.id, r.kind, r.album, r.track, r.note, r.at
 		return w, nil
-	}, `SELECT `+reportColumns+`, u.display_name, coalesce(i.note, '')`+reportJoins+` JOIN users u ON u.id = i.user_id
+	}, `SELECT `+reportColumns+`, u.display_name`+reportJoins+` JOIN users u ON u.id = i.user_id
 		WHERE `+queue.ReportWaits+` ORDER BY i.opened_at, i.id`, string(viewer))
 	if err != nil {
 		return nil, fmt.Errorf("list the reports that wait: %w", err)

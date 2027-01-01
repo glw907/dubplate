@@ -96,6 +96,7 @@ import { interactionRows, type OpenSpecimens } from './interaction.ts';
 import { picturesCaptures, picturesRows } from './pictures.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
 import { afterFrames, guardedRow, held, json, openNameMenu, printedFrame, shadowGeometry, showsHeading, type Arrival, type Kit, type PageCapture } from './rows.ts';
+import { reportRows } from './report.ts';
 import { setupCaptures, setupRows } from './setup.ts';
 import { uploadCaptures, uploadRows } from './upload.ts';
 import { waitingRows } from './waiting.ts';
@@ -7815,7 +7816,8 @@ async function captureRows(browser: Browser, endpoints: Endpoints, states: Captu
  * `TestRenderedAlbums` and an admin's view of it for
  * `TestRenderedAlbumsAdmin` (`rendered_albums_test.go`), "Playlists" for
  * `TestRenderedPlaylists` (`rendered_playlists_test.go`), "Waiting on you"
- * for `TestRenderedWaiting` (`rendered_waiting_test.go`), and the signed-in
+ * for `TestRenderedWaiting` (`rendered_waiting_test.go`), "Report a problem"
+ * for `TestRenderedReport` (`rendered_report_test.go`), and the signed-in
  * header's navigation for `TestRenderedHeader` (`rendered_header_test.go`).
  */
 interface PageModule {
@@ -7829,6 +7831,7 @@ const PAGES_ALONE: Record<string, PageModule> = {
   'albums-admin': { rows: albumsAdminRows, captures: [] },
   playlists: { rows: playlistsRows, captures: [] },
   waiting: { rows: waitingRows, captures: [] },
+  report: { rows: reportRows, captures: [] },
   'app-passwords': { rows: appPasswordsRows, captures: appPasswordsCaptures },
   'admin-playback': { rows: adminPlaybackRows, captures: adminPlaybackCaptures },
   share: { rows: shareRows, captures: shareCaptures }
@@ -8042,6 +8045,7 @@ async function rowsHalf(): Promise<void> {
     await step('albumsAdminRows', () => albumsAdminRows(kit));
     await step('playlistsRows', () => playlistsRows(kit));
     await step('waitingRows', () => waitingRows(kit));
+    await step('reportRows', () => reportRows(kit));
     await step('uploadRows', () => uploadRows(kit));
     await step('coversRows', () => coversRows(kit));
     await step('picturesRows', () => picturesRows(kit));

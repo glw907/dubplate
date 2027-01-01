@@ -1233,6 +1233,7 @@ var servedDocuments = map[string]string{
 	"albums.html":              "/dubplate/albums",
 	"playlists.html":           "/dubplate/playlists",
 	"waiting.html":             "/dubplate/waiting",
+	"report.html":              "/dubplate/report",
 	"app-passwords.html":       "/dubplate/app-passwords",
 	"app-passwords/admin.html": "/dubplate/app-passwords/admin",
 	"listening-volume.html":    "/dubplate/listening-volume",
@@ -1286,6 +1287,7 @@ func webFSHandler(environ []string, stateDir string, buildFS fs.FS) (http.Handle
 	shell.Register(webapp.AlbumsRouteName, routes.Albums)
 	shell.Register(webapp.PlaylistsRouteName, routes.Playlists)
 	shell.Register(webapp.WaitingRouteName, routes.Waiting)
+	shell.Register(webapp.ReportRouteName, routes.Report)
 	appPasswords := http.NewServeMux()
 	appPasswords.Handle("/dubplate"+webapp.AdminAppPasswordsPath, routes.AppPasswordsAdmin)
 	appPasswords.Handle("/", routes.AppPasswords)
@@ -1497,6 +1499,7 @@ func checkServedTiersAndCache(t *testing.T, buildFS fs.FS) []string {
 		"albums.html":              "no-store",
 		"playlists.html":           "no-store",
 		"waiting.html":             "no-store",
+		"report.html":              "no-store",
 		"app-passwords.html":       "no-store",
 		"app-passwords/admin.html": "no-store",
 		"listening-volume.html":    "no-store",

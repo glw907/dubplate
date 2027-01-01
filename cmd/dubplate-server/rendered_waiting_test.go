@@ -47,6 +47,14 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/drop-dialog-1280", consumptions: 1},
 	{id: "waiting/report-each", consumptions: 1},
 	{id: "waiting/report-closed", consumptions: 1},
+	{id: "waiting/fix-390", consumptions: 1},
+	{id: "waiting/fix-progress-390", consumptions: 1},
+	{id: "waiting/fix-1280", consumptions: 1},
+	{id: "waiting/fix-progress-1280", consumptions: 1},
+	{id: "waiting/fix-prefill", consumptions: 1},
+	{id: "waiting/fix-progress", consumptions: 1},
+	{id: "waiting/fix-failed", consumptions: 1},
+	{id: "waiting/fix-refusals", consumptions: 1},
 	{id: "waiting/retry", consumptions: 1},
 	{id: "waiting/drop-stopped", consumptions: 1},
 	{id: "waiting/member", consumptions: 1},
@@ -56,9 +64,10 @@ var renderedWaitingRows = []renderedRow{
 // TestRenderedWaiting runs the rows of "Waiting on you" alone, on the
 // same fixture server TestRendered builds, with
 // DUBPLATE_RENDERED_ONLY=waiting. Fixture state: most rows sign in as the
-// admin and answer list_waiting and get_me themselves from
-// web/scripts/rendered/fixtures/list_waiting, and the rows that settle an
-// ask, a report, or a stopped album answer that write too. The member row
+// admin and answer list_waiting, get_me, and find_albums themselves from
+// web/scripts/rendered/fixtures, and the rows that settle an ask, a
+// report, or a stopped album, or that change an album's release, answer
+// that write too. The member row
 // and the real-server row intercept nothing, and nothing waits on the fixture
 // server until the member reports a seeded album.
 func TestRenderedWaiting(t *testing.T) {
@@ -69,23 +78,30 @@ func TestRenderedWaiting(t *testing.T) {
 // on you" draw to the server's own type, so that a field the server
 // renames or drops cannot live on in a fixture.
 func TestQueueFixturesMatchTheServer(t *testing.T) {
-	paths, err := filepath.Glob("../../web/scripts/rendered/fixtures/list_waiting/*.json")
+	checkRenderedFixtures(t, "list_waiting", func() any { return new(ops.ListWaitingResponse) })
+}
+
+// checkRenderedFixtures decodes every fixture the rendered rows hold for
+// operation into a fresh answer, and fails on a field the type lacks or
+// on an operation with no fixtures.
+func checkRenderedFixtures(t *testing.T, operation string, answer func() any) {
+	t.Helper()
+	paths, err := filepath.Glob("../../web/scripts/rendered/fixtures/" + operation + "/*.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(paths) == 0 {
-		t.Fatal("no list_waiting fixtures")
+		t.Errorf("no %s fixtures", operation)
 	}
 	for _, path := range paths {
-		t.Run(filepath.Base(path), func(t *testing.T) {
+		t.Run(operation+"/"+filepath.Base(path), func(t *testing.T) {
 			body, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			dec := json.NewDecoder(bytes.NewReader(body))
 			dec.DisallowUnknownFields()
-			var answer ops.ListWaitingResponse
-			if err := dec.Decode(&answer); err != nil {
+			if err := dec.Decode(answer()); err != nil {
 				t.Errorf("decode: %v", err)
 			}
 		})

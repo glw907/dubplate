@@ -3,9 +3,10 @@
  * the list, what an email's link lands on, and how the page reads again.
  * Each signs in through a freshly minted link and loads the page's
  * document from the real server. Unless a row says otherwise it answers
- * `list_waiting`, `get_me`, and the stored pictures itself, from
- * `fixtures/list_waiting/`, which `TestQueueFixturesMatchTheServer` holds
- * to the server's answer, with the clock set to the mockup's week. The
+ * `list_waiting`, `get_me`, `find_albums`, and the stored pictures
+ * itself, from `fixtures/list_waiting/` and `fixtures/find_albums/`, which
+ * `TestQueueFixturesMatchTheServer` and `TestReportFixturesMatchTheServer`
+ * hold to the server's answers, with the clock set to the mockup's week. The
  * scene rows write a screenshot each under `rendered-captures/waiting/`.
  */
 import { readFile } from 'node:fs/promises';
@@ -48,8 +49,8 @@ const december = (day: number): string => `December${NBSP}${day}`;
 /** The upload fixtures give the ask in place `n` this id, which is well formed and names nothing on the test server. */
 const askId = (n: number): string => `0190a000000070008000${n.toString(16).padStart(12, '0')}`;
 
-const fixture = (name: string): Promise<string> =>
-  readFile(fileURLToPath(new URL(`./fixtures/list_waiting/${name}.json`, import.meta.url)), 'utf8');
+const fixture = (name: string, operation = 'list_waiting'): Promise<string> =>
+  readFile(fileURLToPath(new URL(`./fixtures/${operation}/${name}.json`, import.meta.url)), 'utf8');
 
 /** What a row's intercepts answer and saw. */
 interface Served {
@@ -57,6 +58,10 @@ interface Served {
   reads: unknown[];
   /** The fixture the next read answers. */
   name: string;
+  /** The album each `find_albums` asked for, in order. */
+  looks: string[];
+  /** The `find_albums` fixture that answers for an album, by its id. One that is left out isn't in the library. */
+  albums: Record<string, string>;
   /** The display name `get_me` answers. */
   viewer: string;
   /** Answers the next reads with this instead: a dropped connection, or an ended session. */
@@ -71,11 +76,13 @@ interface Served {
   settled: Set<string>;
   /** When and why the stopped album stopped, in place of the fixture's. */
   stop?: { stopped_at: string; cause: string };
+  /** The title of every report's album, in place of the fixture's. */
+  title?: string;
 }
 
 /** Answers the page's reads in `context` with the fixture `name`, to an admin called `viewer`. */
 async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): Promise<Served> {
-  const served: Served = { reads: [], name, viewer, fail: null, settled: new Set() };
+  const served: Served = { reads: [], name, looks: [], albums: {}, viewer, fail: null, settled: new Set() };
   await context.clock.setFixedTime(NOW);
   await context.route('**/api/v1/get_me', async (route) => {
     await served.meWaits;
@@ -88,19 +95,26 @@ async function serve(context: BrowserContext, name: string, viewer = 'Geoff'): P
     if (served.fail === 'signed-out') return route.fulfill(json({ error: { code: 'unauthenticated', message: '' } }, 401));
     const { settled, ...answer } = JSON.parse(await fixture(served.name)) as {
       asks: { submission_id: string }[];
-      reports: { report_id: string }[];
+      reports: { report_id: string; album: object }[];
       stopped: { submission_id: string }[];
       settled?: { album: string };
     };
     const rest = {
       ...answer,
       asks: answer.asks.filter((ask) => !served.settled.has(ask.submission_id)),
-      reports: answer.reports.filter((report) => !served.settled.has(report.report_id)),
+      reports: answer.reports
+        .filter((report) => !served.settled.has(report.report_id))
+        .map((report) => ({ ...report, album: { ...report.album, ...(served.title !== undefined && { title: served.title }) } })),
       stopped: answer.stopped.filter((album) => !served.settled.has(album.submission_id)).map((album) => ({ ...album, ...served.stop }))
     };
     // The server says how an ask ended only to a request that names one.
     if (settled === undefined || sent.submission_id === undefined) return route.fulfill(json(rest));
     return route.fulfill(json({ ...rest, settled: { ...settled, album: served.album ?? settled.album } }));
+  });
+  await context.route('**/api/v1/find_albums', async (route) => {
+    const { album_id: albumId } = route.request().postDataJSON() as { album_id: string };
+    served.looks.push(albumId);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: await fixture(served.albums[albumId] ?? 'none', 'find_albums') });
   });
   await answerCovers(context);
   return served;
@@ -115,12 +129,12 @@ interface Writes extends Answering {
 /**
  * Answers `operation` in `context`, and drops what it settles from what
  * `served` lists. A retry settles nothing: the server answers it first
- * and tries the album later.
+ * and tries the album later. A new release settles no report either.
  */
 async function takeWrites(
   context: BrowserContext,
   served: Served,
-  operation: 'decide_ask' | 'answer_report' | 'dismiss_report' | 'retry_stopped' | 'drop_stopped'
+  operation: 'decide_ask' | 'answer_report' | 'dismiss_report' | 'retry_stopped' | 'drop_stopped' | 'change_release'
 ): Promise<Writes> {
   const writes: Writes = { sent: [], refuse: null, hold: null };
   await answerWrite<{ submission_id: string } | { report_id: string }>(
@@ -129,7 +143,7 @@ async function takeWrites(
     writes,
     (body) => void writes.sent.push(body),
     (body) => {
-      if (operation === 'retry_stopped') return;
+      if (operation === 'retry_stopped' || operation === 'change_release') return;
       served.settled.add('report_id' in body ? body.report_id : body.submission_id);
       if (served.waiting !== undefined) served.waiting--;
     }
@@ -148,6 +162,41 @@ const pressBusy = (button: Locator): Promise<void> => button.press('Enter');
 
 /** The stopped album's place in the fixtures. */
 const STOPPED = 0x15;
+
+/** The report on "Live at Fabrik Hamburg" in the `list` fixture, its album, and the album of the report after it. */
+const REPORTED = 0x0b;
+const REPORTED_ALBUM = askId(0x6f);
+const OTHER_ALBUM = askId(0x70);
+
+/** The address of the release that the `fix` fixtures name. */
+const RELEASE = 'https://musicbrainz.org/release/6f0b4a9e-2c1d-4b7e-9a53-1d2e3f405162';
+
+const fixDialog = (page: Page): Locator => page.getByRole('dialog', { name: 'Fix “Live at Fabrik Hamburg”', exact: true });
+
+const releaseField = (page: Page): Locator => fixDialog(page).getByRole('textbox', { name: 'MusicBrainz release', exact: true });
+
+/** Opens the report's panel, and the dialog from there. */
+async function openFix(page: Page): Promise<void> {
+  const row = rowAt(page, REPORTED);
+  await buttonOf(row, 'Answer').click();
+  await press(row, 'Fix this album');
+  await fixDialog(page).waitFor();
+}
+
+/** Hides `page`'s tab, or shows it again, without telling the page. */
+const hide = (page: Page, hidden: boolean): Promise<void> =>
+  page.evaluate((on) => {
+    if (on) Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    else Reflect.deleteProperty(document, 'visibilityState');
+  }, hidden);
+
+/** Moves a paused clock three seconds on `times` times, and gives each read it starts time to land. */
+async function passThrees(page: Page, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    await page.clock.runFor(3000);
+    await page.waitForTimeout(100);
+  }
+}
 
 /** Opens `row`'s form and picks `choice` there. */
 async function choose(row: Locator, choice: string): Promise<void> {
@@ -257,6 +306,17 @@ const SETTLED: [fixture: string, viewer: string, line: string][] = [
  *   blank answer, and where the focus goes.
  * - `waiting/report-closed`: another admin's answer, and a dismissal, each
  *   while the form was open.
+ * - `waiting/fix-{390,1280}`, `waiting/fix-progress-{390,1280}`: the
+ *   mockup's scenes of the dialog that changes an album's release, and of
+ *   a report whose album's files are updating, each at night too.
+ * - `waiting/fix-prefill`: the address the dialog starts from, by what
+ *   the library holds as the release's id, what Save sends, and the ways
+ *   out of the dialog.
+ * - `waiting/fix-progress`: the files' progress after a save, on a clock
+ *   the row moves, and when the page reads it.
+ * - `waiting/fix-failed`: an update that fails, seen as it happens and by
+ *   a page opened later.
+ * - `waiting/fix-refusals`: where each refusal shows, and what it keeps.
  * - `waiting/retry`: how a new try of a stopped album ends, on a clock the
  *   row moves, and when the page reads the list meanwhile.
  * - `waiting/drop-stopped`: the question first, then a sign-in too old for
@@ -917,6 +977,332 @@ export async function waitingRows(kit: Kit): Promise<void> {
     };
   });
 
+  for (const width of WIDTHS) {
+    await guardedRow(kit, `waiting/fix-${width}`, async (context) => {
+      const served = await serve(context, 'list');
+      served.albums[REPORTED_ALBUM] = 'fix';
+      const { page, ready } = await openPage(kit, context, { width, height: 900 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await openFix(page);
+      const focus = await takesFocus(releaseField(page));
+      const link = await fixDialog(page).getByRole('link', { name: /^Search MusicBrainz for it/ }).getAttribute('href');
+      const buttons = await fixDialog(page).getByRole('button').allInnerTexts();
+      // daisyUI keeps the scroll bar's room while a dialog is open.
+      const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+      await captureScene(page, SCENE_DIR, `fix-${width}`);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await captureScene(page, SCENE_DIR, `fix-night-${width}`);
+      return {
+        fixture: ready,
+        property:
+          focus &&
+          link === 'https://musicbrainz.org/search?type=release&query=The%20Skatalites%20Live%20at%20Fabrik%20Hamburg' &&
+          same(buttons, ['Cancel', 'Save']) &&
+          fits,
+        detail: `focus on the address ${focus}; search ${link}; buttons ${JSON.stringify(buttons)}; fits the width ${fits}`
+      };
+    });
+
+    await guardedRow(kit, `waiting/fix-progress-${width}`, async (context) => {
+      const served = await serve(context, 'list');
+      served.albums[REPORTED_ALBUM] = 'fix-updating';
+      const { page, ready } = await openPage(kit, context, { width, height: 1400 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      const row = rowAt(page, REPORTED);
+      const line = await appears(row.getByText('Updating the files, 7 of 31', { exact: true }));
+      await buttonOf(row, 'Answer').click();
+      const bar = row.getByRole('progressbar', { name: 'Updating the files, 7 of 31', exact: true });
+      const filled = same([await bar.getAttribute('value'), await bar.getAttribute('max')], ['7', '31']);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      await captureScene(page, SCENE_DIR, `fix-progress-${width}`);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await captureScene(page, SCENE_DIR, `fix-progress-night-${width}`);
+      return { fixture: ready, property: line && filled && wide === width, detail: `the line ${line}; the bar at 7 of 31 ${filled}; ${wide} px wide` };
+    });
+  }
+
+  await guardedRow(kit, 'waiting/fix-prefill', async (context) => {
+    const served = await serve(context, 'list');
+    const fixes = await takeWrites(context, served, 'change_release');
+    const { page, ready } = await openPage(kit, context, DESKTOP);
+    const field = releaseField(page);
+    const opener = buttonOf(rowAt(page, REPORTED), 'Fix this album');
+    const starts: string[] = [];
+    for (const name of ['fix', 'fix-hostile', 'fix-none']) {
+      served.albums[REPORTED_ALBUM] = name;
+      served.looks = [];
+      await page.reload({ waitUntil: 'networkidle' });
+      await openFix(page);
+      starts.push(await field.inputValue());
+    }
+    const looked = same(served.looks, [REPORTED_ALBUM, OTHER_ALBUM]);
+
+    const seen: Record<string, boolean> = {};
+    await field.fill('typed');
+    await press(fixDialog(page), 'Cancel');
+    seen['Cancel goes back'] = await takesFocus(opener);
+    await opener.click();
+    seen['a new dialog starts over'] = (await field.inputValue()) === '';
+    await page.keyboard.press('Escape');
+    await fixDialog(page).waitFor({ state: 'detached' });
+    seen['Escape goes back'] = await takesFocus(opener);
+    await opener.click();
+    await page.mouse.click(5, 5);
+    await fixDialog(page).waitFor({ state: 'detached' });
+    seen['a press outside goes back'] = await takesFocus(opener);
+    await opener.click();
+    await field.hover();
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    seen['a press that began in the field stays'] = await fixDialog(page).isVisible();
+    await press(fixDialog(page), 'Save');
+    seen['a blank address says why'] = await appears(fixDialog(page).getByText('That isn’t a MusicBrainz release address.'));
+    seen['and is not sent'] = fixes.sent.length === 0;
+
+    const saving = held();
+    fixes.hold = saving.until;
+    const typed = 'https://musicbrainz.org/release/<b>&"';
+    await field.fill(typed);
+    await field.press('Enter');
+    seen['a spinner while it saves'] = await appears(fixDialog(page).locator('.loading'));
+    await pressBusy(buttonOf(fixDialog(page), 'Save'));
+    await pressBusy(buttonOf(fixDialog(page), 'Cancel'));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    // With the focus on the body, the dialog hears no key and the browser closes it, as Back does on a phone.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    seen['stays while it saves'] = await fixDialog(page).isVisible();
+    served.albums[REPORTED_ALBUM] = 'fix-queued';
+    saving.release();
+    seen['says it saved'] = await reported(page, 'Saved. dubplate is updating the files of Live at Fabrik Hamburg.');
+    seen['goes back'] = (await fixDialog(page).count()) === 0 && (await takesFocus(opener));
+    return {
+      fixture: ready && looked,
+      property:
+        same(starts, [RELEASE, '', '']) &&
+        same(fixes.sent, [{ album_id: '0190a00000007000800000000000006f', release: typed, report_id: '0190a00000007000800000000000000b' }]) &&
+        Object.values(seen).every(Boolean),
+      detail: `starts from ${JSON.stringify(starts)}; one look at each album ${looked}; sent ${JSON.stringify(fixes.sent)}; ${JSON.stringify(seen)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/fix-progress', async (context) => {
+    const served = await serve(context, 'list');
+    served.albums[REPORTED_ALBUM] = 'fix';
+    const fixes = await takeWrites(context, served, 'change_release');
+    await context.clock.install({ time: NOW });
+    const page = await openUntracked(kit, context, DESKTOP);
+    const row = rowAt(page, REPORTED);
+    const fix = buttonOf(row, 'Fix this album');
+    const shows = (line: string): Promise<boolean> => appears(row.getByText(line, { exact: true }));
+    await row.waitFor();
+    await openFix(page);
+    // From here only the row moves the page's clock.
+    await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
+    const seen: Record<string, boolean> = {};
+    const looks: number[] = [];
+
+    served.albums[REPORTED_ALBUM] = 'fix-queued';
+    served.looks = [];
+    await press(fixDialog(page), 'Save');
+    seen['says it saved'] = await reported(page, 'Saved. dubplate is updating the files of Live at Fabrik Hamburg.');
+    seen['no count yet'] = await shows('Updating the files');
+    await page.waitForTimeout(100);
+    looks.push(served.looks.length);
+    served.albums[REPORTED_ALBUM] = 'fix-updating';
+    await passThrees(page, 1);
+    seen['the count'] = await shows('Updating the files, 7 of 31');
+    looks.push(served.looks.length);
+    seen['Fix this album is off'] = (await fix.getAttribute('aria-disabled')) === 'true';
+    await pressBusy(fix);
+    seen['and opens nothing'] = (await page.locator('dialog[open]').count()) === 0;
+    const note = row.getByLabel('Answer for Rob');
+    await note.fill('The names are fixed now.');
+
+    await hide(page, true);
+    await passThrees(page, 3);
+    looks.push(served.looks.length);
+    await hide(page, false);
+    await passThrees(page, 2);
+    looks.push(served.looks.length);
+
+    served.reads = [];
+    served.albums[REPORTED_ALBUM] = 'fix';
+    await passThrees(page, 1);
+    seen['the last line'] = await shows('The files now match London Calling, 1979, UK, CBS.');
+    await page.clock.runFor(100);
+    seen['and says it'] = (await politeAnnouncement(page)) === 'The files now match London Calling, 1979, UK, CBS.';
+    seen['no bar'] = (await row.locator('progress').count()) === 0;
+    seen['nothing says it still updates'] = (await alertText(page)).length === 0;
+    seen['reads the list once'] = served.reads.length === 1;
+    looks.push(served.looks.length);
+    await passThrees(page, 3);
+    looks.push(served.looks.length);
+    seen['the list too'] = served.reads.length === 1;
+    seen['Fix this album works again'] = (await fix.getAttribute('aria-disabled')) !== 'true';
+    seen['the answer is still there'] = (await note.inputValue()) === 'The names are fixed now.' && (await buttonOf(row, 'Send the answer').isVisible());
+
+    // The files end while the page is hidden, and the list it reads first has the album's new title.
+    served.albums[REPORTED_ALBUM] = 'fix-queued';
+    await fix.click();
+    await press(fixDialog(page), 'Save');
+    seen['says it saved again'] = await reported(page, 'Saved. dubplate is updating the files of Live at Fabrik Hamburg.');
+    await page.waitForTimeout(100);
+    served.albums[REPORTED_ALBUM] = 'fix';
+    served.title = 'London Calling';
+    await comeBack(page);
+    seen['the new title'] = await appears(row.getByText('London Calling', { exact: true }).first());
+    seen['a renamed album ends too'] = (await shows('The files now match London Calling, 1979, UK, CBS.')) && (await alertText(page)).length === 0;
+    delete served.title;
+
+    // A page opened meanwhile follows the files of both reports' albums, and reads one of them at a time.
+    served.albums = { [REPORTED_ALBUM]: 'fix-updating', [OTHER_ALBUM]: 'fix-updating' };
+    await page.reload({ waitUntil: 'load' });
+    seen['a new page shows it'] = (await shows('Updating the files, 7 of 31')) && (await buttonOf(row, 'Answer').isVisible());
+    await rowAt(page, 0x0c).locator('progress').waitFor();
+    served.looks = [];
+    await passThrees(page, 4);
+    const both = [...served.looks].sort();
+    return {
+      fixture: fixes.sent.length === 2,
+      property:
+        Object.values(seen).every(Boolean) &&
+        same(looks, [1, 2, 2, 4, 5, 5]) &&
+        same(both, [REPORTED_ALBUM, REPORTED_ALBUM, OTHER_ALBUM, OTHER_ALBUM]),
+      detail: `${JSON.stringify(seen)}; reads so far ${JSON.stringify(looks)}; four turns with two albums read ${JSON.stringify(both)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/fix-failed', async (context) => {
+    const served = await serve(context, 'list');
+    served.albums[REPORTED_ALBUM] = 'fix-updating';
+    await context.clock.install({ time: NOW });
+    const page = await openUntracked(kit, context, DESKTOP);
+    const row = rowAt(page, REPORTED);
+    await row.locator('progress').waitFor();
+    await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
+    const line = 'dubplate couldn’t update this album’s files, and the server’s log has the error. The files haven’t changed.';
+    const shown = row.getByText(line, { exact: true });
+    const seen: Record<string, boolean> = {};
+    served.albums[REPORTED_ALBUM] = 'fix-failed';
+    await passThrees(page, 1);
+    seen['says so'] = await appears(shown);
+    seen['in the error ink'] = await shown.evaluate((p) => p.classList.contains('text-ink-error'));
+    await page.clock.runFor(100);
+    seen['aloud'] = (await page.locator('#announce-assertive').textContent()) === line;
+    const looks = served.looks.length;
+    await passThrees(page, 3);
+    seen['reads stop'] = served.looks.length === looks;
+    await openFix(page);
+    seen['Fix this album works again'] = (await releaseField(page).inputValue()) === RELEASE;
+
+    await page.reload({ waitUntil: 'load' });
+    seen['a new page says so'] = await appears(shown);
+    seen['and offers the fix'] = (await buttonOf(row, 'Answer').isVisible()) && (await row.locator('progress').count()) === 0;
+    return { fixture: served.looks.length > 0, property: Object.values(seen).every(Boolean), detail: JSON.stringify(seen) };
+  });
+
+  await guardedRow(kit, 'waiting/fix-refusals', async (context) => {
+    const served = await serve(context, 'list');
+    served.albums[REPORTED_ALBUM] = 'fix';
+    const fixes = await takeWrites(context, served, 'change_release');
+    const page = await openUntracked(kit, context, DESKTOP);
+    const dialog = fixDialog(page);
+    const field = releaseField(page);
+    const save = buttonOf(dialog, 'Save');
+    const typed = 'https://musicbrainz.org/release/0f0e0d0c-0b0a-4908-8706-050403020100';
+    const wrong: string[] = [];
+    const check = (what: string, held: boolean): void => {
+      if (!held) wrong.push(what);
+    };
+    await openFix(page);
+    await field.fill(typed);
+
+    const onField: [refuse: NonNullable<Writes['refuse']>, line: string][] = [
+      [
+        { status: 400, code: 'invalid_request', detail: 'not_a_release_link' },
+        'That isn’t a MusicBrainz release address. Copy it from the release’s page. It starts with https://musicbrainz.org/release/.'
+      ],
+      [{ status: 400, code: 'invalid_request', detail: 'no_such_release' }, 'MusicBrainz has no release at that address. Check that you copied all of it.'],
+      [{ status: 409, code: 'conflict', detail: 'release_held' }, 'That release is already in this library.'],
+      [
+        { status: 400, code: 'invalid_request', detail: 'release_weak' },
+        'That release doesn’t match your files closely enough to add them under it. Check that it’s the same edition, or ask an admin.'
+      ],
+      [
+        { status: 400, code: 'invalid_request', tracks: { release: 14, upload: 12 } },
+        'That release doesn’t match the album’s files. It has 14 tracks, and the album has 12.'
+      ]
+    ];
+    for (const [refuse, line] of onField) {
+      fixes.refuse = refuse;
+      await save.click();
+      check(`${line} shows`, await appears(dialog.getByText(line, { exact: true })));
+      check(`${line} describes the field`, (await field.getAttribute('aria-invalid')) === 'true' && (await takesFocus(field)));
+      check(`${line} is no alert`, (await dialog.locator('.alert').count()) === 0);
+      check(`${line} keeps the address`, (await field.inputValue()) === typed);
+    }
+    await field.press('End');
+    await field.press('Space');
+    check('typing clears the error', (await field.getAttribute('aria-invalid')) === null);
+    await field.fill(typed);
+
+    const inDialog: [refuse: NonNullable<Writes['refuse']>, line: string][] = [
+      [{ status: 409, code: 'conflict', detail: 'album_busy' }, 'dubplate is still updating this album’s files. Try again when it finishes.'],
+      [{ status: 503, code: 'unavailable', detail: 'musicbrainz_unreachable' }, 'dubplate can’t reach MusicBrainz right now. Try again in a few minutes.'],
+      [{ status: 403, code: 'reauthentication_required' }, 'This change needs a recent sign-in. Sign in again in this browser, then try it again.']
+    ];
+    for (const [refuse, line] of inDialog) {
+      fixes.refuse = refuse;
+      await save.click();
+      check(`${line} is an alert`, await appears(dialog.getByRole('alert').getByText(line, { exact: true })));
+      check(`${line} keeps the address`, (await field.inputValue()) === typed && (await field.getAttribute('aria-invalid')) === null);
+      check(`${line} keeps Save`, await save.isVisible());
+    }
+    check('a sign-in link', (await dialog.getByRole('link', { name: /^Sign in again/ }).count()) === 1);
+    fixes.refuse = { status: 400, code: 'invalid_request' };
+    await press(dialog, 'Try again');
+    const separate = dialog.getByText('This is a separate track, not an album, so its release can’t change.', { exact: true });
+    check('a separate track is an alert', await appears(dialog.getByRole('alert').getByText('This is a separate track, not an album, so its release can’t change.', { exact: true })));
+    check('its line has the focus', await takesFocus(separate));
+    check('Save goes', (await save.count()) === 0 && (await buttonOf(dialog, 'Cancel').isVisible()));
+    check('its address stays', (await field.inputValue()) === typed);
+    await field.press('Enter');
+    const tries = fixes.sent.length;
+    await press(dialog, 'Cancel');
+
+    served.reads = [];
+    fixes.refuse = { status: 404, code: 'not_found', detail: 'album_gone' };
+    await press(rowAt(page, REPORTED), 'Fix this album');
+    await save.click();
+    check('a gone album', await reported(page, 'That album isn’t in this library anymore. Search again.'));
+    check('closes the dialog', (await dialog.count()) === 0);
+    check('hands the focus on', await takesFocus(decideButton(rowAt(page, 2))));
+    await page.waitForTimeout(200);
+    check('and reads the list', served.reads.length === 1);
+
+    // The list still has the report, whose row that read brings back with its panel closed.
+    await openFix(page);
+    served.settled.add(askId(REPORTED));
+    served.reads = [];
+    fixes.refuse = { status: 404, code: 'not_found' };
+    await save.click();
+    check('a closed report', await reported(page, 'This report is already closed.'));
+    check('leaves with the dialog', (await dialog.count()) === 0 && (await rowAt(page, REPORTED).count()) === 0);
+    check('focus goes on', await takesFocus(decideButton(rowAt(page, 2))));
+    check('and reads the list again', served.reads.length === 1);
+    return {
+      fixture: tries === onField.length + inDialog.length + 1 && fixes.sent.length === tries + 2,
+      property: wrong.length === 0,
+      detail: `${fixes.sent.length} saves; wrong: ${JSON.stringify(wrong)}`
+    };
+  });
+
   await guardedRow(kit, 'waiting/retry', async (context) => {
     const served = await serve(context, 'stopped');
     const retries = await takeWrites(context, served, 'retry_stopped');
@@ -929,13 +1315,7 @@ export async function waitingRows(kit: Kit): Promise<void> {
     await page.clock.pauseAt(new Date(NOW.getTime() + 60_000));
     const seen: Record<string, boolean> = {};
     const reads: number[] = [];
-    /** Moves the clock three seconds on `times` times, and gives each read it starts time to land. */
-    const pass = async (times: number): Promise<void> => {
-      for (let i = 0; i < times; i++) {
-        await page.clock.runFor(3000);
-        await page.waitForTimeout(100);
-      }
-    };
+    const pass = (times: number): Promise<void> => passThrees(page, times);
     /** Presses "Try again", and counts the reads from there. */
     const begin = async (): Promise<void> => {
       served.reads = [];
@@ -977,10 +1357,10 @@ export async function waitingRows(kit: Kit): Promise<void> {
     served.settled.add(askId(0x0b));
     await pass(2);
     seen['focus outlives a row that a read takes'] = await focused(page.getByRole('heading', { name: HEADING, exact: true }));
-    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+    await hide(page, true);
     await pass(3);
     seen['no read while hidden'] = served.reads.length === 3;
-    await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'));
+    await hide(page, false);
     await pass(14);
     seen['nothing said before the minute is up'] = (await alertText(page)).length === 0;
     await pass(1);

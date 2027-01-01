@@ -27,6 +27,7 @@ import { fail, isMainModule, walk } from './lib.ts';
 import * as deck from '../../src/lib/copy/deck.ts';
 import { MEMBER_STATE } from '../../src/lib/copy/memberstate.ts';
 import { DECIDE } from '../../src/lib/copy/decide.ts';
+import { REPORT } from '../../src/lib/copy/report.ts';
 import { WAITING } from '../../src/lib/copy/waiting.ts';
 import * as playback from '../../src/lib/copy/playback.ts';
 import {
@@ -188,6 +189,14 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'DECIDE.rejectText': () => DECIDE.rejectText('New Member'),
   'DECIDE.added': () => DECIDE.added('Super Ape'),
   'DECIDE.cancelAsk': () => DECIDE.cancelAsk('Super Ape'),
+  'REPORT.track': () => REPORT.track(4, 'Mile High'),
+  'REPORT.disc_track': () => REPORT.disc_track(2, 4, 'Mile High'),
+  'REPORT.sent': () => REPORT.sent('Super Ape'),
+  'REPORT.on_track': () => REPORT.on_track(REPORT.short_audio, 4),
+  'REPORT.sent_on': () => REPORT.sent_on('December 18'),
+  'REPORT.answered': () => REPORT.answered('Root Admin', 'December 18'),
+  'REPORT.dismissed': () => REPORT.dismissed('Root Admin', 'December 18'),
+  'REPORT.said': () => REPORT.said('Root Admin', 'It’s a live tape from 1978.'),
   'WAITING.count': () => WAITING.count(3),
   'WAITING.by': () => WAITING.by('Lee Perry'),
   'WAITING.tracks': () => WAITING.tracks(12),
@@ -208,6 +217,11 @@ const FUNCTION_SAMPLES: Record<string, () => string> = {
   'WAITING.dismissed': () => WAITING.dismissed('New Member', 'Super Ape'),
   'WAITING.closed_answered': () => WAITING.closed_answered('Root Admin'),
   'WAITING.closed_dismissed': () => WAITING.closed_dismissed('Root Admin'),
+  'WAITING.fix_title': () => WAITING.fix_title('Super Ape'),
+  'WAITING.fix_saved': () => WAITING.fix_saved('Super Ape'),
+  'WAITING.fix_wrong_count': () => WAITING.fix_wrong_count(14, 12),
+  'WAITING.fix_progress': () => WAITING.fix_progress(7, 31),
+  'WAITING.fix_done': () => WAITING.fix_done('Super Ape, 1976, Jamaica, Upsetter'),
   'WAITING.restarted': () => WAITING.restarted('Mile High'),
   'WAITING.drop_question': () => WAITING.drop_question('Mile High'),
   'WAITING.drop_means': () => WAITING.drop_means('Wright Family', 'New Member'),
@@ -247,6 +261,7 @@ const EXTRA_FUNCTION_SAMPLES: Record<string, () => string> = {
   'WAITING.chose_release(no name)': () => WAITING.chose_release('New Member', ''),
   'WAITING.chose_reject(no name)': () => WAITING.chose_reject('New Member', ''),
   'WAITING.tracks(one)': () => WAITING.tracks(1),
+  'WAITING.fix_wrong_count(one)': () => WAITING.fix_wrong_count(1, 12),
   'WAITING.dropped(another admin)': () => WAITING.dropped('New Member', 'Root Admin', 'December 18'),
   'WAITING.stop_changed(no library name)': () => WAITING.stop_changed('', 'December 17'),
   'WAITING.stop_held(no names)': () => WAITING.stop_held('', ''),

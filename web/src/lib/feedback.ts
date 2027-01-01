@@ -81,7 +81,23 @@ export function failureText(failure: Failure): string {
   }
 }
 
+/** The refusals that are about a release's address, and not about reaching MusicBrainz to check it. */
+const RELEASE_DETAILS: readonly string[] = ['not_a_release_link', 'no_such_release', 'release_weak', 'release_held'];
+
+/**
+ * The line for the field that holds a release's address, or null for a
+ * failure that is not about the address. `wrongCount` words a release
+ * whose tracks don't match.
+ */
+export function releaseFieldText(failure: Failure, wrongCount: (release: number, upload: number) => string): string | null {
+  if (failure.kind !== 'refused') return null;
+  if (failure.tracks) return wrongCount(failure.tracks.release, failure.tracks.upload);
+  return RELEASE_DETAILS.includes(failure.detail) ? failureText(failure) : null;
+}
+
 function failureTone(failure: Failure): Tone {
+  // Nothing the member sent is wrong: the album left the library first.
+  if (failure.kind === 'refused' && failure.detail === 'album_gone') return 'warning';
   if (failure.kind === 'refused') return SERVER_SIDE_CODES.includes(failure.code) ? 'warning' : 'error';
   return failure.kind === 'cross_origin' ? 'error' : 'warning';
 }

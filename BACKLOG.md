@@ -14,21 +14,6 @@
 
 Live defects, worked before the next milestone.
 
-- [ ] **#485** Stop the search test's two albums drawing one key `#bug` `#infra` *(2026-12-28)*
-  `TestSearchIndexFollowsAdmission` in `internal/catalog/search_test.go:56` keys each album on one byte of a random id, so about one run in
-  256 fails with "the collection already holds this album". `search_rename_test.go` failed CI twice that way.
-  Placement: now.
-
-- [ ] **#478** Stop `albums-admin/more` matching its count twice `#bug` `#infra` *(2026-12-28)*
-  The rendered row fails now and then because "Showing 100 of 120" sits both on the page and in the live region. PR
-  #193 saw it fail the same way on master at `005ace6a`. Left alone, it turns unrelated pull requests red.
-  Placement: now.
-
-- [ ] **#477** Find why the failed sign-in captures can all show no message `#bug` `#infra` *(2026-12-27)*
-  All ten `capture/login/failed` rows (`web/scripts/rendered/run.ts:6798`) read `failed text ""` in one
-  `gate.sh --merge` run on PR #190, a branch with no app code. The same commit passed in CI and in two other gate
-  runs that got to these rows. The cause isn't known. Left alone, it turns unrelated pull requests red.
-  Placement: now.
 
 - [ ] **#472** Bound what an upload's answers can hold in memory `#bug` `#upload` *(2026-12-26)*
   `get_submission` answers every path in an upload, as do retry, route, and cancel (`internal/intake/service.go:391`). In a test, 24 at once on crafted uploads used 1.5 GB, about the server's limit, so a member can probably crash it. A refused `create_submission` also repeats every bad path (`service.go:181`, about 48 MB at worst). Found by the security review of PR #184.
@@ -109,11 +94,6 @@ Amended by: #188 and #50, and Geoff's rulings recorded in #98: 2026-11-20 moved 
   text. PRs #197 and #199.
   Placement: milestone queue.
 
-- [ ] **#482** Fix the upload page's handling of an asked album `#bug` `#upload` *(2026-12-28)*
-  `CANCELLABLE` (`upload.ts`) and the list at `pictures.ts:640` lack `asked`, `merge()` in
-  `web/src/lib/upload/store.svelte.ts` never updates a row's route, and a row refresh loses focus
-  (`UploadRow.svelte`). PR #197.
-  Placement: milestone queue.
 
 - [ ] **#483** Tidy the decision queue's mail and release code `#improvement` `#pipeline` *(2026-12-28)*
   The mail client ignores the caller's deadline, and an encoded-word album name can reach the subject
@@ -627,9 +607,6 @@ Items that wait for work on a named path.
   `recordFailure` deduplicates on the exact error text, and keeps that text unbounded in `submission_events.reason`, which members never see. Found by `admit-recovery` (PR #106).
   Placement: on touch `internal/intake/admit.go`.
 
-- [ ] **#362** Show "All done" for an admitted upload `#bug` `#upload` *(2026-12-16)*
-  `web/src/routes/upload/YourUploads.svelte:33` tests `r.state === 'accepted'` for "All done. You can close this page.", so the line vanishes once an album the page watched is admitted. `isFound` from `store.svelte.ts` is the fix. Found by `uploader-states` (PR #107).
-  Placement: on touch `web/src/routes/upload/YourUploads.svelte`.
 
 - [ ] **#363** Fade a switch while its write is out `#bug` `#upload` *(2026-12-16)*
   `web/src/lib/styles/components.css:404` fades an `aria-disabled` `.btn` but not a `.toggle`, so a switch looks live while a write is out; the covers page's switches share it. Found by `uploader-states` (PR #107).
@@ -663,10 +640,6 @@ Items that wait for work on a named path.
   today, so it can't happen yet. Found by `admit-tracks`' security review (PR #108, Low).
   Placement: trigger a second writer of Library track rows.
 
-- [ ] **#353** No rendered row holds the sign-in page's first answer back across a second link `#test` *(2026-12-16)*
-  The stale-answer guard (`attempt`) in the link page has no row that proves it. Found by `link-fragment`'s review
-  (PR #105).
-  Placement: on touch `web/src/routes/login/link/+page.svelte`.
 - [ ] **#352** After a second sign-in link, Back from a later page may leave that page on screen `#bug` `#web` *(2026-12-16)*
   The rewritten history entry carries no kit metadata (`web/src/lib/auth/link-token.ts`). Found by `link-
   fragment`'s security review (PR #105), finding L2.
@@ -1105,6 +1078,38 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
+- [ ] **#517** Match the Waiting album row to the mockup at 1440 `#improvement` `#web` *(2026-12-31)*
+  The row has its buttons on the right and leads with the artist; the mockup has them under the words and leads with the album. Earlier tasks shipped both. Found by PR #222.
+  Placement: unplaced.
+
+- [ ] **#516** Refuse a cancel when the upload moved after the member looked `#bug` `#upload` *(2026-12-31)*
+  An admin or another tab can move an upload just before a cancel arrives, and the server still cancels it. The request would need to carry the state the member saw. Found by PR #222.
+  Placement: unplaced.
+
+- [ ] **#515** Show a spinner on the busy sign-in buttons `#bug` `#web` *(2026-12-31)*
+  The busy buttons on the login and link pages show no spinner. Found by PR #217.
+  Placement: unplaced.
+
+- [ ] **#514** Keep the open item through the signed-out sign-in link `#bug` `#web` *(2026-12-31)*
+  `web/src/lib/components/PageShell.svelte` links to `login` when a session ends on an open item, so signing in again loses the item. Found by PR #217.
+  Placement: unplaced.
+
+- [ ] **#513** Keep sign-in tokens out of rendered failure messages `#improvement` `#test` *(2026-12-31)*
+  Other failure messages in `web/scripts/rendered/run.ts` can print a sign-in link's token. They are test tokens today. Found by PR #207.
+  Placement: unplaced.
+
+- [ ] **#512** Stop the test port helpers releasing a port before use `#bug` `#infra` *(2026-12-31)*
+  `reservedPort` (`cmd/dubplate-server/check_test.go`) and `refusedPort` (`internal/serve/doctor_test.go`) close the listener, then count on nothing else taking the port, so a parallel test can. Found by PR #207.
+  Placement: unplaced.
+
+- [ ] **#511** Make `albums-admin/search` read the visible no-match line `#bug` `#test` *(2026-12-31)*
+  The rendered row can pass on the announced copy of the line alone, so a missing visible line goes unnoticed. Found by PR #207.
+  Placement: unplaced.
+
+- [ ] **#510** Find why `upload-resume` captures can time out `#bug` `#infra` *(2026-12-31)*
+  Five light `upload-resume` captures in `web/scripts/rendered/` timed out after 10 seconds in one run, and all ten passed in the next. Cause unknown. Left alone, it turns unrelated pull requests red. Found by PR #207.
+  Placement: unplaced.
+
 - [ ] **#508** An ended upload's unreadable folder stops every add `#bug` `#import` *(2026-12-30)*
   Only the server log says so. `docs/server-runbook.md` has the fix. Found by PR #221.
   Placement: unplaced.
@@ -1280,9 +1285,6 @@ Swept first. Each sweep places these items or drops them.
   `SOURCE_LABELS.bought` (`web/src/lib/copy/upload.ts:113`) says "Paid download". Geoff, 2026-12-23, on the same idea in the library mockup: 'you don't buy a download'. Its wording should match the album page's "I bought this" choices. Found by the library brainstorm.
   Placement: unplaced.
 
-- [ ] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21)*
-  The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
-  Placement: unplaced.
 
 - [ ] **#440** Build W7.8's guarded-button override so a busy label reads `#bug` `#web` `#a11y` *(2026-12-21)*
   daisyUI's disabled look on `aria-disabled` leaves a busy label such as "Checking…" at 1.47:1 by day and 1.74:1 at night. The decision-queue mockup proposes the rule in `proposed-components.css`.

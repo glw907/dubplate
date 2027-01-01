@@ -61,6 +61,7 @@ signed-out session is admitted.
 | --- | --- |
 | A snapshot run is killed | DIR keeps the earlier `dubplate.db` and gains pictures, still a whole snapshot. The next run removes the unfinished file |
 | DIR holds anything else | Refused by name; nothing is written |
+| A stored picture is damaged or missing | The snapshot finishes and the new database lands. Each such picture is named and the exit is 1. A damaged file never replaces a copy in DIR |
 | A sign-out record can't be written | 500 `failed`, the cookie is kept, and the header says the sign-out failed |
 | A sign-out record can't be read | The request is refused |
 | The share queue is full | 429 `busy` with `Retry-After: 1`, logged at Warn |
@@ -302,11 +303,15 @@ Hold: share-cover-slot
 | 2 | Refuses, naming the entry, when DIR's top holds anything but `dubplate.db`, `dubplate.db.new`, a `dubplate.db.new-*` beside it, and `pictures`; or when `pictures` holds anything but two-hex folders of `<64 hex>.jpg` files and their unfinished `.tmp-*` files |
 | 3 | Removes the unfinished files step 2 allows |
 | 4 | Writes `DIR/dubplate.db.new` by a new `(*Handle).SnapshotTo(ctx, logger, staged)`: `backupCopy`'s body with the free-space check on DIR, so the copy is verified and the checkpoint never waits |
-| 5 | Copies each picture not in DIR by a new `pictures.CopyTo`, through `atomicfile.WriteStream` at 0600 in 0700 folders it syncs. A picture there with the source's size is kept; another size is rewritten |
+| 5 | Copies each picture not in DIR by a new `pictures.CopyTo`, through `atomicfile.WriteStream` at 0600 in 0700 folders it syncs. A picture there with the source's size is kept; another size is rewritten. A damaged source isn't copied, any copy in DIR stands, and the run goes on |
 | 6 | Renames `dubplate.db.new` to `dubplate.db` and syncs DIR |
 | 7 | Prints one line: the database's path, the pictures copied, and the pictures already there |
+| 8 | Names every damaged picture step 5 met and every picture the copied database lists whose stored file is missing, then exits 1 |
 
-Exit is 0, 75 when another snapshot holds the lease, and 1 otherwise. The help text says the snapshot leaves out
+Exit is 0, 75 when another snapshot holds the lease, and 1 otherwise, a damaged or missing picture included.
+Neither stops the new database from landing (Geoff, 2026-12-31, accepting on #228: "The snapshot finishes and the
+new database lands. It then names each damaged or missing picture and exits with a failure. A damaged file never
+overwrites a good copy."). The help text says the snapshot leaves out
 the music, the lossy copies, the transliteration table, the source tokens, and the `auth` folder, and names the
 runbook for a restore. `backupCopy` and `BackupCopy` stay until `backup-out`. The task writes record 0101.
 
@@ -321,6 +326,8 @@ runbook for a restore. `backupCopy` and `BackupCopy` stay until `backup-out`. Th
 | 7 | The help says what is left out | `T ./cmd/dubplate-server -run '^TestSnapshotCmd$'`, row `help` | none | `--- PASS` on the five names |
 | 8 | The record is in | `bash scripts/check-records.sh docs/decisions` | `100 records checked` | `101 records checked, 0 problems` |
 | 9 | The tests can fail | `## Proofs` | no pull request | `rename-first` (step 6 before step 5; claim 5), `no-size-check` (claim 2), `inside-allowed` (step 1 dropped; claim 4), `free-on-leaf` (the check reads the store's folder; claim 1) |
+| 10 | A damaged picture doesn't block the snapshot | The same test, row `damaged picture` | none | `--- PASS`: exit 1, the new `dubplate.db` is in place, every sound picture is copied, the output names the damaged one, and an earlier copy of it in DIR is byte for byte |
+| 11 | A missing picture is reported | The same test, row `missing picture` | none | `--- PASS`: exit 1, the new `dubplate.db` is in place, and the output names the picture the database lists and the disk lacks |
 
 ### Task 4: `test-footing`
 
@@ -457,7 +464,7 @@ The runbook's "## Backup" (line 832) becomes the operator's section. It loads `w
 | --- | --- |
 | The bar for 0.8 | dubplate makes no backup. The operator copies the snapshot and the music off the box, and tries one restore before launch |
 | What a snapshot holds | The database and the pictures. Not the music, the lossy copies, the transliteration table, the source tokens, or `auth` |
-| Taking one | `sudo -u music dubplate-server snapshot --to DIR`, its exit codes, and `sha256sum` against a picture's name |
+| Taking one | `sudo -u music dubplate-server snapshot --to DIR`, its exit codes, what to do when it names a damaged or missing picture, and `sha256sum` against a picture's name |
 | Restoring | Stop the server. Move `store/db/` aside whole and make it again empty, so no `-wal` or `-shm` meets the new file. Copy `dubplate.db` in and the pictures back. Set the owner to the service's user, folders 0700, files 0600, since serve refuses anything else. Replace both sign-in secrets and leave the previous ones empty. Start the server. Run again every member removal, demotion, and settings reset made since the snapshot |
 | A new box | The held point's effects, as fact |
 | "After a restore" (line 976) | Kept and reworded for any backup the host makes |

@@ -2,6 +2,41 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#353** No rendered row holds the sign-in page's first answer back across a second link `#test` *(2026-12-16 → 2026-12-31)*
+  The stale-answer guard (`attempt`) in the link page has no row that proves it. Found by `link-fragment`'s review
+  (PR #105).
+  Done: PR #217 (`sign-in-open`): a slow answer to one link no longer changes where Continue goes.
+
+- [x] **#362** Show "All done" for an admitted upload `#bug` `#upload` *(2026-12-16 → 2026-12-31)*
+  `web/src/routes/upload/YourUploads.svelte:33` tests `r.state === 'accepted'` for "All done. You can close this page.", so the line vanishes once an album the page watched is admitted. `isFound` from `store.svelte.ts` is the fix. Found by `uploader-states` (PR #107).
+  Done: PR #218 (`upload-states`): `YourUploads.svelte` uses `isFound` for "All done"; PR #215 (`row-parts`) has the focus part.
+
+- [x] **#437** Give `ConfirmDialog.svelte` an `aria-describedby` `#bug` `#web` `#a11y` *(2026-12-21 → 2026-12-31)*
+  The dialog's body text is not tied to the dialog, so a screen reader announces only the title. Found by the decision-queue mockup (`docs/research/2026-12-21-decision-queue-mockup/`).
+  Done: PR #222 (`upload-decide`): `ConfirmDialog.svelte` sets `aria-describedby`.
+
+- [x] **#477** Find why the failed sign-in captures can all show no message `#bug` `#infra` *(2026-12-27 → 2026-12-31)*
+  All ten `capture/login/failed` rows (`web/scripts/rendered/run.ts:6798`) read `failed text ""` in one
+  `gate.sh --merge` run on PR #190, a branch with no app code. The same commit passed in CI and in two other gate
+  runs that got to these rows. The cause isn't known. Left alone, it turns unrelated pull requests red.
+  Done: PR #207 (`queue-small-bugs`): the likely cause is fixed, and a failed capture now names the request's state.
+
+- [x] **#478** Stop `albums-admin/more` matching its count twice `#bug` `#infra` *(2026-12-28 → 2026-12-31)*
+  The rendered row fails now and then because "Showing 100 of 120" sits both on the page and in the live region. PR
+  #193 saw it fail the same way on master at `005ace6a`. Left alone, it turns unrelated pull requests red.
+  Done: PR #207 (`queue-small-bugs`): the count is read inside `main`.
+
+- [x] **#482** Fix the upload page's handling of an asked album `#bug` `#upload` *(2026-12-28 → 2026-12-31)*
+  `CANCELLABLE` (`upload.ts`) and the list at `pictures.ts:640` lack `asked`, `merge()` in
+  `web/src/lib/upload/store.svelte.ts` never updates a row's route, and a row refresh loses focus
+  (`UploadRow.svelte`). PR #197.
+  Done: PR #218 (`upload-states`) and PR #215 (`row-parts`): an asked row has Cancel, follows its route, and keeps focus.
+
+- [x] **#485** Stop the search test's two albums drawing one key `#bug` `#infra` *(2026-12-28 → 2026-12-31)*
+  `TestSearchIndexFollowsAdmission` in `internal/catalog/search_test.go:56` keys each album on one byte of a random id, so about one run in
+  256 fails with "the collection already holds this album". `search_rename_test.go` failed CI twice that way.
+  Done: PR #207 (`queue-small-bugs`): each album is keyed on its title.
+
 - [x] **#479** Keep a repair folder when its album is missing from the library `#bug` `#pipeline` *(2026-12-28 → 2026-12-30)*
   Restore an older database and its library files, crash while a repair repeats, then restore the newer database.
   It records the repair as finished, so `cleanRepairs` (`internal/intake/`) removes the folder, then the server's

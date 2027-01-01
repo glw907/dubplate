@@ -1,0 +1,19 @@
+{
+  "albums": [
+    {
+      "album_id": "0190b000000070008000000000000003",
+      "title": "Special Beat Service",
+      "artist": "The Beat",
+      "cover_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "year": 1982,
+      "tracks": [
+        {
+          "track_id": "0190b000000070008000000000000300",
+          "disc": 1,
+          "number": 1,
+          "title": "I Confess"
+        }
+      ]
+    }
+  ]
+}
