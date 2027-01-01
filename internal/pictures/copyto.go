@@ -77,15 +77,21 @@ type CopyReport struct {
 // CopyTo returns a nil error, those an interrupted run copied included;
 // the pictures folder's entry in to is durable once the caller syncs to.
 func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyReport, error) {
+	from := Dir(stateDir)
+	return copyAll(ctx, os.DirFS(from), from, Dir(to), listed)
+}
+
+// copyAll is [CopyTo] over src, the files of the folder from. Errors from
+// src name paths inside it, so copyAll's add from.
+func copyAll(ctx context.Context, src fs.FS, from, target string, listed []string) (CopyReport, error) {
 	var report CopyReport
-	from, target := Dir(stateDir), Dir(to)
-	folders, err := os.ReadDir(from)
+	folders, err := fs.ReadDir(src, ".")
 	switch {
 	case err == nil || errors.Is(err, fs.ErrNotExist):
 	case isDiskFault(err):
 		report.Damaged = append(report.Damaged, from)
 	default:
-		return report, fmt.Errorf("read the stored pictures: %w", err)
+		return report, fmt.Errorf("read the stored pictures in %s: %w", from, err)
 	}
 	if err := makeDir(target); err != nil {
 		return report, err
@@ -95,11 +101,12 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 		if !folder.IsDir() || !copyFolderPattern.MatchString(folder.Name()) {
 			continue
 		}
-		files, err := os.ReadDir(filepath.Join(from, folder.Name()))
+		folderPath := filepath.Join(from, folder.Name())
+		files, err := fs.ReadDir(src, folder.Name())
 		if isDiskFault(err) {
-			report.Damaged = append(report.Damaged, filepath.Join(from, folder.Name()))
+			report.Damaged = append(report.Damaged, folderPath)
 		} else if err != nil {
-			return report, fmt.Errorf("read the stored pictures: %w", err)
+			return report, fmt.Errorf("read the stored pictures in %s: %w", folderPath, err)
 		}
 		had := len(stored)
 		for _, file := range files {
@@ -110,13 +117,13 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 				return report, err
 			}
 			stored[strings.TrimSuffix(file.Name(), ".jpg")] = true
-			source := filepath.Join(from, folder.Name(), file.Name())
-			wrote, err := copyPicture(source, filepath.Join(target, folder.Name(), file.Name()))
+			source := filepath.Join(folderPath, file.Name())
+			wrote, err := copyPicture(src, folder.Name()+"/"+file.Name(), filepath.Join(target, folder.Name(), file.Name()))
 			switch {
 			case errors.Is(err, errStoredDamaged):
 				report.Damaged = append(report.Damaged, source)
 			case err != nil:
-				return report, err
+				return report, fmt.Errorf("copy the picture %s: %w", source, err)
 			case wrote:
 				report.Copied++
 			default:
@@ -192,16 +199,20 @@ func copyFile(folder string, file fs.DirEntry) (stored, unfinished bool) {
 	return true, match[1] != ""
 }
 
-// copyPicture copies the file at from to path and reports whether it
+// copyPicture copies the file src names name to path and reports whether it
 // wrote: a file at path of the same size is left alone. A damaged source
 // is errStoredDamaged and never replaces the file at path.
-func copyPicture(from, path string) (wrote bool, err error) {
-	source, err := os.Open(from)
+func copyPicture(src fs.FS, name, path string) (wrote bool, err error) {
+	// CopyTo syncs this folder even when the source turns out damaged.
+	if err := makeDir(filepath.Dir(path)); err != nil {
+		return false, err
+	}
+	source, err := src.Open(name)
 	if isDiskFault(err) {
 		return false, errStoredDamaged
 	}
 	if err != nil {
-		return false, fmt.Errorf("copy a picture: %w", err)
+		return false, err
 	}
 	defer func() { _ = source.Close() }()
 	want, err := source.Stat()
@@ -209,13 +220,10 @@ func copyPicture(from, path string) (wrote bool, err error) {
 		return false, errStoredDamaged
 	}
 	if err != nil {
-		return false, fmt.Errorf("copy a picture: %w", err)
+		return false, err
 	}
 	if have, err := os.Lstat(path); err == nil && have.Mode().IsRegular() && have.Size() == want.Size() {
 		return false, nil
-	}
-	if err := makeDir(filepath.Dir(path)); err != nil {
-		return false, err
 	}
 	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		sum := sha256.New()
@@ -225,15 +233,12 @@ func copyPicture(from, path string) (wrote bool, err error) {
 			}
 			return err
 		}
-		if hex.EncodeToString(sum.Sum(nil)) != strings.TrimSuffix(filepath.Base(from), ".jpg") {
+		if hex.EncodeToString(sum.Sum(nil)) != strings.TrimSuffix(filepath.Base(name), ".jpg") {
 			return errStoredDamaged
 		}
 		return nil
 	})
-	if err != nil {
-		return false, fmt.Errorf("copy a picture: %w", err)
-	}
-	return true, nil
+	return err == nil, err
 }
 
 // isDiskFault reports whether err, from a call on a stored picture or its

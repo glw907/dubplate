@@ -173,7 +173,7 @@ func TestCopyTo(t *testing.T) {
 	t.Run("a source the disk can't read", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "aa", copyNameA+".jpg")
 		plant(t, path, copyBodyA)
-		wrote, err := copyPicture("/proc/self/mem", path)
+		wrote, err := copyPicture(os.DirFS("/proc/self"), "mem", path)
 		if wrote || !errors.Is(err, errStoredDamaged) {
 			t.Errorf("copyPicture = %v, %v, want false and errStoredDamaged", wrote, err)
 		}
