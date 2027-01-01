@@ -87,68 +87,97 @@ func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyRepo
 // copyAll is [CopyTo] over src, the files of the folder from. Errors from
 // src name paths inside it, so copyAll's add from.
 func copyAll(ctx context.Context, src fs.FS, from, target string, listed []string) (CopyReport, error) {
-	var report CopyReport
-	folders, err := fs.ReadDir(src, ".")
-	switch {
-	case err == nil || errors.Is(err, fs.ErrNotExist):
-	case isDiskFault(err):
-		report.Damaged = append(report.Damaged, from)
-	default:
-		return report, fmt.Errorf("read the stored pictures in %s: %w", from, err)
+	c := copier{src: src, from: from, target: target, stored: map[string]bool{}}
+	folders, damaged, err := listFolder(src, from, ".")
+	if err != nil {
+		return c.report, err
+	}
+	if damaged {
+		c.report.Damaged = append(c.report.Damaged, from)
 	}
 	if err := makeDir(target); err != nil {
-		return report, err
+		return c.report, err
 	}
-	stored := map[string]bool{}
 	for _, folder := range folders {
 		if !folder.IsDir() || !copyFolderPattern.MatchString(folder.Name()) {
 			continue
 		}
-		folderPath := filepath.Join(from, folder.Name())
-		files, err := fs.ReadDir(src, folder.Name())
-		if isDiskFault(err) {
-			report.Damaged = append(report.Damaged, folderPath)
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return report, fmt.Errorf("read the stored pictures in %s: %w", folderPath, err)
-		}
-		had := len(stored)
-		for _, file := range files {
-			if picture, unfinished := copyFile(folder.Name(), file); !picture || unfinished {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return report, err
-			}
-			source := filepath.Join(folderPath, file.Name())
-			wrote, err := copyPicture(src, folder.Name()+"/"+file.Name(), filepath.Join(target, folder.Name(), file.Name()))
-			if errors.Is(err, errStoredMissing) {
-				continue
-			}
-			stored[strings.TrimSuffix(file.Name(), ".jpg")] = true
-			switch {
-			case errors.Is(err, errStoredDamaged):
-				report.Damaged = append(report.Damaged, source)
-			case err != nil:
-				return report, fmt.Errorf("copy the picture %s: %w", source, err)
-			case wrote:
-				report.Copied++
-			default:
-				report.Kept++
-			}
-		}
-		if len(stored) == had {
-			continue
-		}
-		if err := atomicfile.SyncDir(filepath.Join(target, folder.Name())); err != nil {
-			return report, err
+		if err := c.copyFolder(ctx, folder.Name()); err != nil {
+			return c.report, err
 		}
 	}
 	for _, name := range listed {
-		if !stored[name] {
-			report.Missing = append(report.Missing, picturePath(from, name))
+		if !c.stored[name] {
+			c.report.Missing = append(c.report.Missing, picturePath(from, name))
 		}
 	}
-	return report, atomicfile.SyncDir(target)
+	return c.report, atomicfile.SyncDir(target)
+}
+
+// A copier holds one [copyAll]'s folders and what it has found so far.
+type copier struct {
+	src          fs.FS
+	from, target string
+	report       CopyReport
+
+	// stored holds the hash of each picture found in src, damaged ones
+	// included.
+	stored map[string]bool
+}
+
+// copyFolder copies the pictures in src's folder name, and syncs the
+// target's folder when it found any.
+func (c *copier) copyFolder(ctx context.Context, name string) error {
+	from, target := filepath.Join(c.from, name), filepath.Join(c.target, name)
+	files, damaged, err := listFolder(c.src, from, name)
+	if err != nil {
+		return err
+	}
+	if damaged {
+		c.report.Damaged = append(c.report.Damaged, from)
+	}
+	had := len(c.stored)
+	for _, file := range files {
+		if picture, unfinished := copyFile(name, file); !picture || unfinished {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		source := filepath.Join(from, file.Name())
+		wrote, err := copyPicture(c.src, name+"/"+file.Name(), filepath.Join(target, file.Name()))
+		if errors.Is(err, errStoredMissing) {
+			continue
+		}
+		c.stored[strings.TrimSuffix(file.Name(), ".jpg")] = true
+		switch {
+		case errors.Is(err, errStoredDamaged):
+			c.report.Damaged = append(c.report.Damaged, source)
+		case err != nil:
+			return fmt.Errorf("copy the picture %s: %w", source, err)
+		case wrote:
+			c.report.Copied++
+		default:
+			c.report.Kept++
+		}
+	}
+	if len(c.stored) == had {
+		return nil
+	}
+	return atomicfile.SyncDir(target)
+}
+
+// listFolder lists the folder src names name, whose full path is path, and
+// reports whether the disk can't read it. A folder that is gone is empty.
+func listFolder(src fs.FS, path, name string) (entries []fs.DirEntry, damaged bool, err error) {
+	entries, err = fs.ReadDir(src, name)
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return entries, false, nil
+	case isDiskFault(err):
+		return entries, true, nil
+	}
+	return nil, false, fmt.Errorf("read the stored pictures in %s: %w", path, err)
 }
 
 // UnfinishedCopies returns the paths of the files an interrupted
