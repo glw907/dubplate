@@ -263,6 +263,24 @@ func TestStateString(t *testing.T) {
 	}
 }
 
+// TestInspect_MissingSnapshotsRefuses: a store whose snapshots folder
+// is gone is refused, since the next migration could not keep its copy.
+func TestInspect_MissingSnapshotsRefuses(t *testing.T) {
+	stateDir := currentStore(t)
+	l := newLeaf(stateDir)
+	if err := os.Remove(l.snapshotsDir); err != nil {
+		t.Fatal(err)
+	}
+
+	r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
+	if r.State != StateRefused || !strings.Contains(r.Reason, l.snapshotsDir) {
+		t.Errorf("inspect = %v (%s), want refused naming %s", r.State, r.Reason, l.snapshotsDir)
+	}
+	if r.Facts != nil {
+		t.Errorf("facts = %+v, want none for a refused store", r.Facts)
+	}
+}
+
 // TestInspect_NewerStoreHasNoFacts: this binary cannot trust a newer
 // store's schema, so it reads none of its facts and runs no reader.
 func TestInspect_NewerStoreHasNoFacts(t *testing.T) {

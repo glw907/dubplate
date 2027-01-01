@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"syscall"
 	"time"
 )
@@ -207,6 +208,11 @@ func Inspect(ctx context.Context, opts InspectOptions) Report {
 	}
 	if err := runReaders(ctx, l, opts, c.version); err != nil {
 		return r.withError(err)
+	}
+	// A migration keeps its copy in the snapshots folder, so a folder
+	// that can't be read is a fault to report before one runs.
+	if _, err := os.ReadDir(l.snapshotsDir); err != nil {
+		return r.withError(refusal(StateRefused, "read %s: %w", l.snapshotsDir, err))
 	}
 	r.Facts = &Facts{}
 	return r

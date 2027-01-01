@@ -169,6 +169,18 @@ func TestRetention(t *testing.T) {
 			only := plant(t, h, record{state: "succeeded", owner: newInstance(), at: ago(100 * day), finished: ago(100 * day)})
 			return [][]byte{only}, nil
 		}},
+		{"the only succeeded record of each of two kinds", func(t *testing.T, h *store.Handle) ([][]byte, [][]byte) {
+			newer := plant(t, h, record{kind: "scan", state: "succeeded", owner: newInstance(), at: ago(100 * day), finished: ago(100 * day)})
+			older := plant(t, h, record{state: "succeeded", owner: newInstance(), at: ago(110 * day), finished: ago(110 * day)})
+			return [][]byte{newer, older}, nil
+		}},
+		{"two newest succeeded records finished together", func(t *testing.T, h *store.Handle) ([][]byte, [][]byte) {
+			at := ago(100 * day)
+			low, high := id.ID{15: 1}, id.ID{15: 2}
+			plant(t, h, record{id: low[:], state: "succeeded", owner: newInstance(), at: at, finished: at})
+			plant(t, h, record{id: high[:], state: "succeeded", owner: newInstance(), at: at, finished: at})
+			return [][]byte{high[:]}, [][]byte{low[:]}
+		}},
 		{"an interrupted record written by recovery", func(t *testing.T, h *store.Handle) ([][]byte, [][]byte) {
 			id := plant(t, h, record{state: "running", owner: newInstance()})
 			r := newRunnerFor(t, h, nil)
