@@ -1712,57 +1712,11 @@ func TestEarliestAdmin(t *testing.T) {
 	}
 }
 
-func TestLiveMembers(t *testing.T) {
-	tests := []struct {
-		name string
-		rows []userRow
-		want int
-	}{
-		{name: "an empty roster counts none"},
-		{
-			name: "a tombstoned member is not counted",
-			rows: []userRow{
-				{id: identity.UserID{0x01}, address: "a@example.com", displayName: "A", username: "a", createdAt: 100},
-				{id: identity.UserID{0x02}, address: "b@example.com", displayName: "B", username: "b", tombstoned: true, createdAt: 100},
-				{id: identity.UserID{0x03}, address: "c@example.com", displayName: "C", username: "c", admin: true, createdAt: 100},
-			},
-			want: 2,
-		},
-		{
-			name: "only tombstoned members count none",
-			rows: []userRow{
-				{id: identity.UserID{0x01}, address: "a@example.com", displayName: "A", username: "a", tombstoned: true, createdAt: 100},
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := newUsersStore(t)
-			insertUsers(t, h, tt.rows...)
-			got, err := Live(t.Context(), h)
-			if err != nil {
-				t.Fatalf("Live: %v", err)
-			}
-			if got != tt.want {
-				t.Errorf("Live = %d, want %d", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestReadErrorsAreBare holds the contract the two callers rely on: a read
-// that fails returns the driver's error unprefixed, so reconcile and
-// RouteCollection print the one prefix their operators already read.
-func TestReadErrorsAreBare(t *testing.T) {
+// TestEarliestAdmin_ReadErrorIsBare holds the contract RouteCollection
+// relies on: a read that fails returns the driver's error unprefixed, so
+// RouteCollection prints the one prefix its operators already read.
+func TestEarliestAdmin_ReadErrorIsBare(t *testing.T) {
 	ctx := writeCtx(t)
-
-	closed := newUsersStore(t)
-	if err := closed.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	if _, err := Live(ctx, closed); err == nil || strings.HasPrefix(err.Error(), "member:") {
-		t.Errorf("Live on a closed store = %v, want a bare driver error", err)
-	}
 
 	// The drop fails the read inside a live transaction; the failed Update
 	// rolls it back.

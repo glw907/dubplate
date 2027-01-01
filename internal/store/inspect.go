@@ -21,9 +21,9 @@ const (
 	// leaf holding no database file and no copy in snapshots/.
 	StateAbsent State = iota + 1
 
-	// StateRestoreInProgress is a leaf holding a restore-intent record.
-	// The report's Reason names the record's state and what finishes
-	// the restore.
+	// StateRestoreInProgress is a leaf holding a restore-intent file,
+	// left by an older binary's unfinished restore. No command finishes
+	// it, so the report's Reason names the runbook.
 	StateRestoreInProgress
 
 	// StateBusy is a store whose lock another process holds exclusively.
@@ -184,8 +184,8 @@ func Inspect(ctx context.Context, opts InspectOptions) Report {
 	if err != nil {
 		return r.withError(err)
 	}
-	if ls.intent != nil {
-		return r.withError(ls.intent.refusal(l))
+	if err := l.checkIntent(); err != nil {
+		return r.withError(err)
 	}
 	if !ls.exists {
 		r.State = StateAbsent

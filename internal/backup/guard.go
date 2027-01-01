@@ -50,26 +50,24 @@ func guard(root string, files, tracks int, fraction float64) (int, error) {
 
 // pictureArgs are the flags every rclone run over the pictures leaf
 // carries. The include filter passes only the names the store writes,
-// <2 hex>/<64 hex>.jpg, so no other file crosses in either direction.
-// The rest pin that no link is followed or made and no remote metadata
-// sets a mode. [transport.runPictures] appends them.
+// <2 hex>/<64 hex>.jpg, so no other file is sent. The rest pin that no
+// link is followed and no metadata is sent. [transport.runPictures]
+// appends them.
 var pictureArgs = []string{
 	"--include", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg",
 	"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false",
 }
 
 // storedName matches a leaf path the pictures store writes,
-// <2 hex>/<64 hex>.jpg, and captures the directory and the hash.
+// <2 hex>/<64 hex>.jpg, and captures the directory and the hash, which
+// [isStoredName] compares.
 var storedName = regexp.MustCompile(`^([0-9a-f]{2})/([0-9a-f]{64})\.jpg$`)
 
-// storedHash returns the hash a leaf path names, and false for a path
-// the store never writes, its directory included.
-func storedHash(rel string) (string, bool) {
+// isStoredName reports whether the store writes the leaf path rel: a
+// picture's file, in the directory its hash begins with.
+func isStoredName(rel string) bool {
 	m := storedName.FindStringSubmatch(filepath.ToSlash(rel))
-	if m == nil || m[1] != m[2][:2] {
-		return "", false
-	}
-	return m[2], true
+	return m != nil && m[1] == m[2][:2]
 }
 
 // countPictures counts the files under leaf named as the store names
@@ -85,7 +83,7 @@ func countPictures(leaf string) (int, error) {
 		if err != nil {
 			return err
 		}
-		if _, ok := storedHash(rel); ok {
+		if isStoredName(rel) {
 			n++
 		}
 		return nil
@@ -133,7 +131,7 @@ func guardPictures(ctx context.Context, h *store.Handle, leaf string, fraction f
 	case !info.IsDir():
 		return picturesSync{}, fail(codePicturesUnreadable, "pictures leaf %s is not a directory: its mode is %v", leaf, info.Mode())
 	}
-	if err := refuseSymlinks(leaf, "back up the pictures"); err != nil {
+	if err := refuseSymlinks(leaf); err != nil {
 		return picturesSync{}, fail(codePicturesUnreadable, "%v", err)
 	}
 	files, err := countPictures(leaf)

@@ -3,9 +3,13 @@ package backup
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // waitErr runs script under sh and returns what Wait reported.
@@ -102,4 +106,79 @@ func TestLastLine(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRunPicturesScrubsTheEnvironment proves a run over the pictures
+// leaf hands rclone no RCLONE_* variable but the RCLONE_CONFIG ones,
+// which name the remote, and carries the pinned flags, while an
+// ordinary run keeps the whole environment.
+func TestRunPicturesScrubsTheEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "rclone")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$DUBPLATE_ARGS_OUT\"\nprintenv > \"$DUBPLATE_ENV_OUT\"\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argsOut := filepath.Join(dir, "args")
+	envOut := filepath.Join(dir, "env")
+	t.Setenv("DUBPLATE_ARGS_OUT", argsOut)
+	t.Setenv("DUBPLATE_ENV_OUT", envOut)
+	t.Setenv("RCLONE_INCLUDE", "**")
+	t.Setenv("RCLONE_FILTER", "+ **")
+	t.Setenv("RCLONE_LOCAL_LINKS", "true")
+	t.Setenv("RCLONE_CONFIG_LOCAL_COPY_LINKS", "true")
+	t.Setenv("RCLONE_CONFIG_LOCAL_NAS_TYPE", "sftp")
+	t.Setenv("RCLONE_CONFIG_LOCAL_NAS_HOST", "nas.example")
+	t.Setenv("RCLONE_CONFIG_LOCAL_TIME_TYPE", "ctime")
+	t.Setenv("RCLONE_CONFIG_LOCAL_GLOBAL.MAX_DELETE", "-1")
+	t.Setenv("RCLONE_CONFIG_VAULT_OVERRIDE.LINKS", "true")
+	t.Setenv("RCLONE_CONFIG_VAULT_TYPE", "crypt")
+	t.Setenv("RCLONE_CONFIG", "/etc/rclone.conf")
+	tr := transport{bin: bin}
+
+	if err := tr.runPictures(ctxFor(t), "sync", "/leaf", "remote:pictures"); err != nil {
+		t.Fatalf("runPictures(): %v", err)
+	}
+	env := readFile(t, envOut)
+	for _, gone := range []string{"RCLONE_INCLUDE=", "RCLONE_FILTER=", "RCLONE_LOCAL_LINKS=", "RCLONE_CONFIG_LOCAL_COPY_LINKS=",
+		"RCLONE_CONFIG_LOCAL_TIME_TYPE=", "RCLONE_CONFIG_LOCAL_GLOBAL.MAX_DELETE=", "RCLONE_CONFIG_VAULT_OVERRIDE.LINKS="} {
+		if strings.Contains(env, gone) {
+			t.Errorf("a pictures run's environment holds %s", gone)
+		}
+	}
+	for _, kept := range []string{"RCLONE_CONFIG_VAULT_TYPE=crypt", "RCLONE_CONFIG_LOCAL_NAS_TYPE=sftp", "RCLONE_CONFIG_LOCAL_NAS_HOST=nas.example", "RCLONE_CONFIG=/etc/rclone.conf", "DUBPLATE_ENV_OUT="} {
+		if !strings.Contains(env, kept) {
+			t.Errorf("a pictures run's environment lacks %s", kept)
+		}
+	}
+	args := strings.Split(strings.TrimSpace(readFile(t, argsOut)), "\n")
+	want := []string{"sync", "/leaf", "remote:pictures",
+		"--include", "/{{[0-9a-f]{2}}}/{{[0-9a-f]{64}}}.jpg",
+		"--copy-links=false", "--links=false", "--local-links=false", "--metadata=false"}
+	if !slices.Equal(args, want) {
+		t.Errorf("a pictures run's args %q, want %q", args, want)
+	}
+
+	if err := tr.run(ctxFor(t), nil, "sync", "/library", "remote:library"); err != nil {
+		t.Fatalf("run(): %v", err)
+	}
+	if env := readFile(t, envOut); !strings.Contains(env, "RCLONE_INCLUDE=**") {
+		t.Errorf("an ordinary run lost RCLONE_INCLUDE from its environment")
+	}
+}
+
+func ctxFor(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

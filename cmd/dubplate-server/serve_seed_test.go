@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 
 	"github.com/glw907/dubplate/internal/settings"
 	"github.com/glw907/dubplate/internal/store"
@@ -207,9 +209,9 @@ func TestPrepareServe_SeedLogsItsChange(t *testing.T) {
 
 // TestPrepareServe_RefusalReleasesTheStore proves a refusal after the
 // open (the seed's own refusal, which only the open store can reach)
-// closes the handle: an exclusive open, the one restore takes,
-// then succeeds. A preparation function that leaks its handle on the
-// error path keeps the shared lock and fails this open.
+// closes the handle: an exclusive lock on store.lock then succeeds. A
+// preparation function that leaks its handle on the error path keeps the
+// shared lock and fails this one.
 func TestPrepareServe_RefusalReleasesTheStore(t *testing.T) {
 	const key = "DUBPLATE_JOB_RETENTION"
 	environ := append(serveAuthEnviron(t), key+"=48h")
@@ -220,14 +222,13 @@ func TestPrepareServe_RefusalReleasesTheStore(t *testing.T) {
 	if shell, err := buildServeShellWithLogger(t, environ, discardTestLogger()); err == nil || shell != nil {
 		t.Fatalf("prepare = %v, %v, want a refusal", shell, err)
 	}
-	sess, err := store.OpenRestore(stateDir, store.RestoreOptions{
-		BusyTimeout: testBackupBusy, Now: time.Now(), Logger: discardTestLogger(),
-	})
+	f, err := os.Open(filepath.Join(stateDir, "store", "store.lock"))
 	if err != nil {
-		t.Fatalf("exclusive open after the refusal: %v", err)
-	}
-	if err := sess.Close(); err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatalf("exclusive lock after the refusal: %v", err)
 	}
 }
 

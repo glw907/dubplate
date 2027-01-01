@@ -153,7 +153,7 @@ func TestInspect_EveryOtherState(t *testing.T) {
 				}
 			},
 			wantState:  StateRestoreInProgress,
-			wantReason: "restore --resume",
+			wantReason: "docs/server-runbook.md",
 		},
 		{
 			name: "busy",

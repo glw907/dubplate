@@ -38,8 +38,9 @@ const (
 
 // migrationWaitThreshold is DUBPLATE_STORE_MIGRATION_WAIT: how
 // long serve waits for the store lock before it exits naming the
-// holders. A current store waits only on an exclusive holder, a
-// restore, since shared locks coexist; a migrating start waits on
+// holders. A current store waits only on an exclusive holder,
+// another start settling the store, since shared locks coexist; a
+// migrating start waits on
 // every shared holder, a backup's sync above all, which on a first run
 // lasts hours. The 5m default outlasts every member verb and every
 // snapshot copy a group-scale store takes and is far shorter than a
