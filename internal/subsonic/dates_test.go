@@ -3,7 +3,6 @@ package subsonic
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/glw907/dubplate/internal/store"
 )
@@ -39,12 +38,10 @@ func TestAlbumDates(t *testing.T) {
 		{"no year", nil, nil, nil, "", `{}`, "", ""},
 	}
 	for _, tt := range tests {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		err := l.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
 			_, err := tx.Exec(ctx, `UPDATE albums SET year = ?, month = ?, day = ? WHERE id = ?`, tt.year, tt.month, tt.day, l.demoTape)
 			return err
 		})
-		cancel()
 		if err != nil {
 			t.Fatalf("date the album for %s: %v", tt.name, err)
 		}
