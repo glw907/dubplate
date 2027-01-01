@@ -962,7 +962,7 @@ Items that wait for work on a named path.
   `internal/backup/job_test.go:907`, and `internal/ops/local/process_test.go:135`. `scripts/check.sh` unsets every
   such name since 2026-11-23, so the gate no longer passes them. Have each of those tests build its child's
   environment from the names it sets. Found by the 2026-11-22 sweep #test #security (2026-11-22) *(swept 2026-11-30)*
-  Placement: on touch `internal/backup/job_test.go`.
+  Placement: on touch `internal/ops/jobs/process_test.go`.
 - [ ] **#93** The built-in streamer (`streamer`): the `playback` and `queue` milestones carry the slice work, and only
   the play-queue UI requirement is unique to this item. The web player needs a strong play-queue interface
   (Geoff, 2026-09-24): now playing, up next, reorder, and add from album, track, or filter results, designed from a
