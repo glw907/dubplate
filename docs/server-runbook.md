@@ -821,7 +821,9 @@ dubplate makes no backup. You copy a snapshot and the music off the server with
 the backup tool you already use, and you put them back by hand. Before the
 group starts using 0.8, restore once by the steps in
 [Restore a snapshot](#restore-a-snapshot), and check that members can sign in
-and albums play.
+and albums play. Earlier versions made backups, and their settings are retired:
+when a start refuses one and points here, delete that line from
+`/etc/dubplate/server.env`.
 
 ### What a snapshot holds
 
@@ -832,7 +834,8 @@ runs: the database, as `dubplate.db`, and the stored pictures, under
 - The music. Back up `DUBPLATE_LIBRARY_ROOT` yourself.
 - The lossy copies. The server makes them again.
 - The transliteration table. `dubplate-server unidecode install` puts it back.
-- The picture sources' tokens. An admin enters them again on the web.
+- The picture sources' tokens. An admin enters them again, as
+  [After a restore](#after-a-restore) says.
 - The `auth` folder, with the key for app passwords and share links.
   [Restore on a new box](#restore-on-a-new-box) says what its loss costs.
 
@@ -891,8 +894,7 @@ To take snapshots on a schedule, put the properties from step 2 in a service of
 type `oneshot` and start it from a timer. Stop that timer before you start a
 server on an empty or rebuilt state directory, and leave it off until the
 restore is done. A snapshot of a new, empty store exits 0 and replaces the good
-database. Don't deploy during a snapshot: a new version that has to migrate the
-store waits for the snapshot to end.
+database. Don't [deploy](#the-rollback-copies) during a snapshot.
 
 #### When a snapshot names a picture
 
@@ -931,6 +933,8 @@ file that already has its name, and it doesn't look for a lost one by itself.
 Use the version of dubplate that took the snapshot, or a later one. A later one
 migrates the database when it starts, and an older one refuses it. Run these
 commands as root, with your copy of the snapshot at `/srv/dubplate-snapshot`.
+Before you stop the server, check the copy's pictures by their names, as in
+[When a snapshot names a picture](#when-a-snapshot-names-a-picture).
 
 1. Stop the server, and any timer that runs a `dubplate-server` verb:
 
@@ -954,9 +958,7 @@ commands as root, with your copy of the snapshot at `/srv/dubplate-snapshot`.
      /var/lib/dubplate/store/db/dubplate.db
    ```
 
-4. Check the snapshot's pictures by their names, as in
-   [When a snapshot names a picture](#when-a-snapshot-names-a-picture), then
-   copy them back:
+4. Copy the pictures back:
 
    ```sh
    cp -R /srv/dubplate-snapshot/pictures/. /var/lib/dubplate/pictures/
@@ -1021,7 +1023,7 @@ that opens the store refuses and names the file. Finish the restore by hand:
    be the only copy of a database.
 3. Delete `store/restore-intent` last. While it exists, nothing can start on a
    half-restored store.
-4. Start the server, and go on from step 9.
+4. Go on from step 8 of [Restore a snapshot](#restore-a-snapshot).
 
 ### Restore on a new box
 
@@ -1275,8 +1277,9 @@ Before the first deploy that carries the unit:
 ### The rollback copies
 
 Immediately before an apply, on the box, stop any timer that runs a
-`dubplate-server` verb, confirm its service is not running, and keep copies of
-every file the apply rewrites together:
+`dubplate-server` verb, and confirm that neither its service nor a snapshot you
+started by hand is running. A version that has to migrate the store waits for a
+snapshot to end. Then keep copies of every file the apply rewrites together:
 
 ```sh
 cp -p /usr/local/bin/dubplate-server /usr/local/bin/dubplate-server.prev
