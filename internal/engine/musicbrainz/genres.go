@@ -2,12 +2,13 @@ package musicbrainz
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 )
 
 // The bounds on one stored genre list, so a hostile body can't grow the
-// row that stores it. maxGenreCount keeps every sum exact as a float64,
-// which a reader that decodes the row as plain JSON passes it through.
+// row that stores it. maxGenreCount keeps every sum exact as a float64, the
+// type a count takes when a reader decodes the row as plain JSON.
 const (
 	maxGenres     = 50
 	maxGenreBytes = 64
@@ -30,6 +31,20 @@ type Genres struct {
 type GenreCount struct {
 	Name  string `json:"name"`
 	Count int    `json:"count"`
+}
+
+// A genreList is a genres array in a reply. One that doesn't decode is
+// empty and no error, because a genre is no part of a match and must not
+// cost the release its lookup.
+type genreList []GenreCount
+
+func (l *genreList) UnmarshalJSON(data []byte) error {
+	var counts []GenreCount
+	if err := json.Unmarshal(data, &counts); err != nil {
+		counts = nil
+	}
+	*l = counts
+	return nil
 }
 
 // genresOf are rel's genres; comp says it is credited to Various Artists.

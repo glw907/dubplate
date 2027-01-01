@@ -1,8 +1,11 @@
 package musicbrainz
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -160,5 +163,61 @@ func TestAppliedReleaseGenresOfAPseudoRelease(t *testing.T) {
 	}
 	if want := []GenreCount{{"j-pop", 3}}; !slices.Equal(got.Genres.Artist, want) {
 		t.Errorf("artist genres = %v, want %v", got.Genres.Artist, want)
+	}
+}
+
+// A genre list that doesn't decode is dropped and the release keeps its
+// candidate, because a genre is no part of a match. The lists beside it
+// stand.
+//
+// Mutation: genreList's decode returns its error (the lookup fails).
+func TestAlbumForIDDropsAMalformedGenreList(t *testing.T) {
+	const id = "22222222-2222-4222-8222-222222222222"
+	const sound = `[{"name": "dub", "count": 2}]`
+	tests := []struct {
+		name                          string
+		release, group, credit, track string
+		album, artist                 []GenreCount
+	}{
+		{name: "a string count on the release", release: `[{"name": "rock", "count": "3"}]`, group: sound, credit: sound, track: sound,
+			album: []GenreCount{{"dub", 2}}, artist: []GenreCount{{"dub", 2}}},
+		{name: "a fractional count on the group", release: sound, group: `[{"name": "rock", "count": 1.5}]`, credit: sound, track: sound,
+			album: []GenreCount{{"dub", 2}}, artist: []GenreCount{{"dub", 2}}},
+		{name: "a count out of range on the artist", release: sound, group: sound, credit: `[{"name": "rock", "count": 9223372036854775808}]`, track: sound,
+			album: []GenreCount{{"dub", 4}}},
+		{name: "a bare string on a track's artist", release: sound, group: sound, credit: sound, track: `["rock"]`,
+			album: []GenreCount{{"dub", 4}}, artist: []GenreCount{{"dub", 2}}},
+		{name: "an object for the list", release: `{"rock": 3}`, group: sound, credit: sound, track: sound,
+			album: []GenreCount{{"dub", 2}}, artist: []GenreCount{{"dub", 2}}},
+		{name: "sound names before a bad one", release: `[{"name": "rock", "count": 3}, {"name": 7, "count": 1}]`, group: sound, credit: sound, track: sound,
+			album: []GenreCount{{"dub", 2}}, artist: []GenreCount{{"dub", 2}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := fmt.Sprintf(`{
+				"id": %q, "title": "Invented", "genres": %s, "release-group": {"genres": %s},
+				"artist-credit": [{"name": "A", "artist": {"id": "11111111-1111-4111-8111-111111111111", "name": "A", "genres": %s}}],
+				"media": [{"position": 1, "tracks": [{"position": 1, "title": "One", "recording": {
+					"id": "33333333-3333-4333-8333-333333333333", "title": "One",
+					"artist-credit": [{"name": "B", "artist": {"id": "66666666-6666-4666-8666-666666666666", "name": "B", "genres": %s}}]}}]}]
+			}`, id, tt.release, tt.group, tt.credit, tt.track)
+			c := newTestClient(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}))
+
+			info, lookup, err := c.AlbumForID(context.Background(), id, nil)
+			if err != nil {
+				t.Fatalf("AlbumForID: %v", err)
+			}
+			if info == nil || info.AlbumID != id || lookup.Applied == nil {
+				t.Fatalf("info = %+v, applied = %v, want release %s and its applied form", info, lookup.Applied, id)
+			}
+			if got := lookup.Applied.Genres.Album; !slices.Equal(got, tt.album) {
+				t.Errorf("album genres = %v, want %v", got, tt.album)
+			}
+			if got := lookup.Applied.Genres.Artist; !slices.Equal(got, tt.artist) {
+				t.Errorf("artist genres = %v, want %v", got, tt.artist)
+			}
+		})
 	}
 }
