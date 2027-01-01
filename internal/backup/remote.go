@@ -21,10 +21,10 @@ type remotePath struct {
 func parseRemote(s string) (remotePath, error) {
 	name, p, ok := strings.Cut(s, ":")
 	if !ok {
-		return remotePath{}, fmt.Errorf("backup remote %q: no colon: want name:path", s)
+		return remotePath{}, fmt.Errorf("remote %q: no colon: want name:path", s)
 	}
 	if name == "" || strings.ContainsFunc(name, notNameRune) {
-		return remotePath{}, fmt.Errorf("backup remote %q: name %q is not ASCII letters, digits, and underscores", s, name)
+		return remotePath{}, fmt.Errorf("remote %q: name %q is not ASCII letters, digits, and underscores", s, name)
 	}
 	return remotePath{name: name, path: p}, nil
 }

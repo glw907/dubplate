@@ -8,17 +8,14 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/auth"
-	"github.com/glw907/dubplate/internal/backup"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/doctor"
 	"github.com/glw907/dubplate/internal/intake"
 	"github.com/glw907/dubplate/internal/member"
-	"github.com/glw907/dubplate/internal/ops/jobs"
 	"github.com/glw907/dubplate/internal/pictures"
 	"github.com/glw907/dubplate/internal/serve"
 	"github.com/glw907/dubplate/internal/settings"
@@ -48,15 +45,14 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 	// One store inspection reads every fact the rows report, each
 	// package's reader filling the facts that package owns.
 	var (
-		roster  member.Facts
-		volume  intake.Facts
-		stored  settings.Facts
-		history jobs.Facts
-		audio   copies.Facts
-		sealed  apppass.Facts
+		roster member.Facts
+		volume intake.Facts
+		stored settings.Facts
+		audio  copies.Facts
+		sealed apppass.Facts
 	)
 	storeRow, report := store.Doctor(ctx, environ,
-		roster.Reader(environ), volume.Reader(), stored.Reader(), history.Reader(), audio.Reader(), sealed.Reader())
+		roster.Reader(environ), volume.Reader(), stored.Reader(), audio.Reader(), sealed.Reader())
 
 	wall := registryRows(environ, reg, rowStatuses(loadErr))
 	for i, row := range wall {
@@ -68,7 +64,6 @@ func runDoctor(ctx context.Context, environ []string, reg *config.Registry, stdo
 		[]doctor.Row{storeRow},
 		member.DoctorRows(report, roster),
 		auth.DoctorRows(cfg),
-		backup.DoctorRows(ctx, environ, time.Now(), report, history.LastSuccess),
 		unidecode.DoctorRows(stateDir),
 		serve.DoctorRows(ctx, environ, cfg),
 		webDoctorRows(environ, cfg),

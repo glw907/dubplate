@@ -65,7 +65,7 @@ const (
 // how many local pre-migration snapshot copies OpenServe's own keep
 // bound retains. Its default of 3 holds the newest copy a rollback
 // needs and two older copies for a bad upgrade found a release late,
-// each a full store whose size doctor shows.
+// each the size of a full store.
 var LocalSnapshotKeepSetting = config.Setting{
 	Key:         "DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP",
 	Kind:        config.KindInt,

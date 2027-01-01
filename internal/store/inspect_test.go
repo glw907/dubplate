@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // childActionEnv and childStateDirEnv tell a re-executed test binary
@@ -262,95 +260,6 @@ func TestStateString(t *testing.T) {
 		if got := s.String(); got != name {
 			t.Errorf("State(%d).String() = %q, want %q", int(s), got, name)
 		}
-	}
-}
-
-// TestInspect_Facts: a current store reports its -wal size, the free
-// space on its filesystem, and the count and size of its copies, a
-// backup reference not among them. Fixture: a write handle held open,
-// so the -wal holds the insert.
-func TestInspect_Facts(t *testing.T) {
-	stateDir := currentStore(t)
-	l := newLeaf(stateDir)
-	h := writeHandle(t, stateDir)
-	if err := insertJob(deadline(t, 5*time.Second), h, "scan"); err != nil {
-		t.Fatalf("insert job: %v", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(l.snapshotsDir, "pre-migrate-v1.db"), []byte("five!"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(l.snapshotsDir, "pre-restore-20260101T000000.000000Z.db"), []byte("seven!!"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(l.snapshotsDir, "notes.txt"), []byte("not a copy"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.WriteBackupRef("20260925T120000.000000Z", "remote:path"); err != nil {
-		t.Fatalf("WriteBackupRef: %v", err)
-	}
-
-	wal, err := os.Stat(l.dbPath + "-wal")
-	if err != nil || wal.Size() == 0 {
-		t.Fatalf("fixture needs a non-empty -wal: %v", err)
-	}
-	r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
-	if r.State != StateCurrent || r.Facts == nil {
-		t.Fatalf("inspect = %v (%s), facts %v, want current with facts", r.State, r.Reason, r.Facts)
-	}
-	f := r.Facts
-	if f.WALSize != wal.Size() {
-		t.Errorf("-wal size = %d, want %d", f.WALSize, wal.Size())
-	}
-	if !f.FreeKnown || f.FreeBytes == 0 {
-		t.Errorf("free space = %d (known %v), want a positive known count", f.FreeBytes, f.FreeKnown)
-	}
-	if f.Copies != 2 || f.CopiesSize != 12 {
-		t.Errorf("copies = %d totaling %d bytes, want 2 totaling 12", f.Copies, f.CopiesSize)
-	}
-}
-
-// TestInspect_FactsEdges: a failed statfs reads unknown without
-// failing the inspection, and no copy reads 0 and 0.
-func TestInspect_FactsEdges(t *testing.T) {
-	stateDir := currentStore(t)
-	l := newLeaf(stateDir)
-	orig := statfsFunc
-	t.Cleanup(func() { statfsFunc = orig })
-	statfsFunc = func(path string, st *syscall.Statfs_t) error {
-		if path == l.root {
-			return syscall.EIO
-		}
-		return orig(path, st)
-	}
-
-	r := Inspect(context.Background(), InspectOptions{StateDir: stateDir, BusyTimeout: openBusy})
-	if r.State != StateCurrent || r.Facts == nil {
-		t.Fatalf("inspect = %v (%s), facts %v, want current with facts", r.State, r.Reason, r.Facts)
-	}
-	if f := *r.Facts; f.FreeKnown || f.FreeBytes != 0 || f.Copies != 0 || f.CopiesSize != 0 {
-		t.Errorf("facts = %+v, want free space unknown and no copies", f)
-	}
-}
-
-// TestReadFacts_AbsentWAL: a store with no -wal reads a size of 0.
-// Inspect's own read-only connection creates an empty -wal before the
-// facts are read, so the absent state is met here directly.
-func TestReadFacts_AbsentWAL(t *testing.T) {
-	stateDir := currentStore(t)
-	l := newLeaf(stateDir)
-	// The last close checkpoints the store and leaves a zero-byte -wal,
-	// which no connection now holds.
-	if err := os.Remove(l.dbPath + "-wal"); err != nil {
-		t.Fatalf("remove the empty -wal: %v", err)
-	}
-
-	f, err := readFacts(context.Background(), l, InspectOptions{BusyTimeout: openBusy}, binaryHead)
-	if err != nil {
-		t.Fatalf("readFacts: %v", err)
-	}
-	if f.WALSize != 0 {
-		t.Errorf("-wal size = %d, want 0", f.WALSize)
 	}
 }
 

@@ -75,7 +75,7 @@ func TestDoctorBoundaryRows_Baseline(t *testing.T) {
 	}
 	reg := productionRegistry()
 	wantLines := len(reg.WallRows()) + len(reg.ReservedClasses()) + len(reg.IntegrationClasses()) +
-		len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines + backupDoctorRowsOff +
+		len(reg.Thresholds()) + len(reg.IdentitySources()) + storeRowLines + membersRowLines + authDirRowLines +
 		unidecodeRowLines + probeRowLines + musicVolumeRowLines + appPasswordRowLines + copiesRowLines + len(reg.Settings())
 	if lines != wantLines {
 		t.Errorf("doctor printed %d lines, want %d", lines, wantLines)
@@ -525,9 +525,7 @@ func TestDoctorNamesTheAppPasswordKey(t *testing.T) {
 	}
 	moved := 0
 	for i := range missing {
-		// Another process can move the filesystem's free space between
-		// the two runs.
-		if missing[i] == present[i] || strings.HasPrefix(missing[i], backupFreeSpaceRow) && strings.HasPrefix(present[i], backupFreeSpaceRow) {
+		if missing[i] == present[i] {
 			continue
 		}
 		moved++
