@@ -1,8 +1,10 @@
 package pictures
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -67,14 +69,16 @@ func TestCopyTo(t *testing.T) {
 	stored := []string{"pictures", "pictures/aa", "pictures/aa/" + copyNameA + ".jpg",
 		"pictures/bb", "pictures/bb/" + copyNameB + ".jpg"}
 
+	listed := []string{copyNameA, copyNameB}
+
 	run := func(wantCopied, wantKept int) {
 		t.Helper()
-		copied, kept, err := CopyTo(t.Context(), stateDir, to)
+		got, err := CopyTo(t.Context(), stateDir, to, listed)
 		if err != nil {
 			t.Fatalf("CopyTo: %v", err)
 		}
-		if copied != wantCopied || kept != wantKept {
-			t.Errorf("CopyTo = %d copied, %d kept, want %d and %d", copied, kept, wantCopied, wantKept)
+		if want := (CopyReport{Copied: wantCopied, Kept: wantKept}); !reflect.DeepEqual(got, want) {
+			t.Errorf("CopyTo = %+v, want %+v", got, want)
 		}
 		if got := treeUnder(t, to); !slices.Equal(got, stored) {
 			t.Errorf("target holds %q, want %q", got, stored)
@@ -113,8 +117,12 @@ func TestCopyTo(t *testing.T) {
 			if err := os.WriteFile(source, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := CopyTo(t.Context(), stateDir, to); err == nil || !strings.Contains(err.Error(), source) {
-				t.Errorf("CopyTo from a source of %d bytes: error = %v, want one naming %s", len(body), err, source)
+			report, err := CopyTo(t.Context(), stateDir, to, listed)
+			if err != nil {
+				t.Fatalf("CopyTo from a source of %d bytes: %v", len(body), err)
+			}
+			if want := (CopyReport{Kept: 1, Damaged: []string{source}}); !reflect.DeepEqual(report, want) {
+				t.Errorf("CopyTo from a source of %d bytes = %+v, want %+v", len(body), report, want)
 			}
 			got, err := os.ReadFile(filepath.Join(to, stored[2]))
 			if err != nil {
@@ -130,8 +138,51 @@ func TestCopyTo(t *testing.T) {
 	})
 
 	t.Run("no pictures leaf", func(t *testing.T) {
-		if _, _, err := CopyTo(t.Context(), t.TempDir(), t.TempDir()); err == nil {
-			t.Error("CopyTo from a state directory with no pictures leaf: error = nil, want one")
+		stateDir := t.TempDir()
+		got, err := CopyTo(t.Context(), stateDir, t.TempDir(), listed)
+		if err != nil {
+			t.Fatalf("CopyTo: %v", err)
+		}
+		want := CopyReport{Missing: []string{filepath.Join(stateDir, stored[2]), filepath.Join(stateDir, stored[4])}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("CopyTo = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("a listed picture stored as a link", func(t *testing.T) {
+		stateDir := t.TempDir()
+		link := filepath.Join(stateDir, stored[2])
+		plant(t, filepath.Join(stateDir, stored[4]), copyBodyB)
+		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(to, stored[2]), link); err != nil {
+			t.Fatal(err)
+		}
+		got, err := CopyTo(t.Context(), stateDir, t.TempDir(), listed)
+		if err != nil {
+			t.Fatalf("CopyTo: %v", err)
+		}
+		if want := (CopyReport{Copied: 1, Missing: []string{link}}); !reflect.DeepEqual(got, want) {
+			t.Errorf("CopyTo = %+v, want %+v", got, want)
+		}
+	})
+
+	// A read of a process's own memory at address 0 fails with EIO, as a
+	// read of a bad sector does.
+	t.Run("a source the disk can't read", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "aa", copyNameA+".jpg")
+		plant(t, path, copyBodyA)
+		wrote, err := copyPicture("/proc/self/mem", path)
+		if wrote || !errors.Is(err, errStoredDamaged) {
+			t.Errorf("copyPicture = %v, %v, want false and errStoredDamaged", wrote, err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != copyBodyA {
+			t.Errorf("the good copy now holds %q, want %q", got, copyBodyA)
 		}
 	})
 }

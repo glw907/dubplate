@@ -3,6 +3,7 @@ package pictures
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,9 +13,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/glw907/dubplate/internal/atomicfile"
+	"github.com/glw907/dubplate/internal/store"
 )
+
+// errStoredDamaged is a stored picture whose bytes can't be read from the disk
+// or no longer hash to its name.
+var errStoredDamaged = errors.New("the stored picture is damaged")
 
 // The names a pictures folder holds, as [Store] and [CopyTo] write them.
 // The bytes behind a name are not part of its form.
@@ -25,63 +32,103 @@ var (
 	copyFilePattern = regexp.MustCompile(`^[0-9a-f]{64}\.jpg(\.tmp-[0-9]+)?$`)
 )
 
+// Listed returns the hash, in lowercase hex, of every picture h's rows
+// name.
+func Listed(ctx context.Context, h *store.Handle) ([]string, error) {
+	listed, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (string, error) {
+		var hash []byte
+		err := rows.Scan(&hash)
+		return hex.EncodeToString(hash), err
+	}, "SELECT hash FROM pictures ORDER BY hash")
+	if err != nil {
+		return nil, fmt.Errorf("list the stored pictures: %w", err)
+	}
+	return listed, nil
+}
+
+// A CopyReport is what one [CopyTo] did.
+type CopyReport struct {
+	// Copied and Kept count the pictures written and those already there.
+	Copied, Kept int
+
+	// Damaged holds the path of each stored picture found damaged, and
+	// Missing the path each listed picture with no stored file should
+	// have. Neither was copied, and any file the target already held for
+	// one stands.
+	Damaged, Missing []string
+}
+
 // CopyTo copies every stored picture under stateDir into to's pictures
-// folder, which it creates, and returns how many it copied and how many
-// were already there. Files are 0600 and the folders it creates 0700.
+// folder, which it creates, and checks them against listed, the hashes
+// [Listed] returns. Files are 0600 and the folders it creates 0700.
 //
 // A name is its bytes' hash, so a target file of the source's size is
-// kept unread and one of another size is rewritten. A source whose bytes
-// no longer hash to its name is an error, and the target's file stands.
-// CopyTo passes over any source entry outside the stored form. It expects
-// a target that [UnfinishedCopies] accepts, and replaces each file
-// atomically, so an interrupted run leaves whole pictures and at most one
-// unfinished file. Every picture in the target is durable once CopyTo
-// returns nil, those an interrupted run copied included; the pictures
-// folder's entry in to is durable once the caller syncs to.
-func CopyTo(ctx context.Context, stateDir, to string) (copied, kept int, err error) {
+// kept with neither file read, and one of another size is rewritten.
+// Damage that leaves a picture's size alone is therefore found only on
+// its first copy. A damaged or missing picture is reported and is not an
+// error. CopyTo passes over any source entry outside the stored form,
+// and a listed picture stored only as one, such as a symbolic link, is
+// missing.
+//
+// It expects a target that [UnfinishedCopies] accepts, and replaces each
+// file atomically, so an interrupted run leaves whole pictures and at
+// most one unfinished file. Every picture in the target is durable once
+// CopyTo returns a nil error, those an interrupted run copied included;
+// the pictures folder's entry in to is durable once the caller syncs to.
+func CopyTo(ctx context.Context, stateDir, to string, listed []string) (CopyReport, error) {
+	var report CopyReport
 	from, target := Dir(stateDir), Dir(to)
 	folders, err := os.ReadDir(from)
-	if err != nil {
-		return 0, 0, fmt.Errorf("read the stored pictures: %w", err)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return report, fmt.Errorf("read the stored pictures: %w", err)
 	}
 	if err := makeDir(target); err != nil {
-		return 0, 0, err
+		return report, err
 	}
+	stored := map[string]bool{}
 	for _, folder := range folders {
 		if !folder.IsDir() || !copyFolderPattern.MatchString(folder.Name()) {
 			continue
 		}
 		files, err := os.ReadDir(filepath.Join(from, folder.Name()))
 		if err != nil {
-			return copied, kept, fmt.Errorf("read the stored pictures: %w", err)
+			return report, fmt.Errorf("read the stored pictures: %w", err)
 		}
-		had := copied + kept
+		had := len(stored)
 		for _, file := range files {
-			if stored, unfinished := copyFile(folder.Name(), file); !stored || unfinished {
+			if picture, unfinished := copyFile(folder.Name(), file); !picture || unfinished {
 				continue
 			}
 			if err := ctx.Err(); err != nil {
-				return copied, kept, err
+				return report, err
 			}
-			wrote, err := copyPicture(filepath.Join(from, folder.Name(), file.Name()),
-				filepath.Join(target, folder.Name(), file.Name()))
-			if err != nil {
-				return copied, kept, err
-			}
-			if wrote {
-				copied++
-			} else {
-				kept++
+			stored[strings.TrimSuffix(file.Name(), ".jpg")] = true
+			source := filepath.Join(from, folder.Name(), file.Name())
+			wrote, err := copyPicture(source, filepath.Join(target, folder.Name(), file.Name()))
+			switch {
+			case errors.Is(err, errStoredDamaged):
+				report.Damaged = append(report.Damaged, source)
+			case err != nil:
+				return report, err
+			case wrote:
+				report.Copied++
+			default:
+				report.Kept++
 			}
 		}
-		if copied+kept == had {
+		if len(stored) == had {
 			continue
 		}
 		if err := atomicfile.SyncDir(filepath.Join(target, folder.Name())); err != nil {
-			return copied, kept, err
+			return report, err
 		}
 	}
-	return copied, kept, atomicfile.SyncDir(target)
+	for _, name := range listed {
+		if !stored[name] {
+			report.Missing = append(report.Missing, filepath.Join(from, name[:2], name+".jpg"))
+		}
+	}
+	return report, atomicfile.SyncDir(target)
 }
 
 // UnfinishedCopies returns the paths of the files an interrupted
@@ -139,9 +186,8 @@ func copyFile(folder string, file fs.DirEntry) (stored, unfinished bool) {
 }
 
 // copyPicture copies the file at from to path and reports whether it
-// wrote: a file at path of the same size is left alone. It refuses bytes
-// that do not hash to the name, so a damaged source never replaces a
-// good copy.
+// wrote: a file at path of the same size is left alone. A damaged source
+// is errStoredDamaged and never replaces the file at path.
 func copyPicture(from, path string) (wrote bool, err error) {
 	source, err := os.Open(from)
 	if err != nil {
@@ -160,11 +206,15 @@ func copyPicture(from, path string) (wrote bool, err error) {
 	}
 	err = atomicfile.WriteStream(path, 0o600, func(w io.Writer) error {
 		sum := sha256.New()
-		if _, err := io.Copy(io.MultiWriter(w, sum), source); err != nil {
+		read := &errReader{r: source}
+		if _, err := io.Copy(io.MultiWriter(w, sum), read); err != nil {
+			if errors.Is(read.err, syscall.EIO) {
+				return errStoredDamaged
+			}
 			return err
 		}
 		if hex.EncodeToString(sum.Sum(nil)) != strings.TrimSuffix(filepath.Base(from), ".jpg") {
-			return fmt.Errorf("%s is damaged: its bytes do not match its name", from)
+			return errStoredDamaged
 		}
 		return nil
 	})
@@ -172,6 +222,19 @@ func copyPicture(from, path string) (wrote bool, err error) {
 		return false, fmt.Errorf("copy a picture: %w", err)
 	}
 	return true, nil
+}
+
+// An errReader keeps the error that ended its reads, which io.Copy
+// returns alike for a failed read and a failed write.
+type errReader struct {
+	r   io.Reader
+	err error
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	r.err = err
+	return n, err
 }
 
 // makeDir creates dir at 0700, or leaves an existing dir as it is.

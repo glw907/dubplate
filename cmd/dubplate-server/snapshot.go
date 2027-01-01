@@ -40,13 +40,18 @@ A snapshot leaves out the music, the lossy copies, the transliteration table,
 the source tokens, and the auth folder. Back up the music folder on its own.
 For a restore, follow docs/server-runbook.md.
 
-The new database takes the earlier one's place in the last step, so a run
-that fails before then leaves the earlier one there. The next run removes
-what it left unfinished.
+The new database takes the earlier one's place once the pictures are copied,
+so a run that fails before then leaves the earlier one there. The next run
+removes what it left unfinished.
+
+A damaged or missing picture does not stop the run. The new database still
+takes its place, the run names each such picture, and it exits 1. Any earlier
+copy of the picture in DIR stays as it was. A picture whose size still matches
+its copy in DIR is not read again.
 
 Exit statuses:
-  0    the database and every stored picture are in DIR
-  1    the run failed, or DIR was refused
+  0    the database and the pictures are in DIR
+  1    the run failed, DIR was refused, or a picture is damaged or missing
   75   another snapshot is running`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -60,9 +65,10 @@ Exit statuses:
 
 // runSnapshot writes one snapshot into the folder to. The database is
 // copied before the pictures, so the store holds the file of every
-// picture its rows name by the time the pictures are read. Its rename
-// comes last, once they are in place. Nothing compares the rows with the
-// files, so a picture the store had already lost is missing here too.
+// picture its rows name by the time the pictures are read, and a row
+// with no file is a picture the store lost. Its rename comes once they
+// are in place, and a damaged or missing picture is an error only after
+// that.
 func runSnapshot(ctx context.Context, environ []string, reg *config.Registry, to string, stdout, stderr io.Writer) (err error) {
 	storeCtx, cancelStore := context.WithTimeout(ctx, storeWait)
 	defer cancelStore()
@@ -114,7 +120,15 @@ func runSnapshot(ctx context.Context, environ []string, reg *config.Registry, to
 	if err := h.SnapshotTo(ctx, verbLogger(stderr), staged); err != nil {
 		return err
 	}
-	copied, kept, err := pictures.CopyTo(ctx, cfg.StateDir, dir)
+	var listed []string
+	err = h.ReadSnapshot(staged, func(copied *store.Handle) (err error) {
+		listed, err = pictures.Listed(ctx, copied)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	report, err := pictures.CopyTo(ctx, cfg.StateDir, dir, listed)
 	if err != nil {
 		return err
 	}
@@ -124,8 +138,24 @@ func runSnapshot(ctx context.Context, environ []string, reg *config.Registry, to
 	if err := atomicfile.SyncDir(dir); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "%s: %d pictures copied, %d already there\n", final, copied, kept)
-	return err
+	_, err = fmt.Fprintf(stdout, "%s: %d pictures copied, %d already there\n", final, report.Copied, report.Kept)
+	return errors.Join(err, pictureFaults(report))
+}
+
+// pictureFaults returns an error naming each picture report holds as
+// damaged or missing, one to a line, and nil when it holds none.
+func pictureFaults(report pictures.CopyReport) error {
+	var faults strings.Builder
+	for _, path := range report.Damaged {
+		faults.WriteString("\n" + path + " is damaged")
+	}
+	for _, path := range report.Missing {
+		faults.WriteString("\n" + path + " is missing")
+	}
+	if faults.Len() == 0 {
+		return nil
+	}
+	return errors.New("the new database is in place, but the server's store has damaged or missing pictures:" + faults.String())
 }
 
 // unfinishedSnapshot returns the paths of the files an interrupted run

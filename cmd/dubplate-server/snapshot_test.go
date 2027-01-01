@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -38,7 +39,7 @@ func runSnapshotCmd(t *testing.T, environ []string, args ...string) (string, str
 }
 
 // servedState is a state directory with a serve shell up on it, one
-// member in its store, and two stored pictures.
+// member in its store, and two stored pictures its database lists.
 type servedState struct {
 	environ                  []string
 	stateDir, library, store string
@@ -59,13 +60,36 @@ func newServedState(t *testing.T) servedState {
 	s.store = storeDBPath(s.stateDir)
 	seedMembers(t, s.stateDir, seedMember{address: rosterMemberAddress, displayName: "Member", username: "member"})
 	for _, body := range []string{"the first picture", "the second picture"} {
-		sum := sha256.Sum256([]byte(body))
-		name := hex.EncodeToString(sum[:])
-		rel := filepath.Join("pictures", name[:2], name+".jpg")
+		rel := s.listPicture(t, body)
 		writeSnapshotFile(t, filepath.Join(s.stateDir, rel), body)
 		s.pictures = append(s.pictures, rel)
 	}
 	return s
+}
+
+// listPicture writes the database row of a picture whose bytes are body,
+// with no file, and returns the path the file would have under the state
+// directory.
+func (s servedState) listPicture(t *testing.T, body string) string {
+	t.Helper()
+	sum := sha256.Sum256([]byte(body))
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	h, err := store.OpenWrite(ctx, s.stateDir, testBackupBusy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = h.Close() }()
+	err = h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO pictures (id, hash, width, height, bytes, created_at)
+			VALUES (?, ?, 1, 1, ?, 1)`, id.New(), sum[:], len(body))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("list a picture: %v", err)
+	}
+	name := hex.EncodeToString(sum[:])
+	return filepath.Join("pictures", name[:2], name+".jpg")
 }
 
 // writeSnapshotFile writes body at path, making its folders.
@@ -317,6 +341,75 @@ func TestSnapshotCmd(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, s.pictures[0]+".tmp-123")); !os.IsNotExist(err) {
 			t.Errorf("stat of the unfinished picture = %v, want not found", err)
 		}
+	})
+
+	// The source is damaged at another size than its earlier copy, and
+	// DIR holds an earlier database the run must still replace.
+	t.Run("damaged picture", func(t *testing.T) {
+		s := newServedState(t)
+		dir := t.TempDir()
+		if _, stderr, code := runSnapshotCmd(t, s.environ, "--to", dir); code != 0 {
+			t.Fatalf("the earlier snapshot's exit = %d, want 0; stderr:\n%s", code, stderr)
+		}
+		writeSnapshotFile(t, filepath.Join(dir, "dubplate.db"), "the earlier snapshot")
+		if err := os.Remove(filepath.Join(dir, s.pictures[1])); err != nil {
+			t.Fatal(err)
+		}
+		damaged := filepath.Join(s.stateDir, s.pictures[0])
+		writeSnapshotFile(t, damaged, "the first pic")
+		unlisted := filepath.Join(s.stateDir, "pictures", "00", strings.Repeat("0", 64)+".jpg")
+		writeSnapshotFile(t, unlisted, "a damaged picture no row lists, met before the sound one")
+
+		stdout, stderr, code := runSnapshotCmd(t, s.environ, "--to", dir)
+		if code != 1 {
+			t.Errorf("exit = %d, want 1; stderr:\n%s", code, stderr)
+		}
+		if want := filepath.Join(dir, "dubplate.db") + ": 1 pictures copied, 0 already there\n"; stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+		for _, path := range []string{damaged, unlisted} {
+			if want := path + " is damaged"; strings.Count(stderr, want) != 1 {
+				t.Errorf("stderr = %q, want it to hold %q once", stderr, want)
+			}
+		}
+		if strings.Contains(stderr, " is missing") || strings.Contains(stderr, s.pictures[1]) {
+			t.Errorf("stderr = %q, want the damaged pictures alone", stderr)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, s.pictures[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "the first picture" {
+			t.Errorf("the earlier copy of the damaged picture = %q, want %q", got, "the first picture")
+		}
+		checkSnapshot(t, s, dir)
+	})
+
+	t.Run("missing picture", func(t *testing.T) {
+		s := newServedState(t)
+		dir := t.TempDir()
+		writeSnapshotFile(t, filepath.Join(dir, "dubplate.db"), "the earlier snapshot")
+		missing := filepath.Join(s.stateDir, s.listPicture(t, "a lost picture"))
+
+		stdout, stderr, code := runSnapshotCmd(t, s.environ, "--to", dir)
+		if code != 1 {
+			t.Errorf("exit = %d, want 1; stderr:\n%s", code, stderr)
+		}
+		if want := filepath.Join(dir, "dubplate.db") + ": 2 pictures copied, 0 already there\n"; stdout != want {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
+		if want := missing + " is missing"; strings.Count(stderr, want) != 1 {
+			t.Errorf("stderr = %q, want it to hold %q once", stderr, want)
+		}
+		for _, rel := range s.pictures {
+			if strings.Contains(stderr, rel) {
+				t.Errorf("stderr = %q, which names the sound picture %s", stderr, rel)
+			}
+		}
+		if got := queryInt(t, filepath.Join(dir, "dubplate.db"), "SELECT count(*) FROM pictures"); got != 3 {
+			t.Errorf("the new database lists %d pictures, want 3", got)
+		}
+		checkSnapshot(t, s, dir)
 	})
 
 	t.Run("help", func(t *testing.T) {

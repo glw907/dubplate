@@ -483,17 +483,23 @@ func checkpointNoWait(ctx context.Context, db *sql.DB, logger *slog.Logger, path
 	return nil
 }
 
-// ReadBackupCopy calls read with a handle on stage, a copy that
-// [Handle.BackupCopy] made, and returns read's error. SQLite itself
+// ReadBackupCopy is [Handle.ReadSnapshot] on stage, a copy that
+// [Handle.BackupCopy] made.
+func (h *Handle) ReadBackupCopy(stage string, read func(copied *Handle) error) error {
+	return h.ReadSnapshot(stage, read)
+}
+
+// ReadSnapshot calls read with a handle on staged, a copy that
+// [Handle.SnapshotTo] made, and returns read's error. SQLite itself
 // refuses every write through the handle, so the file stays as it was
 // verified. The handle holds no store lock, belongs to no state
 // directory, and closes when read returns.
-func (h *Handle) ReadBackupCopy(stage string, read func(copied *Handle) error) (err error) {
-	db, err := openInspectConn(stage, h.busyTimeout)
+func (h *Handle) ReadSnapshot(staged string, read func(copied *Handle) error) (err error) {
+	db, err := openInspectConn(staged, h.busyTimeout)
 	if err != nil {
-		return fmt.Errorf("read backup copy %s: %w", stage, err)
+		return fmt.Errorf("read snapshot %s: %w", staged, err)
 	}
-	copied := &Handle{write: db, read: db, path: stage, version: h.version, busyTimeout: h.busyTimeout}
+	copied := &Handle{write: db, read: db, path: staged, version: h.version, busyTimeout: h.busyTimeout}
 	defer func() { err = errors.Join(err, copied.Close()) }()
 	return read(copied)
 }
