@@ -83,8 +83,9 @@ type InspectOptions struct {
 	BusyTimeout time.Duration
 
 	// Readers read the facts the packages that own the store's tables
-	// report. [Inspect] runs them in order against a store it reads
-	// [Facts] from, and a reader's error refuses the inspection.
+	// report. [Inspect] runs them in order against an older or
+	// current store at [factsVersion] or above, and a reader's error
+	// refuses the inspection.
 	Readers []Reader
 }
 
