@@ -37,7 +37,7 @@ import {
   WRONG
 } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { focused, guardedRow, press, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { captureScene, focused, guardedRow, press, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
 const IPHONE_UA =
@@ -74,7 +74,25 @@ const flacFile = (name: string, tags?: Record<string, string>): Payload => ({ na
 const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name: READY.heading });
 
 /** Every album row's "Add as" select. */
-const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
+const kindSelect = (page: Page) => page.locator(`#ready-heading ~ fieldset ul select[aria-label$=": ${READY.addAs}"]`);
+
+/**
+ * Writes the scene at the two widths the unlisted form is read at, and
+ * throws when the page scrolls sideways at either. The capture matrix
+ * measures that only on a phone and has no 1280 cell.
+ */
+async function captureForm(page: Page, name: string): Promise<void> {
+  const scheme = await page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 2000 });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (wide > width) throw new Error(`${name} is ${wide} px wide at ${width}`);
+    await captureScene(page, 'rendered-captures/upload', `${name}-${width}-${scheme}`);
+  }
+}
+
+/** The unlisted form's select of what kind of album it is. */
+const enteredKind = (scope: Page | Locator) => scope.getByLabel(NAMES.kind, { exact: true });
 
 /** The states a journey ends in, which "Earlier" holds. */
 const EARLIER_STATES = ['accepted', 'admitted', 'rejected', 'cancelled', 'expired'];
@@ -405,7 +423,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
 
   // One album to Unlisted music, its names prefilled from the tags and
   // then changed: the request and the stored submission carry the
-  // member's literals, the year as a number.
+  // member's literals, the year as a number and the kind as its wire value.
   await guardedRow(kit, 'upload/create-unlisted', async (context) => {
     await holdSends(context);
     const { page, ok, detail } = await openUpload(kit, context);
@@ -416,18 +434,71 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
     await page.getByLabel(/^Year/).fill('1981');
+    await enteredKind(page).selectOption({ label: 'Live' });
     await answer(page, 'own_recording');
     await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
     const [read] = await readBackAndCancel(page, kit, sent);
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     const body = sent.bodies[0] ?? {};
-    const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, verdict_unit: 'album' };
+    const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, entered_kind: 'live', verdict_unit: 'album' };
     const sentOK = matches(body, want);
-    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording' });
+    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording', entered_kind: 'live' });
     return {
       fixture: ok,
       property: sent.bodies.length === 1 && sentOK && storedOK && focused === 'upload-choose',
-      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source })}; focus after on #${focused}`
+      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source, entered_kind: read.entered_kind })}; focus after on #${focused}`
+    };
+  });
+
+  // The kind shows Album with nothing picked, and the request and the
+  // stored submission then carry no kind at all.
+  await guardedRow(kit, 'upload/kind-default', async (context) => {
+    await holdSends(context);
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'Linton Kwesi Johnson', ALBUM: 'Rainbow 81' })]);
+    await kindSelect(page).selectOption('unlisted');
+    await filled(page, 'main input[id$="-artist"]');
+    const shown = await enteredKind(page).locator('option:checked').innerText();
+    const offered = await enteredKind(page).locator('option').allInnerTexts();
+    await answer(page, 'own_recording');
+    await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const body = sent.bodies[0] ?? {};
+    return {
+      fixture: ok && body.route === 'unlisted' && read?.route === 'unlisted' && read.album === 'Rainbow 81',
+      property:
+        shown === 'Album' &&
+        offered.join('|') === 'Album|EP|Single|Live|Compilation|Mixtape|DJ mix|Soundtrack|Remixes|Demo|Spoken word' &&
+        sent.bodies.length === 1 &&
+        !('entered_kind' in body) &&
+        read !== undefined &&
+        !('entered_kind' in read),
+      detail: `${detail}; shows ${json(shown)} of ${json(offered)}; sent ${json(sent.bodies)}; stored route ${json(read?.route)}, kind ${json(read?.entered_kind)}`
+    };
+  });
+
+  // A kind picked as Unlisted music goes no further once the album turns
+  // into separate tracks: no field shows it and the request leaves it out.
+  await guardedRow(kit, 'upload/kind-not-for-tracks', async (context) => {
+    await holdSends(context);
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01.flac', { ARTIST: 'Desmond Dekker', TITLE: 'Israelites' }), flacFile('02.flac', { ARTIST: 'Toots', TITLE: 'Pressure Drop' })]);
+    await kindSelect(page).selectOption('unlisted');
+    await enteredKind(page).selectOption({ label: 'Live' });
+    const before = await enteredKind(page).count();
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-1"]');
+    const drawn = await enteredKind(page).count();
+    await answer(page, 'gift');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const body = sent.bodies[0] ?? {};
+    return {
+      fixture: ok && before === 1 && body.verdict_unit === 'track' && read?.verdict_unit === 'track',
+      property: drawn === 0 && sent.bodies.length === 1 && !json(body).includes('entered_kind'),
+      detail: `${detail}; Kind fields ${before} as unlisted, ${drawn} as tracks; sent ${json(sent.bodies)}`
     };
   });
 
@@ -951,7 +1022,19 @@ const readyCaptures: PageCapture[] = [
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
     await answer(page, 'bought');
+    await captureForm(page, 'unlisted');
     return 'one album of loose files as Unlisted music';
+  }),
+  scene('upload-unlisted-kind', async (page) => {
+    await pickLoose(page, 'LKJ Rainbow 81', 12);
+    await kindSelect(page).selectOption('unlisted');
+    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
+    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await page.getByLabel(/^Year/).fill('1981');
+    await enteredKind(page).selectOption({ label: 'Compilation' });
+    await answer(page, 'bought');
+    await captureForm(page, 'unlisted-kind');
+    return 'one album as Unlisted music with its kind picked';
   }),
   scene('upload-tracks', async (page) => {
     await pick(
@@ -2035,6 +2118,7 @@ const verdictCaptures: PageCapture[] = [
     await decide(row);
     await pickMove(row, 'It isn’t a published album');
     const artist = await row.getByLabel(NAMES.artist, { exact: true }).isVisible();
+    await captureForm(page, 'push-back-unlisted');
     return { reached: artist, detail: `the unpublished choice picked; its names shown ${artist}` };
   }),
   {
@@ -2416,6 +2500,29 @@ async function verdictRows(kit: Kit): Promise<void> {
       fixture: ok && filledArtist === 'Lee “Scratch” Perry' && filledAlbum === 'Black Ark Dubplates, Vol. 2',
       property: posted.route_unlisted.length === 1 && json(body) === json(want) && done && unexpected.length === 0,
       detail: `${detail}; filled ${json([filledArtist, filledAlbum])}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
+    };
+  });
+
+  // The member's own move carries the kind they pick, after the year, and
+  // the form starts on Album.
+  await guardedRow(kit, 'upload/route-unlisted-kind', async (context) => {
+    const { page, ok, detail, unexpected, posted } = await openJourney(kit, context, {
+      list: 'push-back',
+      moveOn: 'route_unlisted',
+      answers: { route_unlisted: 'to-unlisted' }
+    });
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
+    await pickMove(row, 'It isn’t a published album');
+    const shown = await enteredKind(row).locator('option:checked').innerText();
+    await enteredKind(row).selectOption({ label: 'DJ mix' });
+    await row.getByRole('button', { name: 'Add the album', exact: true }).click();
+    const done = await shows(row, STATUS_LINES.acceptedUnlisted);
+    const want = { submission_id: FIXTURE.pushedBack, entered_artist: 'Lee “Scratch” Perry', entered_album: 'Black Ark Dubplates, Vol. 2', entered_kind: 'dj_mix' };
+    return {
+      fixture: ok && shown === 'Album',
+      property: json(posted.route_unlisted) === json([want]) && done && unexpected.length === 0,
+      detail: `${detail}; starts on ${json(shown)}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
     };
   });
 

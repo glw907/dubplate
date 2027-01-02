@@ -9,6 +9,25 @@ import { releaseOf } from './release.js';
 import { dateOf, isCount, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
 import type { Release } from '#lib/release.js';
 
+/** The kinds of album someone can say Unlisted music is, as `entered_kind` carries them. */
+export const ENTERED_KINDS = [
+  'album',
+  'ep',
+  'single',
+  'live',
+  'compilation',
+  'mixtape',
+  'dj_mix',
+  'soundtrack',
+  'remixes',
+  'demo',
+  'spoken_word'
+] as const;
+
+export type EnteredKind = (typeof ENTERED_KINDS)[number];
+
+export const isEnteredKind = (value: unknown): value is EnteredKind => oneOf(ENTERED_KINDS, value);
+
 /** An upload whose member asked an admin to choose for it. */
 export interface WaitingAsk {
   submissionId: string;
@@ -26,6 +45,7 @@ export interface WaitingAsk {
   enteredArtist: string;
   enteredAlbum: string;
   enteredYear: number | null;
+  enteredKind: EnteredKind | undefined;
   /** The admin whose chosen release the album did not fit, or empty when none was chosen. */
   droppedBy: string;
 }
@@ -91,13 +111,14 @@ const isText = (value: unknown): value is string => typeof value === 'string';
 
 function askOf(value: Record<string, unknown>): WaitingAsk | undefined {
   const { submission_id: submissionId, who, note, artist, album, track_count: trackCount = 0 } = value;
-  const { entered_artist: enteredArtist, entered_album: enteredAlbum, entered_year: enteredYear = null, dropped_by: droppedBy = '' } = value;
+  const { entered_artist: enteredArtist, entered_album: enteredAlbum, entered_year: enteredYear = null, entered_kind: enteredKind, dropped_by: droppedBy = '' } = value;
   const askedAt = dateOf(value.asked_at);
   if (!isId(submissionId) || askedAt === undefined || typeof trackCount !== 'number') return undefined;
   if (!isText(who) || !isText(note) || !isText(artist) || !isText(album)) return undefined;
   if (!isText(enteredArtist) || !isText(enteredAlbum) || !isText(droppedBy)) return undefined;
   if (enteredYear !== null && typeof enteredYear !== 'number') return undefined;
-  return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, enteredYear, droppedBy };
+  if (enteredKind !== undefined && !isEnteredKind(enteredKind)) return undefined;
+  return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, enteredYear, enteredKind, droppedBy };
 }
 
 /** What an album is drawn by, or undefined when `value` lacks any of it. */
@@ -173,7 +194,7 @@ const written = (_body: unknown, ok: boolean): null | undefined => (ok ? null : 
 /** What an admin chooses for an ask, in the request's words. */
 export type Decision =
   | { move: 'release'; release: string }
-  | { move: 'unlisted'; artist: string; album: string; year?: number }
+  | { move: 'unlisted'; artist: string; album: string; year?: number; entered_kind?: EnteredKind }
   | { move: 'back' | 'reject'; note: string };
 
 /** Settles an ask. `reject` deletes the uploaded files, and the server wants a recent sign-in for it. */

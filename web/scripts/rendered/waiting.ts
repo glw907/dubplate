@@ -292,6 +292,8 @@ const SETTLED: [fixture: string, viewer: string, line: string][] = [
  *   of the names and of the note.
  * - `waiting/decide-each`: what each choice sends and says, and where the
  *   focus goes as each row leaves.
+ * - `waiting/unlisted-kind`: the kind an admin picks goes out with the move,
+ *   and a kind already given fills the form and goes out again.
  * - `waiting/note-required`: a blank note is refused before it is sent.
  * - `waiting/reject`: the question first, then a sign-in too old for it.
  * - `waiting/decided-first`: another admin's decision, and an upload that
@@ -666,6 +668,32 @@ export async function waitingRows(kit: Kit): Promise<void> {
         landed.every(Boolean) &&
         same(left, Array(4).fill('Live at Fabrik Hamburg')),
       detail: `opening goes to the first choice ${first}, Close back to Decide ${back}; sent ${JSON.stringify(decisions.sent)}; said ${JSON.stringify(said)}; focus went on ${JSON.stringify(landed)}; left ${JSON.stringify(left)}`
+    };
+  });
+
+  await guardedRow(kit, 'waiting/unlisted-kind', async (context) => {
+    const served = await serve(context, 'dropped');
+    const decisions = await takeWrites(context, served, 'decide_ask');
+    const page = await openUntracked(kit, context, DESKTOP);
+    const starts: string[] = [];
+    const ungiven = rowAt(page, 1);
+    const given = rowAt(page, 2);
+    for (const row of [ungiven, given]) {
+      await choose(row, 'It isn’t a published album');
+      starts.push(await row.getByLabel('Kind', { exact: true }).locator('option:checked').innerText());
+      if (row === ungiven) await row.getByLabel('Kind', { exact: true }).selectOption({ label: 'Spoken word' });
+      await press(row, 'Add the album');
+      await row.waitFor({ state: 'detached' });
+    }
+    return {
+      fixture: served.settled.size === 2,
+      property:
+        same(starts, ['Album', 'Live']) &&
+        same(decisions.sent, [
+          { submission_id: '0190a000000070008000000000000001', move: 'unlisted', artist: 'Lee “Scratch” Perry', album: 'Black Ark Dubplates, Vol. 2', entered_kind: 'spoken_word' },
+          { submission_id: '0190a000000070008000000000000002', move: 'unlisted', artist: 'Prince Far I', album: 'Dub to Africa', year: 1979, entered_kind: 'live' }
+        ]),
+      detail: `the kinds start as ${JSON.stringify(starts)}; sent ${JSON.stringify(decisions.sent)}`
     };
   });
 

@@ -22,6 +22,7 @@ and gets the button that focus returns to.
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { Notice } from '#lib/admin/admin-list.svelte.js';
+  import type { EnteredKind } from '#lib/api/queue.js';
   import type { UnlistedNames } from '#lib/api/submissions.js';
   import type { Failure } from '#lib/api/request.js';
   import ChoiceGroup, { type Choice } from '#lib/components/ChoiceGroup.svelte';
@@ -35,6 +36,7 @@ and gets the button that focus returns to.
   import { announce } from '#lib/announcer.svelte.js';
   import { announceFeedback, failureFeedback, failureText, needsReauthentication, releaseFieldText } from '#lib/feedback.js';
   import { releaseSearch } from '#lib/release.js';
+  import EnteredKindField from './EnteredKindField.svelte';
 
   type Sent = Promise<Failure | null>;
 
@@ -81,13 +83,15 @@ and gets the button that focus returns to.
     artist: string;
     album: string;
     year?: number | null;
+    /** The kind already given, or undefined when nobody gave one. */
+    kind?: EnteredKind;
     /** Whether an answer is on its way. */
     busy: boolean;
     onclose: () => void;
   };
 
   // `const` lets `who` tell the two kinds of moves apart.
-  const { id, nameId, who, uploader, title, holdDays, artist, album, year = null, busy, moves, onsettled, onclose }: Props = $props();
+  const { id, nameId, who, uploader, title, holdDays, artist, album, year = null, kind, busy, moves, onsettled, onclose }: Props = $props();
 
   type Move = keyof Member['moves'] | keyof Admin['moves'];
   type FieldName = 'release' | 'artist' | 'album' | 'year' | 'note';
@@ -146,6 +150,7 @@ and gets the button that focus returns to.
   const move = $derived(choice?.value);
   // The names fill the form once: a refresh must not write over what was typed.
   let typed = $state(untrack(() => ({ release: '', artist, album, year: year === null ? '' : String(year), note: '' })));
+  let pickedKind = $state(untrack(() => kind));
   let errors = $state<Partial<Record<FieldName, string>>>({});
   let notice = $state<Notice | null>(null);
   let sender = $state<HTMLButtonElement | null>(null);
@@ -188,7 +193,8 @@ and gets the button that focus returns to.
     return moves.unlisted({
       enteredArtist: typed.artist,
       enteredAlbum: typed.album,
-      ...(year !== '' && { enteredYear: Number(year) })
+      ...(year !== '' && { enteredYear: Number(year) }),
+      ...(pickedKind !== undefined && { enteredKind: pickedKind })
     });
   }
 
@@ -314,6 +320,7 @@ and gets the button that focus returns to.
       {@render field('artist', NAMES.artist)}
       {@render field('album', NAMES.album)}
       {@render field('year', NAMES.year)}
+      <EnteredKindField id={`${id}-kind`} kind={pickedKind} disabled={busy} onpick={(kind) => (pickedKind = kind)} />
     </div>
     <p class="opacity-80">{DECIDE.unlistedNames}</p>
   {:else if choice?.note}

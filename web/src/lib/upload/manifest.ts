@@ -196,7 +196,8 @@ export function requestFor(album: PickedAlbum, batch: SourceAnswer): { request: 
         files,
         enteredArtist: artist,
         enteredAlbum: title,
-        enteredYear: year === '' ? undefined : value
+        enteredYear: year === '' ? undefined : value,
+        enteredKind: album.enteredKind
       };
     } else {
       request = { ...base, verdictUnit: 'album', route: '', files };
