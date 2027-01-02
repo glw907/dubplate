@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
@@ -52,6 +53,10 @@ type Album struct {
 	Compilation bool
 	// DiscTitles are the discs that have a title, in order.
 	DiscTitles []DiscTitle
+	// Genres are the genre names MusicBrainz gave the release and its
+	// artists, which the album's genres are picked from. It is nil on an
+	// unlisted album, which stores NULL.
+	Genres *musicbrainz.Genres
 	// Artists are the artists the album credits, in order.
 	Artists []Credit
 	// Loudness, in LUFS, and TruePeak, in dBTP, are nil where the gate
@@ -97,8 +102,8 @@ type Track struct {
 	OriginPath string
 }
 
-// AddAlbum inserts a and its credits in tx, admitted at at, in
-// microseconds. An album with no credits is credited with its artist
+// AddAlbum inserts a, its credits, and its genres in tx, admitted at at,
+// in microseconds. An album with no credits is credited with its artist
 // name. An album of the same audio or the same release in the
 // same collection refuses it with an error wrapping [ErrAlbumHeld], and
 // writes nothing.
@@ -112,6 +117,10 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		return err
 	}
 	kind, others, discs, err := kindColumns(a)
+	if err != nil {
+		return err
+	}
+	genres, err := genresColumn(a.Genres)
 	if err != nil {
 		return err
 	}
@@ -134,6 +143,7 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		"albums.other_kinds":         others,
 		"albums.compilation":         a.Compilation,
 		"albums.disc_titles":         discs,
+		"albums.mb_genres":           genres,
 		"albums.release_links":       links,
 		"albums.mb_release_id":       nullable(a.ReleaseID),
 		"albums.mb_release_group_id": nullable(a.ReleaseGroupID),
@@ -168,6 +178,11 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	}
 	if n == 0 {
 		return fmt.Errorf("%w: album key %x, release %q", ErrAlbumHeld, a.AlbumKey, a.ReleaseID)
+	}
+	if a.Genres != nil {
+		if err := addAlbumGenres(ctx, tx, a.ID, *a.Genres); err != nil {
+			return err
+		}
 	}
 	return addCredits(ctx, tx, albumCredit, a.ID, albumCredits(a))
 }

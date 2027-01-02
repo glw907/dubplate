@@ -111,7 +111,8 @@ type factsFixture struct {
 // http link and listed at
 // another, its artist with a sort name that differs from the name, its
 // file arriving with a lyric, a stale release id, a stale disambiguation,
-// and a compilation flag; and a matched various-artists album whose one
+// and a compilation flag, and its one genre name leading to Rock; and a
+// matched various-artists album with no genre name whose one
 // track credits two artists, the first named with letters the folding
 // table maps, its file arriving flagged as no compilation; and a
 // folder-admitted album of one track, unmeasured, with no year, its album
@@ -233,6 +234,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_track_gain":        nil,
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               "Trip Hop",
+				"albums.mb_genres":           nil,
+				"album_genres.genre_id":      nil,
 				"albums.user_id":             owner,
 				"albums.source":              "bought",
 				"albums.store_url":           "https://shop.example.invalid/dummy",
@@ -330,6 +333,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_track_gain":        nil,
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               nil,
+				"albums.mb_genres":           nil,
+				"album_genres.genre_id":      nil,
 				"albums.user_id":             owner,
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
@@ -377,6 +382,7 @@ func TestAdmissionFacts(t *testing.T) {
 				ReleaseID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", ReleaseGroupID: "22222222-2222-4222-8222-222222222222",
 				MissingTracks: []MissingTrack{{Disc: 1, Position: 1, Title: "Track One", Length: 4.25}},
 				Kind:          "album", DiscTitles: []DiscTitle{{Disc: 2, Title: "The Encore"}},
+				Genres: &musicbrainz.Genres{Album: []musicbrainz.GenreCount{{Name: "heavy metal", Count: 3}}},
 				Links: PurchaseLinks([]musicbrainz.ArtistLink{
 					{Type: "discogs", URL: "https://www.discogs.com/release/42"},
 					{Type: "purchase for download", URL: "https://shop.example.invalid/two-sides"},
@@ -437,6 +443,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_track_gain":        nil,
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               "Rock",
+				"albums.mb_genres":           `{"album":[{"name":"heavy metal","count":3}],"artist":[]}`,
+				"album_genres.genre_id":      int64(14),
 				"albums.user_id":             owner,
 				"albums.source":              "bought",
 				"albums.store_url":           nil,
@@ -483,6 +491,7 @@ func TestAdmissionFacts(t *testing.T) {
 				ArtistSortKey: SortKey("Various Artists", "Various Artists", lookup),
 				ReleaseID:     "dddddddd-dddd-4ddd-8ddd-dddddddddddd", ReleaseGroupID: "55555555-5555-4555-8555-555555555555",
 				Kind: "compilation", OtherKinds: []string{"album"}, Compilation: true,
+				Genres:   &musicbrainz.Genres{},
 				Artists:  []Credit{variousArtists},
 				Loudness: f(-16.40), TruePeak: f(-0.10),
 			},
@@ -537,6 +546,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_track_gain":        nil,
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               nil,
+				"albums.mb_genres":           `{"album":[],"artist":[]}`,
+				"album_genres.genre_id":      nil,
 				"albums.user_id":             owner,
 				"albums.source":              "cd",
 				"albums.store_url":           nil,
@@ -633,6 +644,8 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_track_gain":        nil,
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               nil,
+				"albums.mb_genres":           nil,
+				"album_genres.genre_id":      nil,
 				"albums.user_id":             owner,
 				"albums.source":              "folder_admit",
 				"albums.store_url":           nil,
@@ -702,10 +715,12 @@ func TestAdmissionFacts(t *testing.T) {
 				case "tracks":
 					got = readColumn(t, h, `SELECT `+column+` FROM tracks WHERE id = ?`, fx.track.ID)
 				case "album_artists":
-					got = firstCredit(t, h, `SELECT ar.`+column+` FROM album_artists c JOIN artists ar ON ar.id = c.artist_id
+					got = firstRow(t, h, `SELECT ar.`+column+` FROM album_artists c JOIN artists ar ON ar.id = c.artist_id
 						WHERE c.album_id = ? AND c.position = 0`, fx.album.ID)
+				case "album_genres":
+					got = firstRow(t, h, `SELECT `+column+` FROM album_genres WHERE album_id = ? AND position = 1`, fx.album.ID)
 				case "track_artists":
-					got = firstCredit(t, h, `SELECT ar.`+column+` FROM track_artists c JOIN artists ar ON ar.id = c.artist_id
+					got = firstRow(t, h, `SELECT ar.`+column+` FROM track_artists c JOIN artists ar ON ar.id = c.artist_id
 						WHERE c.track_id = ? AND c.position = 0`, fx.track.ID)
 				case "tag":
 					got = tagValues[column]
@@ -732,9 +747,9 @@ func TestAdmissionFacts(t *testing.T) {
 	}
 }
 
-// firstCredit reads one column of an album's or a track's first
-// credited artist, nil when it credits none.
-func firstCredit(t *testing.T, h *store.Handle, query string, key id.ID) any {
+// firstRow reads one column of an album's or a track's first credited
+// artist, or of an album's first genre, nil when it has none.
+func firstRow(t *testing.T, h *store.Handle, query string, key id.ID) any {
 	t.Helper()
 	var v any
 	err := h.QueryRow(deadline(t), query, key).Scan(&v)
