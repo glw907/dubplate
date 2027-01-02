@@ -206,7 +206,7 @@ func TestAlbumLists(t *testing.T) {
 	supremeJSON := r(`{"id":"{supreme}","name":"A Love Supreme","artist":"John Coltrane","artistId":"{coltrane}",`+
 		`"coverArt":"{supreme}","songCount":1,"duration":1,"created":"2023-11-14T22:18:20Z","year":1965,"genre":"Jazz",`+
 		`"version":"","genres":[{"name":"Jazz"}],"musicBrainzId":"","discTitles":[],"originalReleaseDate":{"year":1965},`+
-		`"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"releaseDate":{},"releaseTypes":["album"],"isCompilation":false,"recordLabels":[],"moods":[],`+
 		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayArtist":"John Coltrane","explicitStatus":""}`, ids...)
 	emptyStarred := `{"artist":[],"album":[],"song":[]}`
 	runBrowse(t, s, []browseCase{
@@ -216,8 +216,8 @@ func TestAlbumLists(t *testing.T) {
 			json:  `"albumList2":{"album":[` + supremeJSON + `]}`,
 			xml: r(`<albumList2><album id="{supreme}" name="A Love Supreme" artist="John Coltrane" artistId="{coltrane}" `+
 				`coverArt="{supreme}" songCount="1" duration="1" created="2023-11-14T22:18:20Z" year="1965" genre="Jazz" `+
-				`displayArtist="John Coltrane"><genres name="Jazz"></genres><originalReleaseDate year="1965"></originalReleaseDate>`+
-				`<artists id="{coltrane}" name="John Coltrane"></artists>`+
+				`isCompilation="false" displayArtist="John Coltrane"><genres name="Jazz"></genres><originalReleaseDate year="1965"></originalReleaseDate>`+
+				`<releaseTypes>album</releaseTypes><artists id="{coltrane}" name="John Coltrane"></artists>`+
 				`</album></albumList2>`, ids...),
 		},
 		{

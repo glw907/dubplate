@@ -30,8 +30,8 @@ func TestGradeDubplateUnledgered(t *testing.T) {
 		collections []string
 		unledgered  int
 	}{
-		{"seed", nil, 445},
-		{"music-folders", twoCollections, 1292},
+		{"seed", nil, 469},
+		{"music-folders", twoCollections, 1296},
 		// member-state's 149 by kind: contract 8, identity 1, presence 91,
 		// value 49.
 		{"member-state", nil, 149},

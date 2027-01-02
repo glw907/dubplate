@@ -51,11 +51,11 @@ func TestAlbumDates(t *testing.T) {
 			query: "getAlbumList2?type=newest&musicFolderId=2",
 			json: r(`"albumList2":{"album":[{"id":"{demo}","name":"Demo Tape","artist":"Night Owls","artistId":"{owls}","coverArt":"{demo}",`+
 				`"songCount":1,"duration":61,"created":"2023-11-14T22:15:00Z",`+tt.jsonYear+`"version":"","genres":[],"musicBrainzId":"",`+
-				`"discTitles":[],"originalReleaseDate":`+tt.jsonDate+`,"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+				`"discTitles":[],"originalReleaseDate":`+tt.jsonDate+`,"releaseDate":{},"releaseTypes":["album"],"isCompilation":false,"recordLabels":[],"moods":[],`+
 				`"artists":[{"id":"{owls}","name":"Night Owls"}],"displayArtist":"Night Owls","explicitStatus":""}]}`, ids...),
 			xml: r(`<albumList2><album id="{demo}" name="Demo Tape" artist="Night Owls" artistId="{owls}" coverArt="{demo}" songCount="1" `+
-				`duration="61" created="2023-11-14T22:15:00Z"`+tt.xmlYear+` displayArtist="Night Owls">`+tt.xmlDate+
-				`<artists id="{owls}" name="Night Owls"></artists></album></albumList2>`, ids...),
+				`duration="61" created="2023-11-14T22:15:00Z"`+tt.xmlYear+` isCompilation="false" displayArtist="Night Owls">`+tt.xmlDate+
+				`<releaseTypes>album</releaseTypes><artists id="{owls}" name="Night Owls"></artists></album></albumList2>`, ids...),
 		}})
 	}
 }

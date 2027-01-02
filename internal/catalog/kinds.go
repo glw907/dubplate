@@ -54,6 +54,20 @@ func KindsOf(types []string) (kind string, others []string) {
 	return kinds[0], kinds[1:]
 }
 
+// ReleaseType returns MusicBrainz's release type for kind, in lowercase. It
+// has none for a song on its own, which is a single here.
+func ReleaseType(kind string) string {
+	if kind == kindSong {
+		return "single"
+	}
+	for _, r := range releaseKinds {
+		if r.kind == kind {
+			return r.releaseType
+		}
+	}
+	return kind
+}
+
 // kindColumns are a's kind, other kinds, and disc titles as its row
 // stores them.
 func kindColumns(a Album) (kind string, others, discs any, err error) {
