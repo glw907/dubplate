@@ -6,10 +6,11 @@
 -- reads one row. ticked says whether a style is shown. A genre always
 -- shows, so it is always ticked. name_key is the name folded by
 -- catalog.GenreKey, and no two rows share one, whichever level they are.
+-- AUTOINCREMENT keeps a removed row's id from naming a later one.
 CREATE TABLE genres (
-	id INTEGER NOT NULL PRIMARY KEY,
+	id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL CHECK (length(CAST(name AS BLOB)) BETWEEN 1 AND 64),
-	name_key TEXT NOT NULL UNIQUE,
+	name_key TEXT NOT NULL UNIQUE CHECK (name_key != ''),
 	style_of_genre_id INTEGER REFERENCES genres (id),
 	ticked INTEGER NOT NULL CHECK (ticked IN (0, 1)),
 	CHECK (style_of_genre_id IS NOT NULL OR ticked = 1)
@@ -22,7 +23,7 @@ CREATE INDEX genres_by_genre ON genres (style_of_genre_id);
 -- may lead to several rows, as heavymetal does to Heavy Metal and to
 -- Metal.
 CREATE TABLE genre_names (
-	name_key TEXT NOT NULL,
+	name_key TEXT NOT NULL CHECK (name_key != ''),
 	genre_id INTEGER NOT NULL REFERENCES genres (id),
 	PRIMARY KEY (name_key, genre_id)
 ) STRICT;

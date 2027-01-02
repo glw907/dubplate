@@ -48,11 +48,15 @@ var invariant6Exempt = map[string]bool{
 	"album_notes":         true, // keyed by album_id
 }
 
-// genreTables names the only tables invariant 6 skips whole, because
-// their keys hold an integer id: the genre list and its two joins. A
-// migration ships the genre list with its ids, 1 to 767, so every store
-// gives a genre the same id, and no row's id is made when it is written.
-var genreTables = map[string]bool{"genres": true, "genre_names": true, "album_genres": true}
+// genreTables holds the exact key of each table invariant 6 lets hold an
+// integer id: the genre list and its two joins. A migration ships the
+// list with its ids, 1 to 767, so a genre it ships has the same id in
+// every store.
+var genreTables = map[string]string{
+	"genres":       "id INTEGER",
+	"genre_names":  "name_key TEXT, genre_id INTEGER",
+	"album_genres": "album_id BLOB, genre_id INTEGER",
+}
 
 // colInfo is one row of pragma_table_info, the columns invariant
 // checking reads.
@@ -422,18 +426,26 @@ func checkAttributeBags(ctx context.Context, db *sql.DB, tables []string, column
 
 // checkEntityIDs is invariant 6: a non-exempt table's primary key is a
 // BLOB column named id, and no column named id or ending in _id is an
-// INTEGER PRIMARY KEY. It skips genreTables.
+// INTEGER PRIMARY KEY. A table in genreTables has exactly the key listed
+// there instead.
 func checkEntityIDs(tables []string, columns map[string][]colInfo) []string {
 	var out []string
 	for _, t := range tables {
-		if genreTables[t] {
-			continue
-		}
 		var pk []colInfo
 		for _, c := range columns[t] {
 			if c.pk > 0 {
 				pk = append(pk, c)
 			}
+		}
+		if want, ok := genreTables[t]; ok {
+			var key []string
+			for _, c := range pk {
+				key = append(key, c.name+" "+c.typ)
+			}
+			if got := strings.Join(key, ", "); got != want {
+				out = append(out, fmt.Sprintf("invariant 6: table %s is keyed by %q, want %q", t, got, want))
+			}
+			continue
 		}
 		if !invariant6Exempt[t] {
 			if len(pk) != 1 || pk[0].name != "id" || pk[0].typ != "BLOB" {

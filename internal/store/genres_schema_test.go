@@ -8,7 +8,8 @@ import (
 )
 
 // TestGenresSchema proves migration 0026's rules: what each table and
-// the new album column refuse, and that an album's genres go with it.
+// the new album column refuse, that a removed genre's id is never issued
+// again, and that an album's genres go with it.
 // Fixture state: a store at version 25 holding memberStateWorld's albums
 // c1... and c2..., migrated to head, with two genres of its own at ids
 // 9001 and 9002, and album c1... holding the first at position 1.
@@ -60,10 +61,12 @@ func TestGenresSchema(t *testing.T) {
 		{name: "an empty name", query: addGenre + `(9010, '', 'new10', NULL, 1)`, want: "CHECK constraint failed: length(CAST(name AS BLOB))"},
 		{name: "a name of 64 bytes", query: addGenre + `(9010, '` + strings.Repeat("é", 32) + `', 'new10', NULL, 1)`},
 		{name: "a name of 65 bytes", query: addGenre + `(9010, '` + strings.Repeat("é", 32) + `x', 'new10', NULL, 1)`, want: "CHECK constraint failed: length(CAST(name AS BLOB))"},
+		{name: "an empty key", query: addGenre + `(9010, '!!!', '', NULL, 1)`, want: "CHECK constraint failed: name_key != ''"},
 		{name: "a style of a missing row", query: addGenre + `(9010, 'New', 'new10', 9999, 0)`, want: "FOREIGN KEY constraint failed"},
 
 		{name: "a key that leads to a second row", query: addName + `('probe', 9002)`},
 		{name: "one name pair twice", query: addName + `('probe', 9001)`, want: "UNIQUE constraint failed: genre_names.name_key, genre_names.genre_id"},
+		{name: "an empty key that leads to a row", query: addName + `('', 9002)`, want: "CHECK constraint failed: name_key != ''"},
 		{name: "a key that leads to a missing row", query: addName + `('probe', 9999)`, want: "FOREIGN KEY constraint failed"},
 
 		{name: "a position of 9", query: addPick + `(x'c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1', 9002, 9)`},
@@ -94,6 +97,16 @@ func TestGenresSchema(t *testing.T) {
 			}
 			assertErrNames(t, err, tc.want)
 		})
+	}
+
+	if _, err := h.write.ExecContext(ctx, `
+		INSERT INTO genres (name, name_key, ticked) VALUES ('Removed', 'removed', 1);
+		DELETE FROM genres WHERE name_key = 'removed';
+		INSERT INTO genres (name, name_key, ticked) VALUES ('Later', 'later', 1);`); err != nil {
+		t.Fatalf("add, remove, and add a genre: %v", err)
+	}
+	if got, want := queryStrings(t, h.write, `SELECT id FROM genres WHERE name_key = 'later'`), []string{"9004"}; !slices.Equal(got, want) {
+		t.Errorf("the genre added after 9003 was removed has the id %q, want %q", got, want)
 	}
 
 	if _, err := h.write.ExecContext(ctx, `
