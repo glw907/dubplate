@@ -48,6 +48,12 @@ var invariant6Exempt = map[string]bool{
 	"album_notes":         true, // keyed by album_id
 }
 
+// genreTables names the only tables invariant 6 skips whole, because
+// their keys hold an integer id: the genre list and its two joins. A
+// migration ships the genre list with its ids, 1 to 767, so every store
+// gives a genre the same id, and no row's id is made when it is written.
+var genreTables = map[string]bool{"genres": true, "genre_names": true, "album_genres": true}
+
 // colInfo is one row of pragma_table_info, the columns invariant
 // checking reads.
 type colInfo struct {
@@ -416,10 +422,13 @@ func checkAttributeBags(ctx context.Context, db *sql.DB, tables []string, column
 
 // checkEntityIDs is invariant 6: a non-exempt table's primary key is a
 // BLOB column named id, and no column named id or ending in _id is an
-// INTEGER PRIMARY KEY.
+// INTEGER PRIMARY KEY. It skips genreTables.
 func checkEntityIDs(tables []string, columns map[string][]colInfo) []string {
 	var out []string
 	for _, t := range tables {
+		if genreTables[t] {
+			continue
+		}
 		var pk []colInfo
 		for _, c := range columns[t] {
 			if c.pk > 0 {

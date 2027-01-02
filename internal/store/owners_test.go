@@ -91,6 +91,9 @@ var tableOwners = map[string]tableOwner{
 	"migrations": {dir: "internal/store"},
 
 	"member_overrides": {round: "library"},
+	"genres":           {round: "library"},
+	"genre_names":      {round: "library"},
+	"album_genres":     {round: "library"},
 
 	"device_credentials": {round: "playback"},
 }
