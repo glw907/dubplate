@@ -191,9 +191,15 @@ read that fails keeps the last list and says it may be out of date.
     const decide = (decision: Decision, outcome: string) => leaving(ask.submissionId, () => waiting.decide(ask, decision, outcome));
     return {
       release: (release: string) => decide({ move: 'release', release }, WAITING.chose_release(who, name)),
-      unlisted: ({ enteredArtist, enteredAlbum, enteredYear }: UnlistedNames) =>
+      unlisted: ({ enteredArtist, enteredAlbum, enteredYear, enteredKind }: UnlistedNames) =>
         decide(
-          { move: 'unlisted', artist: enteredArtist, album: enteredAlbum, ...(enteredYear !== undefined && { year: enteredYear }) },
+          {
+            move: 'unlisted',
+            artist: enteredArtist,
+            album: enteredAlbum,
+            ...(enteredYear !== undefined && { year: enteredYear }),
+            ...(enteredKind !== undefined && { entered_kind: enteredKind })
+          },
           WAITING.chose_unlisted(who, enteredAlbum.trim())
         ),
       back: (note: string) => decide({ move: 'back', note }, WAITING.chose_back(who, name)),
@@ -316,6 +322,7 @@ read that fails keeps the last list and says it may be out of date.
                   artist={ask.enteredArtist || ask.artist}
                   album={ask.enteredAlbum || ask.album}
                   year={ask.enteredYear}
+                  kind={ask.enteredKind}
                   busy={sending !== undefined}
                   moves={movesFor(ask)}
                   onclose={() => void toggle(row.id)}

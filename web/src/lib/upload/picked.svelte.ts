@@ -4,6 +4,7 @@
  * (deck `drop_hint`). A {@link PickedAlbum} holds the album's files and
  * every answer the page asks about it before upload.
  */
+import type { EnteredKind } from '#lib/api/queue.js';
 import type { Source } from '#lib/api/submissions.js';
 import { albumFromName, extensionOf, trackFromName, withoutExtension } from './names.js';
 
@@ -102,6 +103,8 @@ export class PickedAlbum {
   artist = $state('');
   album = $state('');
   year = $state('');
+  /** The kind of album the member says it is, or undefined until they pick one. */
+  enteredKind = $state<EnteredKind>();
 
   constructor(name: string, container: 'files' | 'zip', picked: PickedFile[]) {
     const files = picked.filter((f) => !isJunk(f.path));

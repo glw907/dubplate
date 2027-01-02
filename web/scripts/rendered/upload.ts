@@ -37,7 +37,7 @@ import {
   WRONG
 } from '../../src/lib/copy/upload.ts';
 import { pageTitle } from '../../src/lib/copy/title.ts';
-import { focused, guardedRow, press, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
+import { captureScene, focused, guardedRow, press, printedFrame, same, showsHeading, type Kit, type PageCapture } from './rows.ts';
 
 /** An iPhone's Safari, as `ios-choose-from-files` presents itself. */
 const IPHONE_UA =
@@ -74,7 +74,31 @@ const flacFile = (name: string, tags?: Record<string, string>): Payload => ({ na
 const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name: READY.heading });
 
 /** Every album row's "Add as" select. */
-const kindSelect = (page: Page) => page.locator('#ready-heading ~ fieldset ul select');
+const kindSelect = (page: Page) => page.locator(`#ready-heading ~ fieldset ul select[aria-label$=": ${READY.addAs}"]`);
+
+/** Where the unlisted forms' captures go, and the widths they are read at. */
+const FORM_DIR = 'rendered-captures/upload';
+const FORM_WIDTHS = [390, 1280];
+
+/** The unlisted form's select of what kind of album it is. */
+const enteredKind = (scope: Page | Locator) => scope.getByLabel(NAMES.kind, { exact: true });
+
+/**
+ * Captures the unlisted form in `scope` as `<name>-<width>`, and reports
+ * whether its kind is the field after its year, starts on Album, and sits
+ * on a page that does not scroll sideways.
+ */
+async function captureForm(page: Page, scope: Page | Locator, name: string, width: number): Promise<{ holds: boolean; detail: string }> {
+  await page.setViewportSize({ width, height: 2000 });
+  await captureScene(page, FORM_DIR, `${name}-${width}`);
+  const next = await scope.getByLabel(/^Year/).evaluate((year) => {
+    const fields = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')];
+    return fields[fields.indexOf(year as HTMLInputElement) + 1]?.labels?.[0]?.textContent.trim();
+  });
+  const shown = await enteredKind(scope).locator('option:checked').innerText();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  return { holds: next === 'Kind' && shown === 'Album' && wide === width, detail: `after the year ${json(next)}, showing ${json(shown)}; ${wide} px wide` };
+}
 
 /** The states a journey ends in, which "Earlier" holds. */
 const EARLIER_STATES = ['accepted', 'admitted', 'rejected', 'cancelled', 'expired'];
@@ -211,6 +235,14 @@ async function dropOn(page: Page, selector: string, files: DropFile[]): Promise<
  */
 async function answer(page: Page, value: string): Promise<void> {
   await page.locator(`input[name="source"][value="${value}"]`).check();
+}
+
+/** Picks one album of loose files and names it as Unlisted music. */
+async function fillUnlisted(page: Page): Promise<void> {
+  await pickLoose(page, 'LKJ Rainbow 81', 12);
+  await kindSelect(page).selectOption('unlisted');
+  await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
+  await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
 }
 
 /** Waits until `locator`'s input holds a non-empty value, the prefill's mark. */
@@ -405,7 +437,7 @@ export async function uploadRows(kit: Kit): Promise<void> {
 
   // One album to Unlisted music, its names prefilled from the tags and
   // then changed: the request and the stored submission carry the
-  // member's literals, the year as a number.
+  // member's literals, the year as a number and the kind as its wire value.
   await guardedRow(kit, 'upload/create-unlisted', async (context) => {
     await holdSends(context);
     const { page, ok, detail } = await openUpload(kit, context);
@@ -416,18 +448,84 @@ export async function uploadRows(kit: Kit): Promise<void> {
     await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
     await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
     await page.getByLabel(/^Year/).fill('1981');
+    await enteredKind(page).selectOption({ label: 'Live' });
     await answer(page, 'own_recording');
     await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
     const [read] = await readBackAndCancel(page, kit, sent);
     const focused = await page.evaluate(() => document.activeElement?.id ?? '');
     const body = sent.bodies[0] ?? {};
-    const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, verdict_unit: 'album' };
+    const want = { route: 'unlisted', source: 'own_recording', entered_artist: 'Linton Kwesi Johnson', entered_album: 'Live at the Rainbow, 1981', entered_year: 1981, entered_kind: 'live', verdict_unit: 'album' };
     const sentOK = matches(body, want);
-    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording' });
+    const storedOK = matches(read, { route: 'unlisted', artist: 'Linton Kwesi Johnson', album: 'Live at the Rainbow, 1981', source: 'own_recording', entered_kind: 'live' });
     return {
       fixture: ok,
       property: sent.bodies.length === 1 && sentOK && storedOK && focused === 'upload-choose',
-      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source })}; focus after on #${focused}`
+      detail: `${detail}; sent ${json(sent.bodies)}; stored ${json(read && { route: read.route, artist: read.artist, album: read.album, source: read.source, entered_kind: read.entered_kind })}; focus after on #${focused}`
+    };
+  });
+
+  // The kind shows Album with nothing picked, and the request and the
+  // stored submission then carry no kind at all.
+  await guardedRow(kit, 'upload/kind-default', async (context) => {
+    await holdSends(context);
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'Linton Kwesi Johnson', ALBUM: 'Rainbow 81' })]);
+    await kindSelect(page).selectOption('unlisted');
+    await filled(page, 'main input[id$="-artist"]');
+    const shown = await enteredKind(page).locator('option:checked').innerText();
+    const offered = await enteredKind(page).locator('option').allInnerTexts();
+    await answer(page, 'own_recording');
+    await page.getByRole('button', { name: READY.uploadOne, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const body = sent.bodies[0] ?? {};
+    return {
+      fixture: ok && body.route === 'unlisted' && read?.route === 'unlisted' && read.album === 'Rainbow 81',
+      property:
+        shown === 'Album' &&
+        offered.join('|') === 'Album|EP|Single|Live|Compilation|Mixtape|DJ mix|Soundtrack|Remixes|Demo|Spoken word' &&
+        sent.bodies.length === 1 &&
+        !('entered_kind' in body) &&
+        read !== undefined &&
+        !('entered_kind' in read),
+      detail: `${detail}; shows ${json(shown)} of ${json(offered)}; sent ${json(sent.bodies)}; stored route ${json(read?.route)}, kind ${json(read?.entered_kind)}`
+    };
+  });
+
+  for (const width of FORM_WIDTHS) {
+    await guardedRow(kit, `upload/unlisted-form-${width}`, async (context) => {
+      const { page, ok, detail } = await openUpload(kit, context);
+      await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'Linton Kwesi Johnson', ALBUM: 'Rainbow 81' })]);
+      await kindSelect(page).selectOption('unlisted');
+      await filled(page, 'main input[id$="-artist"]');
+      const form = await captureForm(page, page, 'unlisted', width);
+      await enteredKind(page).selectOption({ label: 'Compilation' });
+      await captureScene(page, FORM_DIR, `unlisted-kind-${width}`);
+      return { fixture: ok, property: form.holds, detail: `${detail}; ${form.detail}` };
+    });
+  }
+
+  // A kind picked as Unlisted music goes no further once the album turns
+  // into separate tracks: no field shows it and the request leaves it out.
+  await guardedRow(kit, 'upload/kind-not-for-tracks', async (context) => {
+    await holdSends(context);
+    const { page, ok, detail } = await openUpload(kit, context);
+    const sent = createLog(page);
+    await pick(page, [flacFile('01.flac', { ARTIST: 'Desmond Dekker', TITLE: 'Israelites' }), flacFile('02.flac', { ARTIST: 'Toots', TITLE: 'Pressure Drop' })]);
+    await kindSelect(page).selectOption('unlisted');
+    await enteredKind(page).selectOption({ label: 'Live' });
+    const before = await enteredKind(page).count();
+    await kindSelect(page).selectOption('tracks');
+    await filled(page, 'main input[id$="-title-1"]');
+    const drawn = await enteredKind(page).count();
+    await answer(page, 'gift');
+    await page.getByRole('button', { name: `${READY.uploadLead}2${READY.tracks}`, exact: true }).click();
+    const [read] = await readBackAndCancel(page, kit, sent);
+    const body = sent.bodies[0] ?? {};
+    return {
+      fixture: ok && before === 1 && body.verdict_unit === 'track' && read?.verdict_unit === 'track',
+      property: drawn === 0 && sent.bodies.length === 1 && !json(body).includes('entered_kind'),
+      detail: `${detail}; Kind fields ${before} as unlisted, ${drawn} as tracks; sent ${json(sent.bodies)}`
     };
   });
 
@@ -946,12 +1044,16 @@ const readyCaptures: PageCapture[] = [
     return 'loose files and a .zip picked';
   }),
   scene('upload-unlisted', async (page) => {
-    await pickLoose(page, 'LKJ Rainbow 81', 12);
-    await kindSelect(page).selectOption('unlisted');
-    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
-    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await fillUnlisted(page);
     await answer(page, 'bought');
     return 'one album of loose files as Unlisted music';
+  }),
+  scene('upload-unlisted-kind', async (page) => {
+    await fillUnlisted(page);
+    await page.getByLabel(/^Year/).fill('1981');
+    await enteredKind(page).selectOption({ label: 'Compilation' });
+    await answer(page, 'bought');
+    return 'one album as Unlisted music with its kind picked';
   }),
   scene('upload-tracks', async (page) => {
     await pick(
@@ -2418,6 +2520,40 @@ async function verdictRows(kit: Kit): Promise<void> {
       detail: `${detail}; filled ${json([filledArtist, filledAlbum])}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
     };
   });
+
+  // The member's own move carries the kind they pick, after the year, and
+  // the form starts on Album.
+  await guardedRow(kit, 'upload/route-unlisted-kind', async (context) => {
+    const { page, ok, detail, unexpected, posted } = await openJourney(kit, context, {
+      list: 'push-back',
+      moveOn: 'route_unlisted',
+      answers: { route_unlisted: 'to-unlisted' }
+    });
+    const row = rowOf(page, FIXTURE.pushedBack);
+    await decide(row);
+    await pickMove(row, 'It isn’t a published album');
+    const shown = await enteredKind(row).locator('option:checked').innerText();
+    await enteredKind(row).selectOption({ label: 'DJ mix' });
+    await row.getByRole('button', { name: 'Add the album', exact: true }).click();
+    const done = await shows(row, STATUS_LINES.acceptedUnlisted);
+    const want = { submission_id: FIXTURE.pushedBack, entered_artist: 'Lee “Scratch” Perry', entered_album: 'Black Ark Dubplates, Vol. 2', entered_kind: 'dj_mix' };
+    return {
+      fixture: ok && shown === 'Album',
+      property: json(posted.route_unlisted) === json([want]) && done && unexpected.length === 0,
+      detail: `${detail}; starts on ${json(shown)}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
+    };
+  });
+
+  for (const width of FORM_WIDTHS) {
+    await guardedRow(kit, `upload/route-unlisted-form-${width}`, async (context) => {
+      const { page, ok, detail } = await openJourney(kit, context, { list: 'push-back' });
+      const row = rowOf(page, FIXTURE.pushedBack);
+      await decide(row);
+      await pickMove(row, 'It isn’t a published album');
+      const form = await captureForm(page, row, 'route-unlisted', width);
+      return { fixture: ok, property: form.holds, detail: `${detail}; ${form.detail}` };
+    });
+  }
 
   // A refused route names its field: the server's detail lands as that
   // field's line under it, the field reads invalid and is described by

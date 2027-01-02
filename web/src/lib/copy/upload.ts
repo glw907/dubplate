@@ -119,6 +119,25 @@ export const SOURCE_LABELS = {
   other: 'Other'
 };
 
+/**
+ * What kind of album Unlisted music is, keyed by the `entered_kind` the
+ * server stores (`internal/intake/names.go`). The deck has none of these
+ * words, nor the `kind` label in `NAMES`.
+ */
+export const ENTERED_KIND_LABELS = {
+  album: 'Album',
+  ep: 'EP',
+  single: 'Single',
+  live: 'Live',
+  compilation: 'Compilation',
+  mixtape: 'Mixtape',
+  dj_mix: 'DJ mix',
+  soundtrack: 'Soundtrack',
+  remixes: 'Remixes',
+  demo: 'Demo',
+  spoken_word: 'Spoken word'
+};
+
 /** The two name forms (deck `unlisted_*`, `tracks_*`, `f_*`). */
 export const NAMES = {
   unlistedHeading: 'Unlisted music',
@@ -131,6 +150,7 @@ export const NAMES = {
   album: 'Album',
   title: 'Title',
   year: 'Year',
+  kind: 'Kind',
   track: 'Track'
 };
 

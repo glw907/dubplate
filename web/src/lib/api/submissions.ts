@@ -8,7 +8,7 @@
  * server listed.
  */
 import type { Release } from '../release.js';
-import { OUTCOMES } from './queue.js';
+import { OUTCOMES, type EnteredKind } from './queue.js';
 import { releaseOf } from './release.js';
 import { dateOf, isId, isRecord, oneOf, post, serverURL, type Failure, type Result } from './request.js';
 
@@ -37,6 +37,7 @@ export interface NewSubmission {
   enteredArtist?: string;
   enteredAlbum?: string;
   enteredYear?: number;
+  enteredKind?: EnteredKind;
 }
 
 /** What `create_submission` answers: the submission and the id each file uploads under. */
@@ -133,6 +134,7 @@ function wireOf(s: NewSubmission): Record<string, unknown> {
   if (s.enteredArtist !== undefined) body.entered_artist = s.enteredArtist;
   if (s.enteredAlbum !== undefined) body.entered_album = s.enteredAlbum;
   if (s.enteredYear !== undefined) body.entered_year = s.enteredYear;
+  if (s.enteredKind !== undefined) body.entered_kind = s.enteredKind;
   return body;
 }
 
@@ -431,6 +433,7 @@ export interface UnlistedNames {
   enteredArtist: string;
   enteredAlbum: string;
   enteredYear?: number;
+  enteredKind?: EnteredKind;
 }
 
 /** Takes a pushed-back album into Unlisted music under `names`, with no second upload. */
@@ -441,7 +444,8 @@ export function routeUnlisted(submissionId: string, names: UnlistedNames): Promi
       submission_id: submissionId,
       entered_artist: names.enteredArtist,
       entered_album: names.enteredAlbum,
-      ...(names.enteredYear !== undefined && { entered_year: names.enteredYear })
+      ...(names.enteredYear !== undefined && { entered_year: names.enteredYear }),
+      ...(names.enteredKind !== undefined && { entered_kind: names.enteredKind })
     },
     submissionOf
   );

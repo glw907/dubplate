@@ -1,7 +1,7 @@
 <!--
 @component
 The names an album sent to Unlisted music, or as separate tracks,
-goes in under: the unlisted form (artist, album, year) or "Name each
+goes in under: the unlisted form (artist, album, year, kind) or "Name each
 track" (an artist and a title a track). Both fill from the files
 before the member sees them, and the member corrects them. A field's
 error shows under it and joins its description. `label`, when
@@ -9,6 +9,7 @@ given, names the album the form belongs to on a list of several.
 -->
 <script lang="ts">
   import Field from '#lib/components/Field.svelte';
+  import EnteredKindField from '#lib/upload/EnteredKindField.svelte';
   import { NAMES, SOURCE } from '#lib/copy/upload.js';
   import type { FieldErrors } from '#lib/upload/manifest.js';
   import type { PickedAlbum } from '#lib/upload/picked.svelte.js';
@@ -46,10 +47,11 @@ given, names the album the form belongs to on a list of several.
   <fieldset class="fieldset min-w-0 gap-2 p-0 text-sm">
     <legend class="fieldset-legend">{NAMES.unlistedHeading}{#if label}<span class="sr-only">: {label}</span>{/if}</legend>
     <p class="text-sm whitespace-normal opacity-80">{NAMES.unlistedWhat}</p>
-    <div class="grid gap-3 sm:grid-cols-[1fr_1.5fr_6rem]">
+    <div class="grid gap-3 sm:grid-cols-2">
       {@render field('artist', NAMES.artist, album.artist, (v) => (album.artist = v))}
       {@render field('album', NAMES.album, album.album, (v) => (album.album = v))}
       {@render field('year', NAMES.year, album.year, (v) => (album.year = v), { optional: true, numeric: true })}
+      <EnteredKindField id={id('kind')} bind:kind={album.enteredKind} />
     </div>
   </fieldset>
 {:else if album.kind === 'tracks'}

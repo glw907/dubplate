@@ -36,6 +36,7 @@ var renderedWaitingRows = []renderedRow{
 	{id: "waiting/decide-1280", consumptions: 1},
 	{id: "waiting/dropped-1280", consumptions: 1},
 	{id: "waiting/decide-each", consumptions: 1},
+	{id: "waiting/unlisted-kind", consumptions: 1},
 	{id: "waiting/note-required", consumptions: 1},
 	{id: "waiting/reject", consumptions: 1},
 	{id: "waiting/decided-first", consumptions: 1},
