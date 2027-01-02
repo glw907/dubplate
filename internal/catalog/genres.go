@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -88,11 +89,9 @@ func pickGenres(ctx context.Context, tx *store.Tx, names []musicbrainz.GenreCoun
 	// A genre needs half the first genre's votes, and a style a third of
 	// the first style's.
 	genres := topVoted(genreVotes, 2, maxAlbumGenres)
-	for style := range styleVotes {
-		if !slices.Contains(genres, style.genre()) {
-			delete(styleVotes, style)
-		}
-	}
+	maps.DeleteFunc(styleVotes, func(style listedGenre, _ int) bool {
+		return !slices.Contains(genres, style.genre())
+	})
 	var ids []int64
 	for _, g := range slices.Concat(genres, topVoted(styleVotes, 3, maxAlbumStyles)) {
 		ids = append(ids, g.id)
