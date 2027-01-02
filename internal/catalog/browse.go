@@ -98,14 +98,16 @@ func Artists(ctx context.Context, h *store.Handle, v Viewer, folder int64) ([]Ar
 
 // An AlbumView is one album row as browsing shows it. Artist is the
 // album's first credited artist, zero when it credits none, and Duration
-// is in whole seconds. Year is 0 and Genre and MBID are empty where the
-// album has none; Genre is its first track's that carries one.
+// is in whole seconds. Year, Month, and Day are the original release
+// date, or the matched release's own where MusicBrainz gives no original,
+// each 0 where the album has none. Genre, its first track's that carries
+// one, and MBID are empty where it has none.
 type AlbumView struct {
 	ID, Artist          id.ID
 	Title, ArtistName   string
 	SongCount, Duration int
 	Admitted            time.Time
-	Year                int
+	Year, Month, Day    int
 	Genre, MBID         string
 }
 
@@ -116,23 +118,25 @@ const albumColumns = `a.id,
 	a.title, a.artist,
 	(SELECT count(*) FROM tracks t WHERE t.album_id = a.id),
 	(SELECT coalesce(sum((t.samples + t.sample_rate / 2) / nullif(t.sample_rate, 0)), 0) FROM tracks t WHERE t.album_id = a.id),
-	a.admitted_at, coalesce(a.year, 0),
+	a.admitted_at, coalesce(a.year, 0), coalesce(a.month, 0), coalesce(a.day, 0),
 	coalesce((SELECT t.genre FROM tracks t WHERE t.album_id = a.id AND t.genre IS NOT NULL ORDER BY t.disc, t.track LIMIT 1), ''),
 	coalesce(a.mb_release_id, '')`
 
 func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 	var a AlbumView
 	var admitted int64
-	err := rows.Scan(&a.ID, &a.Artist, &a.Title, &a.ArtistName, &a.SongCount, &a.Duration, &admitted, &a.Year, &a.Genre, &a.MBID)
+	err := rows.Scan(&a.ID, &a.Artist, &a.Title, &a.ArtistName, &a.SongCount, &a.Duration, &admitted,
+		&a.Year, &a.Month, &a.Day, &a.Genre, &a.MBID)
 	a.Admitted = store.TimeFromMicros(admitted)
 	return a, err
 }
 
 // ArtistAlbums returns artist and the albums crediting it that v can
-// see, by year and title. An artist only a track v can see credits, as
-// a featured artist is, has no album, so a song's artist id always
-// resolves. An artist nothing v can see credits returns [ErrNotFound],
-// so an artist only hidden music credits is not known.
+// see, by original year and title, those with no year last. An artist
+// only a track v can see credits, as a featured artist is, has no album,
+// so a song's artist id always resolves. An artist nothing v can see
+// credits returns [ErrNotFound], so an artist only hidden music credits
+// is not known.
 func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) (Artist, []AlbumView, error) {
 	artists, err := ArtistsByID(ctx, h, v, []id.ID{artist})
 	if err != nil {
@@ -143,7 +147,7 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 	}
 	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+` FROM albums a
 		WHERE a.id IN (SELECT album_id FROM album_artists WHERE artist_id = ?) AND a.collection_id IN (`+visible+`)
-		ORDER BY coalesce(a.year, 0), a.title_sort_key, a.id`, artist, string(v))
+		ORDER BY coalesce(a.original_year, a.year) NULLS LAST, a.title_sort_key, a.id`, artist, string(v))
 	if err != nil {
 		return Artist{}, nil, fmt.Errorf("read artist %s's albums: %w", artist, err)
 	}

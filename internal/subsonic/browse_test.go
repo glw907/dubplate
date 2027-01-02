@@ -62,8 +62,8 @@ func TestBrowse(t *testing.T) {
 	owlsJSON := r(`"id":"{owls}","name":"Night Owls","coverArt":"{owls}","albumCount":1,"musicBrainzId":"","sortName":"Night Owls"`, ids...)
 	blueJSON := r(`"id":"{blue}","name":"Blue Train","artist":"John Coltrane","artistId":"{coltrane}","coverArt":"{blue}",`+
 		`"songCount":2,"duration":500,"created":"2023-11-14T22:13:20Z","year":1957,"genre":"Jazz","version":"",`+
-		`"genres":[{"name":"Jazz"}],"musicBrainzId":"`+blueTrainMBID+`","discTitles":[],"originalReleaseDate":{},`+
-		`"releaseDate":{"year":1957},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"genres":[{"name":"Jazz"}],"musicBrainzId":"`+blueTrainMBID+`","discTitles":[],"originalReleaseDate":{"year":1957},`+
+		`"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
 		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayArtist":"John Coltrane","explicitStatus":""`, ids...)
 	demoJSON := r(`"id":"{demo}","name":"Demo Tape","artist":"Night Owls","artistId":"{owls}","coverArt":"{demo}",`+
 		`"songCount":1,"duration":61,"created":"2023-11-14T22:15:00Z","version":"","genres":[],"musicBrainzId":"",`+
