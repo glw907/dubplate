@@ -503,6 +503,11 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#529** Record that genre ids are integers, an exception to record 0034 `#improvement` `#infra` *(2027-01-01)*
+  PR #242 (task `genre-seed`, spec docs/specs/2026-12-31-kinds-and-genres.md) keys `genres`, `genre_names`, and
+  `album_genres` by integer ids and exempts the three tables in `internal/store/invariant_test.go`
+  (`genreTables`). No decision record says so, and `genre-list-ops` will read those ids from requests.
+  Placement: trigger `genre-list-ops` is about to launch.
 - [ ] **#520** Describe the total byte limit on upload names `#improvement` `#upload` *(2027-01-01)*
   `maxPathBytes`'s comment (`internal/intake/gate/manifest.go`) doesn't say typed names are left out, and `internal/ops/opshttp/openapi.yaml` states the per-name limit but not the total, so a client author can't tell why a manifest is refused. Found by PR #225.
   Placement: on touch `internal/intake/gate/manifest.go`.
