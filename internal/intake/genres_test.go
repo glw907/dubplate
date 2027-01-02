@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
@@ -27,7 +28,7 @@ func admitWithGenres(t *testing.T, genres string) (*matchedFixture, id.ID) {
 	return f, sub
 }
 
-// genresOf reads the genres and styles of sub's one album, by position.
+// genresOf reads the genres and styles of sub's albums, by position.
 func genresOf(t *testing.T, f *admitFixture, sub id.ID) []string {
 	t.Helper()
 	got, err := store.QueryAll(deadline(t), f.h, func(rows *sql.Rows) (string, error) {
@@ -123,5 +124,110 @@ func TestRecordedRepliesPick(t *testing.T) {
 				t.Errorf("the album's genres = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestUnlistedAlbumTakesFileGenre: an album with no release takes its
+// genre and style from its files' tag, and its tracks keep the tag as it
+// was. Fixture state: two tracks tagged Trip Hop, accepted for Unlisted
+// music.
+func TestUnlistedAlbumTakesFileGenre(t *testing.T) {
+	f := newAdmitFixture(t)
+	sub := f.acceptedUnlisted(t, member(t, f.h), []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...).id
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+
+	if got, want := genresOf(t, f, sub), []string{"1 Electronic", "2 Trip Hop"}; !slices.Equal(got, want) {
+		t.Errorf("the album's genres = %q, want %q", got, want)
+	}
+	tracks := readTracks(t, f, sub)
+	if len(tracks) != 2 {
+		t.Fatalf("%d track rows, want 2", len(tracks))
+	}
+	for i, tr := range tracks {
+		if tr.genre.String != "Trip Hop" {
+			t.Errorf("track %d's genre = %q, want Trip Hop", i, tr.genre.String)
+		}
+	}
+}
+
+// TestSeparateTracksTakeFileGenre: each one-track album of a
+// separate-tracks upload takes its genre and style from its own file's
+// tag. Fixture state: two tracks tagged Trip Hop, accepted as separate
+// tracks.
+func TestSeparateTracksTakeFileGenre(t *testing.T) {
+	f := newAdmitFixture(t)
+	sub := f.acceptedTracks(t, member(t, f.h), []string{"Mysterons", "Sour Times"}, meteredAlbum(t)...).id
+	if n := f.admitAll(t); n != 1 {
+		t.Fatalf("admitter took %d submissions, want 1", n)
+	}
+
+	want := []string{"1 Electronic", "1 Electronic", "2 Trip Hop", "2 Trip Hop"}
+	if got := genresOf(t, f, sub); !slices.Equal(got, want) {
+		t.Errorf("the genres of the two albums = %q, want %q", got, want)
+	}
+}
+
+// TestRepairRefillsGenres: an album given another release takes that
+// release's genre names, and the genres they lead to in place of its
+// own. Fixture state: Mara's two-track album with the names, genres, and
+// style of an earlier release, and Super Ape voted dub and reggae.
+//
+// Mutation: keep-old-rows, the repair leaves the album's genre rows.
+func TestRepairRefillsGenres(t *testing.T) {
+	m := newMoving(t)
+	release := strings.NewReplacer(
+		`"id": "rg-1"`, `"id": "rg-1", "genres": [{"name": "dub", "count": 7}, {"name": "reggae", "count": 2}]`,
+		`"artist": {"id": "artist-1"`, `"artist": {"id": "artist-1", "genres": [{"name": "rock", "count": 4}]`,
+	).Replace(datedRelease(superApe, superApeArtist, "Super Ape", 372, "Zion's Blood", "Croaking Lizard"))
+	m.serveFrom(t, newMBFake(t, &mbFake{releases: map[string]string{superApe: release}}))
+	sub, album := m.album(t, 1, dummyRelease)
+	m.exec(t, `UPDATE albums SET mb_genres = '{"album":[{"name":"bossa nova","count":3}],"artist":[]}' WHERE id = ?`, album)
+	m.exec(t, `INSERT INTO album_genres (album_id, genre_id, position)
+		SELECT ?, id, CASE name WHEN 'Jazz' THEN 1 ELSE 2 END FROM genres WHERE name IN ('Jazz', 'Bossa Nova')`, album)
+	if got, want := genresOf(t, m.admitFixture, sub), []string{"1 Jazz", "2 Bossa Nova"}; !slices.Equal(got, want) {
+		t.Fatalf("fixture genres = %q, want %q", got, want)
+	}
+
+	m.mustChange(t, album)
+	m.pass(t)
+
+	assertRepairState(t, m, album, "release done")
+	var names string
+	if err := m.h.QueryRow(deadline(t), `SELECT mb_genres FROM albums WHERE id = ?`, album).Scan(&names); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"album":[{"name":"dub","count":7},{"name":"reggae","count":2}],"artist":[{"name":"rock","count":4}]}`; names != want {
+		t.Errorf("mb_genres = %s, want %s", names, want)
+	}
+	if got, want := genresOf(t, m.admitFixture, sub), []string{"1 Reggae", "2 Dub"}; !slices.Equal(got, want) {
+		t.Errorf("the repaired album's genres = %q, want %q", got, want)
+	}
+}
+
+// TestRepairBreaksTieByNewOrder: a release that reorders an album's
+// tracks also changes which of two equally common tags comes first.
+// Fixture state: an album whose first track is tagged Rock and second
+// Jazz, and a waiting change to a release with no genre names, its pairs
+// swapped.
+//
+// Mutation: old-order, the genres are picked before the tracks are
+// renumbered.
+func TestRepairBreaksTieByNewOrder(t *testing.T) {
+	m := newMoving(t)
+	m.serveSuperApe(t, "Zion's Blood", "Croaking Lizard")
+	sub, album := m.album(t, 1, "")
+	m.exec(t, `UPDATE tracks SET genre = CASE track WHEN 1 THEN 'Rock' ELSE 'Jazz' END WHERE album_id = ?`, album)
+	m.mustChange(t, album)
+	m.exec(t, `UPDATE album_repairs SET release_candidate = json_set(release_candidate,
+		'$.pairs[0].track', json_extract(release_candidate, '$.pairs[1].track'),
+		'$.pairs[1].track', json_extract(release_candidate, '$.pairs[0].track')) WHERE state = 'waiting'`)
+
+	m.pass(t)
+
+	assertRepairState(t, m, album, "release done")
+	if got, want := genresOf(t, m.admitFixture, sub), []string{"1 Jazz"}; !slices.Equal(got, want) {
+		t.Errorf("the repaired album's genres = %q, want %q", got, want)
 	}
 }

@@ -360,7 +360,7 @@ func (a album) add(ctx context.Context, tx *store.Tx, coll id.ID, owner identity
 			return err
 		}
 	}
-	return nil
+	return catalog.FillGenres(ctx, tx, ca.ID)
 }
 
 // key returns the album's 32-byte key. The gate keys an album by its

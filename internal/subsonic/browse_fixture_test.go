@@ -174,6 +174,9 @@ func openLibrary(t *testing.T) *library {
 					return err
 				}
 			}
+			if err := catalog.FillGenres(ctx, tx, a.album.ID); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

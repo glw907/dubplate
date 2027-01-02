@@ -96,13 +96,16 @@ type factsFixture struct {
 	tags     tagio.TagSet
 	unit     string
 	expected map[string]any
+	// genres are the album's genres and styles by position, where the
+	// fact in expected is the first alone.
+	genres []string
 }
 
 // TestAdmissionFacts is generated from admissionFacts: each fact must
 // have a literal in each fixture below, and each admitted fixture must
 // hold it. Fixture states: an unlisted album of one track, admitted at
 // 1700000000000000 by a member with a store link, its track measured and
-// its album measured, its file arriving with a genre, a comment, and a
+// its album measured, its file arriving with the genre Trip Hop, a comment, and a
 // stale release id, and its files carrying a kept cover; and one track of a separate-tracks upload, admitted
 // at 1700000000000000 as an album of its own under the upload's Tracks
 // directory, with no year, no store link, and its track's level as the
@@ -173,8 +176,9 @@ func TestAdmissionFacts(t *testing.T) {
 
 	fixtures := []factsFixture{
 		{
-			name: "unlisted album",
-			unit: "album",
+			name:   "unlisted album",
+			unit:   "album",
+			genres: []string{"Electronic", "Trip Hop"},
 			album: Album{
 				ID: id.ID{0xa1}, Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
 				Source: "bought", StoreURL: "https://shop.example.invalid/dummy",
@@ -235,7 +239,7 @@ func TestAdmissionFacts(t *testing.T) {
 				"tag.r128_album_gain":        nil,
 				"tracks.genre":               "Trip Hop",
 				"albums.mb_genres":           nil,
-				"album_genres.genre_id":      nil,
+				"album_genres.genre_id":      int64(5),
 				"albums.user_id":             owner,
 				"albums.source":              "bought",
 				"albums.store_url":           "https://shop.example.invalid/dummy",
@@ -371,8 +375,9 @@ func TestAdmissionFacts(t *testing.T) {
 			},
 		},
 		{
-			name: "matched multi-disc album",
-			unit: "album",
+			name:   "matched multi-disc album",
+			unit:   "album",
+			genres: []string{"Rock", "Heavy Metal", "Metal"},
 			album: Album{
 				ID: id.ID{0xa3}, Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
 				Source: "bought", AlbumKey: bytes.Repeat([]byte{0x77}, 32), RelDir: "Probe Band/Two Sides",
@@ -692,13 +697,19 @@ func TestAdmissionFacts(t *testing.T) {
 				if err := AddAlbum(ctx, tx, fx.album, 1700000000000000); err != nil {
 					return err
 				}
-				return AddTrack(ctx, tx, fx.album, fx.track)
+				if err := AddTrack(ctx, tx, fx.album, fx.track); err != nil {
+					return err
+				}
+				return FillGenres(ctx, tx, fx.album.ID)
 			})
 			if err != nil {
 				t.Fatalf("admit the fixture: %v", err)
 			}
 			if got := readColumn(t, h, `SELECT unit FROM albums WHERE id = ?`, fx.album.ID); got != fx.unit {
 				t.Errorf("albums.unit = %#v, want %q", got, fx.unit)
+			}
+			if got := albumGenres(t, h, fx.album.ID); !slices.Equal(got, fx.genres) {
+				t.Errorf("the album's genres = %q, want %q", got, fx.genres)
 			}
 			tagValues := tagMap(t, fx.tags)
 			for _, fact := range admissionFacts {
