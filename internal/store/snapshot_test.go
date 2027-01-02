@@ -614,5 +614,5 @@ func TestCopyInto_ExactVersion(t *testing.T) {
 	precreateFile(t, staged)
 
 	err = copyInto(context.Background(), db, staged, openBusy, binaryHead)
-	assertErrNames(t, err, staged, "copy at version 24, want 25")
+	assertErrNames(t, err, staged, "copy at version 25, want 26")
 }

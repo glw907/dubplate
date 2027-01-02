@@ -48,6 +48,16 @@ var invariant6Exempt = map[string]bool{
 	"album_notes":         true, // keyed by album_id
 }
 
+// genreTables holds the exact key of each table invariant 6 lets hold an
+// integer id: the genre list and its two joins. A migration ships the
+// list with its ids, 1 to 767, so a genre it ships has the same id in
+// every store.
+var genreTables = map[string]string{
+	"genres":       "id INTEGER",
+	"genre_names":  "name_key TEXT, genre_id INTEGER",
+	"album_genres": "album_id BLOB, genre_id INTEGER",
+}
+
 // colInfo is one row of pragma_table_info, the columns invariant
 // checking reads.
 type colInfo struct {
@@ -416,7 +426,8 @@ func checkAttributeBags(ctx context.Context, db *sql.DB, tables []string, column
 
 // checkEntityIDs is invariant 6: a non-exempt table's primary key is a
 // BLOB column named id, and no column named id or ending in _id is an
-// INTEGER PRIMARY KEY.
+// INTEGER PRIMARY KEY. A table in genreTables has exactly the key listed
+// there instead.
 func checkEntityIDs(tables []string, columns map[string][]colInfo) []string {
 	var out []string
 	for _, t := range tables {
@@ -425,6 +436,16 @@ func checkEntityIDs(tables []string, columns map[string][]colInfo) []string {
 			if c.pk > 0 {
 				pk = append(pk, c)
 			}
+		}
+		if want, ok := genreTables[t]; ok {
+			var key []string
+			for _, c := range pk {
+				key = append(key, c.name+" "+c.typ)
+			}
+			if got := strings.Join(key, ", "); got != want {
+				out = append(out, fmt.Sprintf("invariant 6: table %s is keyed by %q, want %q", t, got, want))
+			}
+			continue
 		}
 		if !invariant6Exempt[t] {
 			if len(pk) != 1 || pk[0].name != "id" || pk[0].typ != "BLOB" {

@@ -13,6 +13,7 @@ require (
 	golang.org/x/exp v0.0.0-20261217223541-e6460879a3b2
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0
 	modernc.org/sqlite v1.64.0
 )
@@ -35,7 +36,6 @@ require (
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261217152927-47859753eba0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.54.0 // indirect
 	golang.org/x/vuln v1.11.0 // indirect
 	modernc.org/libc v1.83.2 // indirect

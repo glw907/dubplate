@@ -45,6 +45,7 @@ var migrationTables = map[int][]string{
 		"playlists", "now_playing", "plays", "ratings", "stars",
 	},
 	24: {"album_repairs", "queue_items"},
+	26: {"album_genres", "genre_names", "genres"},
 }
 
 // migrationUndo names, per migration file's version, the statements
@@ -101,6 +102,7 @@ var migrationUndo = map[int][]string{
 	// share.
 	22: {"ALTER TABLE shares ADD COLUMN token BLOB NOT NULL DEFAULT x'00000000000000000000000000000000' CHECK (length(token) = 16)"},
 	23: {"DROP TRIGGER users_removal_ends_access"},
+	26: {"ALTER TABLE albums DROP COLUMN mb_genres"},
 	25: {
 		"ALTER TABLE albums DROP COLUMN kind", "ALTER TABLE albums DROP COLUMN other_kinds",
 		"ALTER TABLE albums DROP COLUMN compilation", "ALTER TABLE albums DROP COLUMN disc_titles",
