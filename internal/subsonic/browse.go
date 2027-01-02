@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -231,12 +232,23 @@ func credits(cs []catalog.CreditedArtist) []artistRef {
 	return out
 }
 
-// genresOf is the genres list for a single genre name, empty for none.
-func genresOf(name string) []itemGenre {
-	if name == "" {
-		return []itemGenre{}
+// wireGenre is a genre's name as apps receive it, each comma a space and
+// each run of spaces one, since Symfonium splits a name at a comma.
+func wireGenre(name string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(name, ",", " ")), " ")
+}
+
+// wireGenres are names as apps receive them: the first as the one genre,
+// empty for none, and all of them as the genres list.
+func wireGenres(names []string) (string, []itemGenre) {
+	list := make([]itemGenre, len(names))
+	for i, name := range names {
+		list[i] = itemGenre{Name: wireGenre(name)}
 	}
-	return []itemGenre{{Name: name}}
+	if len(list) == 0 {
+		return "", list
+	}
+	return list[0].Name, list
 }
 
 type index struct {
@@ -359,10 +371,11 @@ func wireAlbum(a catalog.AlbumView) album {
 	if a.Year != 0 {
 		original = itemDate{Year: a.Year, Month: a.Month, Day: a.Day}
 	}
+	genre, genres := wireGenres(a.Genres)
 	return album{
 		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
-		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
+		Year: a.Year, Genre: genre, Genres: genres, MusicBrainzID: a.MBID,
 		DiscTitles: discTitlesOf(a.DiscTitles), OriginalReleaseDate: original, ReleaseTypes: releaseTypesOf(a),
 		IsCompilation: a.Compilation, RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
 		DisplayArtist: a.ArtistName, item: a.ID,
@@ -449,9 +462,9 @@ type childAdditions struct {
 	Movements       []movement    `json:"movements" xml:"movements"`
 }
 
-func newChildAdditions(genre, displayArtist string) childAdditions {
+func newChildAdditions(genres []itemGenre, displayArtist string) childAdditions {
 	return childAdditions{
-		ISRC: []string{}, Genres: genresOf(genre), Moods: []string{}, DisplayArtist: displayArtist,
+		ISRC: []string{}, Genres: genres, Moods: []string{}, DisplayArtist: displayArtist,
 		Contributors: []contributor{}, Groupings: []string{}, Works: []work{}, Movements: []movement{},
 	}
 }
@@ -476,16 +489,17 @@ func contentType(suffix string) string {
 
 func wireSong(s catalog.SongView) song {
 	album := s.Album.String()
+	genre, genres := wireGenres(s.Genres)
 	return song{
 		ID: s.ID.String(), Parent: album, Title: s.Title, Album: s.AlbumTitle, Artist: s.ArtistName,
-		Track: s.Track, Year: s.Year, Genre: s.Genre, CoverArt: album, Size: s.Size,
+		Track: s.Track, Year: s.Year, Genre: genre, CoverArt: album, Size: s.Size,
 		ContentType: contentType(s.Suffix), Suffix: s.Suffix,
 		Duration: s.Duration, BitRate: s.BitRate, BitDepth: s.BitDepth, SamplingRate: s.SampleRate,
 		ChannelCount: s.Channels, DiscNumber: s.Disc, Created: wireTime(s.Admitted), AlbumID: album,
 		ArtistID: wireID(s.Artist), Type: "music", MediaType: "song", MusicBrainzID: s.MBID,
 		Artists: credits(s.Credits), AlbumArtists: artistRefs(s.AlbumArtist, s.AlbumArtistName),
 		DisplayAlbumArtist: s.AlbumArtistName,
-		childAdditions:     newChildAdditions(s.Genre, s.ArtistName),
+		childAdditions:     newChildAdditions(genres, s.ArtistName),
 		item:               s.ID,
 	}
 }
@@ -552,7 +566,7 @@ func getGenres(c *call) {
 	}
 	out := genres{Genre: []genre{}}
 	for _, g := range list {
-		out.Genre = append(out.Genre, genre{Value: g.Name, SongCount: g.SongCount, AlbumCount: g.AlbumCount})
+		out.Genre = append(out.Genre, genre{Value: wireGenre(g.Name), SongCount: g.SongCount, AlbumCount: g.AlbumCount})
 	}
 	c.reply(opensubsonic.Payload{Name: "genres", Value: out})
 }

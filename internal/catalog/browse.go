@@ -100,22 +100,33 @@ func Artists(ctx context.Context, h *store.Handle, v Viewer, folder int64) ([]Ar
 // album's first credited artist, zero when it credits none, and Duration
 // is in whole seconds. Year, Month, and Day are the original release
 // date, or the matched release's own where MusicBrainz gives no original,
-// each 0 where the album has none. Genre, its first track's that carries
-// one, and MBID are empty where it has none. Kind is the main
-// kind as the row stores it, and OtherKinds the rest in the order they
-// are shown. Compilation reports a release credited to Various Artists.
+// each 0 where the album has none. Genres are the names of its genres, the
+// main one first, then of its ticked styles, and MBID is empty for an
+// album with no release. Kind is the main kind as the row stores it, and
+// OtherKinds the rest in the order they are shown. Compilation reports a
+// release credited to Various Artists.
 type AlbumView struct {
 	ID, Artist          id.ID
 	Title, ArtistName   string
 	SongCount, Duration int
 	Admitted            time.Time
 	Year, Month, Day    int
-	Genre, MBID         string
-	Kind                string
+	Genres              []string
+	MBID, Kind          string
 	OtherKinds          []string
 	Compilation         bool
 	DiscTitles          []DiscTitle
 }
+
+// shownGenres joins albums to the genres g they show: every genre, which
+// is always ticked, and each style an admin has ticked. An album stores
+// its unticked styles too, so a read for an app goes through this join.
+const shownGenres = `album_genres ag JOIN genres g ON g.id = ag.genre_id AND g.ticked = 1`
+
+// genresJSON is the JSON array of the names of the genres album a shows,
+// in the order it stores them.
+const genresJSON = `(SELECT json_group_array(g.name ORDER BY ag.position)
+		FROM ` + shownGenres + ` WHERE ag.album_id = a.id)`
 
 // albumColumns are an AlbumView's columns over albums a. A track's
 // length in seconds rounds half up, as [SongView]'s Duration does.
@@ -125,17 +136,19 @@ const albumColumns = `a.id,
 	(SELECT count(*) FROM tracks t WHERE t.album_id = a.id),
 	(SELECT coalesce(sum((t.samples + t.sample_rate / 2) / nullif(t.sample_rate, 0)), 0) FROM tracks t WHERE t.album_id = a.id),
 	a.admitted_at, coalesce(a.year, 0), coalesce(a.month, 0), coalesce(a.day, 0),
-	coalesce((SELECT t.genre FROM tracks t WHERE t.album_id = a.id AND t.genre IS NOT NULL ORDER BY t.disc, t.track LIMIT 1), ''),
-	coalesce(a.mb_release_id, ''), a.kind, a.other_kinds, a.compilation, a.disc_titles`
+	` + genresJSON + `, coalesce(a.mb_release_id, ''), a.kind, a.other_kinds, a.compilation, a.disc_titles`
 
 func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 	var a AlbumView
 	var admitted int64
-	var others, discs string
+	var genres, others, discs string
 	err := rows.Scan(&a.ID, &a.Artist, &a.Title, &a.ArtistName, &a.SongCount, &a.Duration, &admitted,
-		&a.Year, &a.Month, &a.Day, &a.Genre, &a.MBID, &a.Kind, &others, &a.Compilation, &discs)
+		&a.Year, &a.Month, &a.Day, &genres, &a.MBID, &a.Kind, &others, &a.Compilation, &discs)
 	if err != nil {
 		return a, err
+	}
+	if err := json.Unmarshal([]byte(genres), &a.Genres); err != nil {
+		return a, fmt.Errorf("decode album %s's genres: %w", a.ID, err)
 	}
 	if err := json.Unmarshal([]byte(others), &a.OtherKinds); err != nil {
 		return a, fmt.Errorf("decode album %s's other kinds: %w", a.ID, err)
@@ -179,16 +192,16 @@ func ArtistAlbums(ctx context.Context, h *store.Handle, v Viewer, artist id.ID) 
 // credits none, and Artist is the first of them, zero when there is none.
 // AlbumArtist is the album's first credited artist, zero when it credits
 // none, and AlbumArtistName the album's artist as its tags name it.
-// Duration is in whole seconds, rounded half up, and BitRate in kilobits
-// a second over the whole file. Suffix is the file's extension,
-// lowercase, with no dot.
+// Genres are the album's, as an [AlbumView] has them. Duration is in
+// whole seconds, rounded half up, and BitRate in kilobits a second over
+// the whole file. Suffix is the file's extension, lowercase, with no dot.
 type SongView struct {
 	ID, Album, Artist, AlbumArtist id.ID
 	Title, AlbumTitle, ArtistName  string
 	AlbumArtistName                string
 	Credits                        []CreditedArtist
 	Track, Disc, Year              int
-	Genre                          string
+	Genres                         []string
 	Size                           int64
 	Suffix                         string
 	Duration, BitRate              int
@@ -207,7 +220,7 @@ type CreditedArtist struct {
 // The last is the credits, a JSON array of CreditedArtist.
 const songColumns = `t.id, t.album_id,
 	coalesce((SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
-	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), coalesce(t.genre, ''), t.size, t.rel_path,
+	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), ` + genresJSON + `, t.size, t.rel_path,
 	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, ''),
 	coalesce(nullif((SELECT json_group_array(json_object('id', lower(hex(ar.id)), 'name', ar.name) ORDER BY ta.position)
 			FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id WHERE ta.track_id = t.id), '[]'),
@@ -219,12 +232,15 @@ func scanSong(rows interface{ Scan(dest ...any) error }) (SongView, error) {
 	var s SongView
 	var rel []byte
 	var samples, admitted int64
-	var credits string
+	var genres, credits string
 	err := rows.Scan(&s.ID, &s.Album, &s.AlbumArtist, &s.Title, &s.AlbumTitle, &s.ArtistName,
 		&s.AlbumArtistName, &s.Track, &s.Disc, &s.Year,
-		&s.Genre, &s.Size, &rel, &samples, &s.BitDepth, &s.SampleRate, &s.Channels, &admitted, &s.MBID, &credits)
+		&genres, &s.Size, &rel, &samples, &s.BitDepth, &s.SampleRate, &s.Channels, &admitted, &s.MBID, &credits)
 	if err != nil {
 		return s, err
+	}
+	if err := json.Unmarshal([]byte(genres), &s.Genres); err != nil {
+		return s, fmt.Errorf("decode track %s's genres: %w", s.ID, err)
 	}
 	if err := json.Unmarshal([]byte(credits), &s.Credits); err != nil {
 		return s, fmt.Errorf("decode track %s's credits: %w", s.ID, err)
@@ -272,20 +288,22 @@ func ReadSong(ctx context.Context, h *store.Handle, v Viewer, track id.ID) (Song
 	return songs[0], nil
 }
 
-// A Genre is one genre tag the tracks v can see carry, with the count
-// of those tracks and of their albums.
+// A Genre is one genre or ticked style that an album v can see has, with
+// the count of those albums and of their tracks.
 type Genre struct {
 	Name                  string
 	SongCount, AlbumCount int
 }
 
-// Genres returns the genres of the tracks v can see, by name.
+// Genres returns the genres and ticked styles of the albums v can see,
+// by name.
 func Genres(ctx context.Context, h *store.Handle, v Viewer) ([]Genre, error) {
 	genres, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (Genre, error) {
 		var g Genre
 		return g, rows.Scan(&g.Name, &g.SongCount, &g.AlbumCount)
-	}, `SELECT genre, count(*), count(DISTINCT album_id) FROM tracks
-		WHERE genre IS NOT NULL AND collection_id IN (`+visible+`) GROUP BY genre ORDER BY genre`, string(v))
+	}, `SELECT g.name, sum((SELECT count(*) FROM tracks t WHERE t.album_id = a.id)), count(*)
+		FROM `+shownGenres+` JOIN albums a ON a.id = ag.album_id
+		WHERE a.collection_id IN (`+visible+`) GROUP BY g.id ORDER BY g.name`, string(v))
 	if err != nil {
 		return nil, fmt.Errorf("read genres: %w", err)
 	}

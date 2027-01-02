@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/glw907/dubplate/internal/catalog"
+	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
@@ -36,53 +37,77 @@ func openListsLibrary(t *testing.T) *listsLibrary {
 		abbeyRoad:   mustID("a0000000000000000000000000000005"),
 		loveSupreme: mustID("a0000000000000000000000000000006"),
 	}
-	other := mustID("e0000000000000000000000000000002")
-	libraryColl := mustID("c0000000000000000000000000000001")
 	year := func(y int) *int { return &y }
-	albums := []struct {
-		id                         id.ID
-		title, artist, artistSort  string
-		year                       *int
-		at                         int64
-		trackTitle, genre, relPath string
-		credits                    []catalog.Credit
-	}{
-		{l.kindOfBlue, "Kind of Blue", "Miles Davis", "", year(1959), 1700000050000000, "So What", "Jazz", "Miles Davis/Kind of Blue/01 So What.flac", nil},
-		{l.abbeyRoad, "Abbey Road", "The Beatles", "Beatles, The", year(1969), 1700000150000000, "Come Together", "Rock", "The Beatles/Abbey Road/01 Come Together.flac", nil},
-		{l.loveSupreme, "A Love Supreme", "John Coltrane", "", year(1965), 1700000300000000, "Acknowledgement", "Jazz", "John Coltrane/A Love Supreme/01 Acknowledgement.flac",
-			[]catalog.Credit{{MBID: coltraneMBID, Name: "John Coltrane", SortName: "Coltrane, John", SortKey: "coltrane, john"}}},
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	err := l.h.Update(ctx, func(ctx context.Context, tx *store.Tx) error {
-		for i, a := range albums {
+	l.plant(t, []plantedAlbum{
+		{id: l.kindOfBlue, shelf: 1, title: "Kind of Blue", artist: "Miles Davis", year: year(1959), at: 1700000050000000,
+			tracks: []plantedTrack{{"So What", "Jazz"}}},
+		{id: l.abbeyRoad, shelf: 1, title: "Abbey Road", artist: "The Beatles", artistSort: "Beatles, The", year: year(1969),
+			at: 1700000150000000, tracks: []plantedTrack{{"Come Together", "Rock"}}},
+		{id: l.loveSupreme, shelf: 1, title: "A Love Supreme", artist: "John Coltrane", year: year(1965), at: 1700000300000000,
+			credits: []catalog.Credit{{MBID: coltraneMBID, Name: "John Coltrane", SortName: "Coltrane, John", SortKey: "coltrane, john"}},
+			tracks:  []plantedTrack{{"Acknowledgement", "Jazz"}}},
+	})
+	return l
+}
+
+// A plantedAlbum is an album of other's that plant admits. shelf is the
+// wire id of its collection, 1 for the group Library or 3 for other's
+// private shelf, and genres are the names MusicBrainz gives it, nil for
+// an album with no release.
+type plantedAlbum struct {
+	id                        id.ID
+	shelf                     byte
+	title, artist, artistSort string
+	year                      *int
+	at                        int64
+	credits                   []catalog.Credit
+	genres                    *musicbrainz.Genres
+	tracks                    []plantedTrack
+}
+
+// A plantedTrack is one file of a plantedAlbum, with its genre tag.
+type plantedTrack struct{ title, genre string }
+
+// plant adds albums to l as admission does.
+func (l *library) plant(t *testing.T, albums []plantedAlbum) {
+	t.Helper()
+	other := mustID("e0000000000000000000000000000002")
+	err := l.h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+		for _, a := range albums {
+			coll := mustID("c0000000000000000000000000000000")
+			coll[len(coll)-1] = a.shelf
 			sub := id.New()
 			if _, err := tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
 				source, declared_bytes, reserved_bytes, created_at, updated_at)
-				VALUES (?, ?, ?, 'album', 'files', 'admitted', 'bought', 1, 0, 1, 1)`, sub, other, libraryColl); err != nil {
+				VALUES (?, ?, ?, 'album', 'files', 'admitted', 'bought', 1, 0, 1, 1)`, sub, other, coll); err != nil {
 				return err
 			}
-			al := catalog.Album{ID: a.id, Collection: libraryColl, User: identity.UserID(other[:]), Submission: sub,
+			al := catalog.Album{ID: a.id, Collection: coll, User: identity.UserID(other[:]), Submission: sub,
 				Source: "bought", Title: a.title, Artist: a.artist, Year: a.year, DiscTotal: 1, Artists: a.credits,
-				RelDir: a.artist + "/" + a.title, AlbumKey: bytes.Repeat([]byte{byte(0x40 + i)}, 32),
+				Genres: a.genres, RelDir: a.artist + "/" + a.title, AlbumKey: bytes.Repeat(a.id[:], 2),
 				TitleSortKey: catalog.SortKey(a.title, "", nil), ArtistSortKey: catalog.SortKey(a.artist, a.artistSort, nil)}
 			if err := catalog.AddAlbum(ctx, tx, al, a.at); err != nil {
 				return err
 			}
-			tr := catalog.Track{ID: id.New(), RelPath: a.relPath, Disc: 1, Track: 1, Title: a.trackTitle, Artist: a.artist,
-				Genre: a.genre, Size: 1000, SampleRate: 44100, BitsPerSample: 16, Channels: 2, Samples: 44100,
-				TitleSortKey: catalog.SortKey(a.trackTitle, "", nil), AudioKey: bytes.Repeat([]byte{byte(0x40 + i)}, 16),
-				FileHash: bytes.Repeat([]byte{byte(0x40 + i)}, 32)}
-			if err := catalog.AddTrack(ctx, tx, al, tr); err != nil {
+			for i, tr := range a.tracks {
+				key := id.New()
+				if err := catalog.AddTrack(ctx, tx, al, catalog.Track{ID: id.New(),
+					RelPath: fmt.Sprintf("%s/%02d %s.flac", al.RelDir, i+1, tr.title), Disc: 1, Track: i + 1,
+					Title: tr.title, Artist: a.artist, Genre: tr.genre, Size: 1000, SampleRate: 44100, BitsPerSample: 16,
+					Channels: 2, Samples: 44100, TitleSortKey: catalog.SortKey(tr.title, "", nil),
+					AudioKey: key[:], FileHash: bytes.Repeat(key[:], 2)}); err != nil {
+					return err
+				}
+			}
+			if err := catalog.FillGenres(ctx, tx, a.id); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("plant the lists library: %v", err)
+		t.Fatalf("plant albums: %v", err)
 	}
-	return l
 }
 
 // titles decodes a JSON answer and returns the title of each entry of
