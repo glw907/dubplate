@@ -212,7 +212,7 @@ func TestNewMount_Refusals(t *testing.T) {
 	}
 	log := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 	admin, subs, pics, pass, vol := &fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeVolume{}
-	lists, notes, queue, repairs := &fakePlaylists{}, &fakeNotes{}, &fakeQueue{}, &fakeRepairs{}
+	lists, notes, queue, repairs, genres := &fakePlaylists{}, &fakeNotes{}, &fakeQueue{}, &fakeRepairs{}, &fakeGenres{}
 	prefix := testPrefix(t)
 	for _, tt := range []struct {
 		name string
@@ -220,46 +220,49 @@ func TestNewMount_Refusals(t *testing.T) {
 		want string
 	}{
 		{"nil verifier", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, prefix, nil, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, nil, log)
 		}, "verifier is nil"},
 		{"nil admin seam", func() (http.Handler, error) {
-			return NewMount(nil, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(nil, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "admin operations are nil"},
 		{"nil submission seam", func() (http.Handler, error) {
-			return NewMount(admin, nil, pics, pass, pass, vol, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, nil, pics, pass, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "submission operations are nil"},
 		{"nil picture seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, nil, pass, pass, vol, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, nil, pass, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "picture operations are nil"},
 		{"nil app password seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, nil, pass, vol, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, nil, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "app password operations are nil"},
 		{"nil app password admin seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, nil, vol, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, nil, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "app password admin operations are nil"},
 		{"nil volume seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, nil, lists, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, nil, lists, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "volume operations are nil"},
 		{"nil playlist seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, nil, notes, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, nil, notes, notes, queue, repairs, genres, prefix, verify, log)
 		}, "playlist operations are nil"},
 		{"nil caller seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, nil, notes, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, nil, notes, queue, repairs, genres, prefix, verify, log)
 		}, "caller operations are nil"},
 		{"nil album note seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, nil, queue, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, nil, queue, repairs, genres, prefix, verify, log)
 		}, "album note operations are nil"},
 		{"nil queue seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, nil, repairs, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, nil, repairs, genres, prefix, verify, log)
 		}, "queue operations are nil"},
 		{"nil repair seam", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, nil, prefix, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, nil, genres, prefix, verify, log)
 		}, "repair operations are nil"},
+		{"nil genre seam", func() (http.Handler, error) {
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, nil, prefix, verify, log)
+		}, "genre operations are nil"},
 		{"nil logger", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, prefix, verify, nil)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, genres, prefix, verify, nil)
 		}, "logger is nil"},
 		{"the zero prefix", func() (http.Handler, error) {
-			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, serve.Prefix{}, verify, log)
+			return NewMount(admin, subs, pics, pass, pass, vol, lists, notes, notes, queue, repairs, genres, serve.Prefix{}, verify, log)
 		}, "zero Prefix"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

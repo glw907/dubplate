@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
 	"github.com/glw907/dubplate/internal/id"
 	"github.com/glw907/dubplate/internal/identity"
+	"github.com/glw907/dubplate/internal/ops"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -21,6 +23,7 @@ import (
 // group's library, and mara's private shelf, which june, the admin,
 // can't see.
 type fixture struct {
+	s              *Service
 	h              *store.Handle
 	root           string
 	mara, june     identity.UserID
@@ -36,7 +39,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = h.Close() })
-	f := &fixture{h: h, root: t.TempDir(), library: id.New(), shelf: id.New()}
+	f := &fixture{s: New(h), h: h, root: t.TempDir(), library: id.New(), shelf: id.New()}
 	f.mara, f.june = f.person(t, "mara", false), f.person(t, "june", true)
 	f.write(t, `INSERT INTO collections (id, name, root_path, user_id, visibility, writer)
 		VALUES (?, 'Library', ?, ?, 'group', 'server')`, f.library, []byte("library"), f.june)
@@ -142,64 +145,30 @@ func (f *fixture) files(t *testing.T) map[string]fileState {
 	return found
 }
 
-// tags reads tracks.genre by its album's title.
-func (f *fixture) tags(t *testing.T) map[string]string {
-	t.Helper()
-	rows, err := f.h.Query(t.Context(), `SELECT a.title, coalesce(t.genre, '') FROM tracks t JOIN albums a ON a.id = t.album_id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	got := map[string]string{}
-	for rows.Next() {
-		var title, tag string
-		if err := rows.Scan(&title, &tag); err != nil {
-			t.Fatal(err)
-		}
-		got[title] = tag
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
 // TestGenreChangesWriteNoFile: a change to the genre list leaves every
 // file under the library, and each track's stored genre tag, as they
 // were. Fixture state: one album whose genre comes from its release and
-// one whose genre comes from its file's tag, which a new style renames.
+// one whose genre comes from its file's tag, both of which a new style
+// reaches.
+//
+// Mutation: retag-on-add, an add writes the new name into a file's tag.
 func TestGenreChangesWriteNoFile(t *testing.T) {
 	f := newFixture(t)
 	// A stored path is relative to the library's root, so from there a
 	// write that follows one reaches its file.
 	t.Chdir(f.root)
-	named := f.album(t, f.library, "Named", "Rock", "zamrock")
-	tagged := f.album(t, f.library, "Tagged", "Zamrock")
+	f.album(t, f.library, "Named", "Rock", "zamrock")
+	f.album(t, f.library, "Tagged", "Zamrock")
 	before := f.files(t)
 	if len(before) != 2 {
 		t.Fatalf("the library holds %d files, want 2", len(before))
 	}
 
-	f.update(t, func(ctx context.Context, tx *store.Tx) error {
-		for _, change := range []string{
-			`INSERT INTO genres (id, name, name_key, style_of_genre_id, ticked) VALUES (768, 'Zamrock', 'zamrock', 14, 1)`,
-			`INSERT INTO genre_names (name_key, genre_id) VALUES ('zamrock', 768)`,
-			`UPDATE genres SET ticked = 0 WHERE id = 768`,
-		} {
-			if _, err := tx.Exec(ctx, change); err != nil {
-				return err
-			}
-		}
-		for _, album := range []id.ID{named, tagged} {
-			if err := catalog.FillGenres(ctx, tx, album); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	style := f.add(t, ops.AddGenreRequest{Name: "Zamrock", GenreID: new(int64(14))})
+	f.tick(t, style.ID, false)
 
 	var filled int
-	if err := f.h.QueryRow(t.Context(), `SELECT count(*) FROM album_genres WHERE genre_id = 768`).Scan(&filled); err != nil {
+	if err := f.h.QueryRow(t.Context(), `SELECT count(*) FROM album_genres WHERE genre_id = ?`, style.ID).Scan(&filled); err != nil {
 		t.Fatal(err)
 	}
 	if filled != 2 {
@@ -208,7 +177,8 @@ func TestGenreChangesWriteNoFile(t *testing.T) {
 	if after := f.files(t); !maps.Equal(after, before) {
 		t.Errorf("the library's files are %v, want %v", after, before)
 	}
-	if got, want := f.tags(t), map[string]string{"Named": "Rock", "Tagged": "Zamrock"}; !maps.Equal(got, want) {
+	if got, want := f.strs(t, `SELECT a.title || ' ' || t.genre FROM tracks t JOIN albums a ON a.id = t.album_id ORDER BY a.title`),
+		[]string{"Named Rock", "Tagged Zamrock"}; !slices.Equal(got, want) {
 		t.Errorf("the stored tags are %v, want %v", got, want)
 	}
 }

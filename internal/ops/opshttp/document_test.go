@@ -185,7 +185,7 @@ func operationNames(t *testing.T) []ops.Op {
 // so a name the table admits always has a route behind it.
 func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 	var declared []ops.Op
-	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go", "../playlist.go", "../me.go", "../note.go", "../queue.go", "../repairs.go"} {
+	for _, file := range []string{"../admin.go", "../submissions.go", "../pictures.go", "../apppass.go", "../volume.go", "../playlist.go", "../me.go", "../note.go", "../queue.go", "../repairs.go", "../genres.go"} {
 		for _, name := range goConstants(t, file, "Op") {
 			declared = append(declared, ops.Op(name))
 		}
@@ -195,8 +195,9 @@ func TestRoutesCoverThePrivilegeTable(t *testing.T) {
 		!slices.Contains(declared, ops.OpUploadPicture) || !slices.Contains(declared, ops.OpCreateAppPassword) ||
 		!slices.Contains(declared, ops.OpServedVolume) || !slices.Contains(declared, ops.OpListPlaylists) ||
 		!slices.Contains(declared, ops.OpGetMe) || !slices.Contains(declared, ops.OpSetAlbumNote) ||
-		!slices.Contains(declared, ops.OpListWaiting) || !slices.Contains(declared, ops.OpMoveAlbum) {
-		t.Fatalf("read %v from package ops, want the Op constants of all ten files", declared)
+		!slices.Contains(declared, ops.OpListWaiting) || !slices.Contains(declared, ops.OpMoveAlbum) ||
+		!slices.Contains(declared, ops.OpAddGenre) {
+		t.Fatalf("read %v from package ops, want the Op constants of all eleven files", declared)
 	}
 	if got := operationNames(t); !slices.Equal(got, declared) {
 		t.Errorf("routes = %v, want %v", got, declared)
@@ -266,6 +267,10 @@ var requestSamples = map[ops.Op]string{
 	ops.OpMoveAlbum:     `{"album_id":"` + testHandle + `","collection_id":"` + testHandle + `"}`,
 	ops.OpRetryStopped:  `{"submission_id":"` + testHandle + `"}`,
 	ops.OpDropStopped:   `{"submission_id":"` + testHandle + `"}`,
+
+	ops.OpListGenres:     `{}`,
+	ops.OpAddGenre:       `{"name":"Zamrock","genre_id":14}`,
+	ops.OpSetStyleTicked: `{"style_id":256,"ticked":true}`,
 }
 
 // TestDocument_PathsMatchTheCatalogBothWays proves every operation the
@@ -579,8 +584,8 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	parity := map[string][]any{
 		"Empty": {ops.RemoveMemberResponse{}, ops.DemoteMemberResponse{}, ops.RemoveMyAppPasswordResponse{}, ops.RemoveAppPasswordResponse{}, ops.SetAppPasswordCapResponse{},
 			ops.AskAdminResponse{}, ops.NameReleaseResponse{}, ops.DecideAskResponse{}, ops.AnswerReportResponse{}, ops.DismissReportResponse{},
-			ops.ChangeReleaseResponse{}, ops.MoveAlbumResponse{}, ops.RetryStoppedResponse{}, ops.DropStoppedResponse{}},
-		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}, ops.ListPlaylistsRequest{}, ops.GetMeRequest{}, ops.ListMyReportsRequest{}},
+			ops.ChangeReleaseResponse{}, ops.MoveAlbumResponse{}, ops.RetryStoppedResponse{}, ops.DropStoppedResponse{}, ops.SetStyleTickedResponse{}},
+		"EmptyRequest":         {ops.ListMembersRequest{}, ops.ListSettingsRequest{}, ops.ListSubmissionsRequest{}, ops.ListSourceTokensRequest{}, ops.ListMyAppPasswordsRequest{}, ops.ListAppPasswordsRequest{}, ops.ServedVolumeRequest{}, ops.ListPlaylistsRequest{}, ops.GetMeRequest{}, ops.ListMyReportsRequest{}, ops.ListGenresRequest{}},
 		"Member":               {ops.Member{}},
 		"ListMembersResponse":  {ops.ListMembersResponse{}},
 		"AddMemberRequest":     {ops.AddMemberRequest{}},
@@ -681,6 +686,11 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 		"DismissReportRequest":  {ops.DismissReportRequest{}},
 		"ChangeReleaseRequest":  {ops.ChangeReleaseRequest{}},
 		"MoveAlbumRequest":      {ops.MoveAlbumRequest{}},
+		"Genre":                 {ops.Genre{}},
+		"ListGenresResponse":    {ops.ListGenresResponse{}},
+		"AddGenreRequest":       {ops.AddGenreRequest{}},
+		"AddGenreResponse":      {ops.AddGenreResponse{}},
+		"SetStyleTickedRequest": {ops.SetStyleTickedRequest{}},
 
 		"TrackCounts": {ops.TrackCounts{}},
 		"Decided":     {ops.Decided{}},
@@ -763,7 +773,7 @@ func exchange(t *testing.T, op ops.Op, body string, err error) *httptest.Respons
 		set := false
 		for _, answers := range []map[ops.Op]fakeAnswer{
 			f.admin.answers, f.subs.answers, f.pics.answers, f.pass.answers, f.vol.answers,
-			f.lists.answers, f.notes.answers, f.queue.answers, f.repairs.answers,
+			f.lists.answers, f.notes.answers, f.queue.answers, f.repairs.answers, f.genres.answers,
 		} {
 			if _, ok := answers[op]; ok {
 				answers[op] = fakeAnswer{err: err}
@@ -914,6 +924,9 @@ func TestDocument_MalformedRequestsFailTheDocument(t *testing.T) {
 		{ops.OpMoveAlbum, `{"album_id":"` + testHandle + `"}`},
 		{ops.OpRetryStopped, `{}`},
 		{ops.OpDropStopped, `{"submission_id":"XYZ"}`},
+		{ops.OpAddGenre, `{"genre_id":14}`},
+		{ops.OpAddGenre, `{"name":"Zamrock","genre_id":"Rock"}`},
+		{ops.OpSetStyleTicked, `{"style_id":256,"ticked":1}`},
 	} {
 		if err := d.checkRequest(t.Context(), tt.op, tt.body); err == nil {
 			t.Errorf("%s accepted the malformed request %s", tt.op, tt.body)

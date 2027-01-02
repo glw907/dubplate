@@ -51,4 +51,8 @@ const (
 	DetailNeedsRelease           Detail = "needs_release"
 	DetailAlbumGone              Detail = "album_gone"
 	DetailAlreadyReported        Detail = "already_reported"
+
+	// The genre list's.
+	DetailInvalidGenreName Detail = "invalid_genre_name"
+	DetailGenreListFull    Detail = "genre_list_full"
 )

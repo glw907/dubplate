@@ -51,11 +51,11 @@ type mount struct {
 // Every operation runs as the actor verify admits and never as a field
 // of the request. prefix is the shell's owned prefix. NewMount fails on
 // a nil admin, submissions, pictures, app passwords, app password
-// admin, volume, playlist, caller, album note, queue, or repair
-// implementation, verifier, or logger, and on the zero Prefix.
+// admin, volume, playlist, caller, album note, queue, repair, or
+// genre implementation, verifier, or logger, and on the zero Prefix.
 func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, passwords ops.AppPasswords, passwordAdmin ops.AppPasswordAdmin,
 	volume ops.Volume, playlists ops.Playlists, me ops.Me, albumNotes ops.AlbumNotes, queue ops.Queue, repairs ops.Repairs,
-	prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
+	genres ops.Genres, prefix serve.Prefix, verify Verifier, log *slog.Logger) (http.Handler, error) {
 	switch {
 	case verify == nil:
 		return nil, errors.New("verifier is nil")
@@ -85,6 +85,8 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 		return nil, errors.New("queue operations are nil")
 	case repairs == nil:
 		return nil, errors.New("repair operations are nil")
+	case genres == nil:
+		return nil, errors.New("genre operations are nil")
 	}
 	m := &mount{base: prefix.String() + "/api/v1/", verify: verify, log: log, routes: map[ops.Op]route{}, gates: map[ops.Op]*bodyGate{}}
 	for op, n := range bodySlots {
@@ -144,6 +146,10 @@ func NewMount(admin ops.Admin, subs ops.Submissions, pics ops.Pictures, password
 	handle(m, ops.OpMoveAlbum, repairs.MoveAlbum)
 	handle(m, ops.OpRetryStopped, repairs.RetryStopped)
 	handle(m, ops.OpDropStopped, repairs.DropStopped)
+
+	handle(m, ops.OpListGenres, genres.ListGenres)
+	handle(m, ops.OpAddGenre, genres.AddGenre)
+	handle(m, ops.OpSetStyleTicked, genres.SetStyleTicked)
 	return m, nil
 }
 

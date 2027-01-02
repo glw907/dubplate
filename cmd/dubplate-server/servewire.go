@@ -17,6 +17,7 @@ import (
 	"github.com/glw907/dubplate/internal/apppass"
 	"github.com/glw907/dubplate/internal/apppass/apppassops"
 	"github.com/glw907/dubplate/internal/auth"
+	"github.com/glw907/dubplate/internal/catalog/genreops"
 	"github.com/glw907/dubplate/internal/config"
 	"github.com/glw907/dubplate/internal/copies"
 	"github.com/glw907/dubplate/internal/engine/matcher"
@@ -192,7 +193,7 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	queueOps := queueops.New(h, in.Hold, time.Now)
 	intakeOps := in.Service()
 	apiMount, err := opshttp.NewMount(adminService, intakeOps, pics.Service(intakeOps, cfg.WallValue(intake.StagingKey), shell.Logger()),
-		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, noteOps, noteOps, queueOps, intakeOps, prefix, apiVerifier(adminConfig), adminConfig.Logger)
+		passwordOps, passwordOps, servedVolume{h: h}, playlistOps, noteOps, noteOps, queueOps, intakeOps, genreops.New(h), prefix, apiVerifier(adminConfig), adminConfig.Logger)
 	if err != nil {
 		return nil, err
 	}

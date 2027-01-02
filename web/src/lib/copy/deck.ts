@@ -237,7 +237,9 @@ export const API_DETAILS = {
   album_busy: 'dubplate is still updating this album’s files. Try again when it finishes.',
   needs_release: 'An album needs a MusicBrainz release to go in Library. Change its release instead.',
   album_gone: 'That album isn’t in this library anymore. Search again.',
-  already_reported: 'You already reported this problem on this album. The answer appears under Your reports.'
+  already_reported: 'You already reported this problem on this album. The answer appears under Your reports.',
+  invalid_genre_name: 'That name can’t be used.',
+  genre_list_full: 'The list is full.'
 } as const;
 
 /** The sign-in link a refusal that needs a fresh sign-in offers. */
