@@ -20,7 +20,7 @@ import (
 )
 
 // keyFile is the key's path under the state directory: the auth leaf,
-// which every backup leaves out.
+// which a snapshot leaves out.
 const keyFile = "auth/app-passwords.key"
 
 const (

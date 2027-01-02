@@ -1,9 +1,9 @@
 // Package tokens keeps the picture sources' tokens: one file a source in
 // the tokens leaf of the server's state directory, mode 0600 in a 0700
 // leaf, written only after the source's service accepts the values. A
-// token lives in no settings row, store snapshot, or backup, and no
-// error this package returns carries one, so a caller may log or answer
-// any of them as is.
+// token lives in no settings row and no snapshot, and no error this
+// package returns carries one, so a caller may log or answer any of them
+// as is.
 package tokens
 
 import (

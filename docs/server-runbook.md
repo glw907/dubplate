@@ -64,7 +64,7 @@ A `doctor` run too early correctly reports a server that cannot start yet.
      the roster alone decides who is an admin, and the variable grants
      nothing. `doctor` warns when the address no longer names a live admin.
    - `DUBPLATE_LIBRARY_ROOT` is the directory that holds the music library.
-     Every verb requires it, and the backup and restore verbs read it.
+     Every verb requires it, and `snapshot` refuses a folder inside it.
    - `DUBPLATE_STAGING_DIR` is the directory where uploads stage before
      admission. It must sit on the same mount as `DUBPLATE_LIBRARY_ROOT`, in a
      directory of its own beside it (the template uses `/srv/music/staging`
@@ -83,34 +83,36 @@ A `doctor` run too early correctly reports a server that cannot start yet.
    - The SMTP rows: see [Mail](#mail).
    - The trusted proxy rows: see step 8.
 5. **Check that the paths and the grant agree.** The unit grants write access
-   to three directories on its `ReadWritePaths=` line:
-   `/var/lib/dubplate/auth`, `/var/lib/dubplate/store`, and `/srv/music`, the
-   music volume's directory that holds both staging and the library root. It
-   is one entry over the common parent, because `rename(2)` fails with `EXDEV`
-   across mount points even when the same filesystem is mounted on both, and
-   two entries can become two mount points in the unit's namespace. If your
-   staging and library paths differ from the template's, grant their common
-   parent instead. The first two are the
+   to the directories on its `ReadWritePaths=` line: `auth`, `store`,
+   `pictures`, `tokens`, and `copies` under `/var/lib/dubplate`, and
+   `/srv/music`, the music volume's directory that holds both staging and the
+   library root. The music volume is one entry over the common parent, because
+   `rename(2)` fails with `EXDEV` across mount points even when the same
+   filesystem is mounted on both, and two entries can become two mount points
+   in the unit's namespace. If your staging and library paths differ from the
+   template's, grant their common parent instead. The first five are the
    directories the server writes when `DUBPLATE_STATE_DIR` is
-   `/var/lib/dubplate`, as the template sets it: the sign-in state under
-   `auth` and the member and settings store under `store`. If you change that
-   value, the grant must name `$DUBPLATE_STATE_DIR/auth` and
-   `$DUBPLATE_STATE_DIR/store`. Change the unit's `ReadWritePaths=` line, the
-   two commands in step 6, and the `ReadWritePaths` line of every
-   `systemd-run` command in this runbook together. `doctor` checks the `auth`
-   row (the store directory's mode and owner, and that the record directories
-   are writable by the user running `doctor`). It cannot read the unit's
-   `ReadWritePaths=` line, so it cannot see a grant that disagrees with the
-   paths. Run from the `systemd-run` command in step 10, it sees only the
-   grant you gave that command. A unit whose grant is wrong then fails at
-   start or at its first store write.
-6. **Create the state leaves.** Create each granted directory, owned by the
-   service user with mode 0700:
+   `/var/lib/dubplate`, as the template sets it. If you change that value, the
+   grant must name the same five under the new one. Change the unit's
+   `ReadWritePaths=` line, the state commands in step 6, and the
+   `ReadWritePaths` line of every `systemd-run` command in this runbook
+   together. `doctor` checks the `auth` row (the store directory's mode and
+   owner, and that the record directories are writable by the user running
+   `doctor`). It cannot read the unit's `ReadWritePaths=` line, so it cannot
+   see a grant that disagrees with the paths. Run from the `systemd-run`
+   command in step 10, it sees only the grant you gave that command. A unit
+   whose grant is wrong then fails at start or at its first store write.
+6. **Create the state leaves.** Create the state directory, then each granted
+   directory in it with mode 0700, all owned by the service user:
 
    ```sh
-   install -d -o music -g music -m 0700 /var/lib/dubplate/auth
-   install -d -o music -g music -m 0700 /var/lib/dubplate/store
+   install -d -o music -g music -m 0755 /var/lib/dubplate
+   install -d -o music -g music -m 0700 /var/lib/dubplate/auth \
+     /var/lib/dubplate/store /var/lib/dubplate/pictures \
+     /var/lib/dubplate/tokens /var/lib/dubplate/copies
    ```
+
+   `serve` makes no store in a state directory that another user owns.
 
    A leaf missing from the host stops the unit at start with the namespace
    failure `226/NAMESPACE`, because systemd cannot mount a path that does not
@@ -125,8 +127,8 @@ A `doctor` run too early correctly reports a server that cannot start yet.
    `serve` refuses to start when the staging directory does not exist, so a
    start that names a missing staging directory means these commands were
    skipped. On the maintainers' host, household-it's `roles/dubplate-host`
-   creates the four directories above, and `scripts/deploy.sh` only checks
-   their owner and mode before it writes anything. The
+   creates `auth`, `store`, staging, and the library, and `scripts/deploy.sh`
+   checks their owner and mode, then creates the other state directories. The
    unit's `ReadWritePaths=` entry for the music volume is what lets `serve`
    write there at all, so a refusal that names a directory it cannot write
    points at that grant.
@@ -406,11 +408,6 @@ member without the admin flag. An empty roster adds no warning there, since the
 - `store` reads `absent`, `current (v<N>)`, `older ...`, or a failing state
   such as `busy: acquired by pid <n>`, `refused`, or `newer`. A store absent from
   a fresh install is not a failure.
-- `backup last success`, `backup wal size`, `backup free space`, and `backup
-  local copies` read from the store and print `not checked` when the store
-  cannot supply them.
-- `backup remote` reads `unavailable: backup integration disabled` while the
-  flag is off. See [Backup](#backup).
 - `unidecode` reads `ok (1.4.0)`, `missing: run dubplate-server unidecode
   install`, or `invalid: ...`. It proves the table loads and passes its
   checksum. It does not prove the matcher's output.
@@ -490,7 +487,9 @@ that does not parse, refuses the start, and `serve` binds no listener.
 One consequence for the data-loss settings: when an environment line that
 seeds one of them is removed, the setting returns to its registry default at
 the next start. If that default is lower than the value that was in force, the
-next backup prunes the difference. No floor above the registry's own bound
+server deletes the difference. For `DUBPLATE_STORE_LOCAL_SNAPSHOT_KEEP`, that
+happens the next time a start migrates the store. For `DUBPLATE_JOB_RETENTION`,
+it happens when the next job starts. No floor above the registry's own bound
 guards against it, so lower a retention setting on purpose, never by deleting
 its line.
 
@@ -763,25 +762,54 @@ If `cloudflared` runs in a container instead, its connections come from the
 container's address. Give the container a fixed address and list that
 address in place of the two loopback addresses.
 
-#### Keep the sign-in link out of the access log
+#### Keep credentials out of the front's logs
 
-A sign-in link carries its token in the query string, `?t=`. The server never
-logs the query, but a front's access log may record the full request line.
-Anyone who reads that log before the member clicks could use the link first.
-Drop the query from the front's access log. In nginx, define a format that
-logs `$uri`, which excludes the query, in place of `$request`, and name it on
-the server's `access_log` line:
+Music apps send their credentials in the query string of every `/rest` request:
+an app password as `apiKey`, or a username with a salted hash as `u`, `t`, and
+`s`. The server never logs the query, but a front can, and anyone who reads that
+log could use a member's music account. A front writes the query in two places:
+its access log, and its error log each time it can't reach the server.
+
+In nginx, define a format in the `http` block that logs `$uri`, which excludes
+the query, in place of `$request`, and name it on the server's `access_log`
+line. No format changes the error log, so raise its level to `crit`, which leaves
+out the errors that quote a request to a stopped server:
 
 ```nginx
 log_format noquery '$remote_addr - $remote_user [$time_local] '
                    '"$request_method $uri $server_protocol" $status '
                    '$body_bytes_sent "$http_referer" "$http_user_agent"';
 access_log /var/log/nginx/music.example.org.log noquery;
+error_log /var/log/nginx/music.example.org.error.log crit;
 ```
 
-Caddy writes no access log unless a `log` directive asks for one. If you add
-one, delete the `t` parameter from the logged URI with the log's `filter`
-format.
+Caddy writes errors to its default log even when no `log` directive is set. Put
+this filter in the global options block at the top of the Caddyfile:
+
+```text
+{
+	log {
+		format filter {
+			request>uri query {
+				delete apiKey
+				delete u
+				delete t
+				delete s
+				delete p
+			}
+		}
+	}
+}
+```
+
+Caddy writes an access log only when a site has a `log` directive. If you add
+one, give it the same `format filter` block.
+
+A share link's token is in the path, `/share/<token>`, so the logs can still
+hold it. Keep them private for that reason.
+
+A sign-in link needs no filter. It carries its token after a `#`, as
+`#t=<token>`, and a browser never sends that part of an address.
 
 ### A CDN in front of the server
 
@@ -831,184 +859,307 @@ document with no `theme-color` meta and writes one warning at startup.
 
 ## Backup
 
-`dubplate-server backup` syncs the library and the stored pictures to an
-rclone remote, then sends a database snapshot. These prerequisites sit outside the binary, so
-`doctor` and the unit file are where you meet them.
+dubplate makes no backup. You copy a snapshot and the music off the server with
+the backup tool you already use, and you put them back by hand. Before the
+group starts using 0.8, restore once by the steps in
+[Restore a snapshot](#restore-a-snapshot), and check that members can sign in
+and albums play. Earlier versions made backups, and their settings are retired:
+when a start refuses one and points here, delete that line from
+`/etc/dubplate/server.env`.
 
-1. Set `KillMode=mixed` for any unit that runs rclone. With the default
-   `KillMode=control-group`, a stop sends SIGTERM to every process in the
-   unit's group at once, so rclone can die before the verb records its own
-   cancel. `KillMode=mixed` sends SIGTERM to the main process alone and
-   SIGKILL to the rest after the timeout, which lets the verb cancel through
-   its job record first (`systemd.kill(5)`).
-2. Install rclone v1.74.3 or later. The backup's guard relies on v1.74.3's
-   behavior, where a move into `--backup-dir` counts against `--max-delete` as
-   a delete. Nothing in the binary reads the installed version, so check it
-   yourself: `rclone version`.
-3. Wrap the backup remote in an rclone `crypt` remote. A snapshot carries
-   member data, and a plain remote stores it unencrypted at the provider.
-   `doctor`'s `backup remote` row appends `the backup remote is not wrapped in
-   an rclone crypt remote; a snapshot carries member data unencrypted at the
-   provider` to an `ok` for any other type. Declare the remote through
-   environment variables, uppercasing its name:
+### What a snapshot holds
 
-   ```sh
-   DUBPLATE_BACKUP_ENABLED=true
-   DUBPLATE_BACKUP_REMOTE=vault:backups
-   RCLONE_CONFIG_VAULT_TYPE=crypt
-   RCLONE_CONFIG_VAULT_REMOTE=<the wrapped remote>:<path>
-   ```
+`dubplate-server snapshot` writes two things into a folder while the server
+runs: the database, as `dubplate.db`, and the stored pictures, under
+`pictures/`. It leaves out the rest:
 
-   A remote whose `_TYPE` is unset reads `invalid remote:
-   RCLONE_CONFIG_VAULT_TYPE is not set`. A crypt remote with no `_REMOTE`
-   reads `invalid remote: RCLONE_CONFIG_VAULT_REMOTE is not set`. Keep one
-   remote path per server.
-4. Know the exit-7 remedy. The guard gives rclone `--max-delete` equal to the
-   catalog's track count or the number of files in the library tree, whichever
-   is larger. With zero tracks that bound is 0, and because a move
-   into the archive counts as a delete, any deletion from the library tree
-   that the remote already holds fails every run with exit code 7 (`failed to
-   delete 1 files`), until the catalog holds tracks. A library of one album can
-   also stop this way, when a repair removes more files than the tree then
-   holds. A modified file still
-   archives, since only a removal reaches the delete count. To clear it by
-   hand, archive the file on the remote yourself, using the same archive
-   layout the sync writes:
+- The music. Back up `DUBPLATE_LIBRARY_ROOT` yourself.
+- The lossy copies. The server makes them again.
+- The transliteration table. `dubplate-server unidecode install` puts it back.
+- The picture sources' tokens. An admin enters them again, as
+  [After a restore](#after-a-restore) says.
+- The `auth` folder, with the key for app passwords and share links.
+  [Restore on a new box](#restore-on-a-new-box) says what its loss costs.
+
+`/etc/dubplate/server.env` isn't in a snapshot either. Keep its values in your
+password manager.
+
+### Take a snapshot
+
+1. Make a folder for the snapshot, owned by `music` and private to it. The
+   database holds every member's name and address, and a snapshot never
+   tightens the mode of a folder that already exists.
 
    ```sh
-   rclone moveto vault:backups/library/<path> vault:backups/archive/<stamp>/<path>
+   install -d -o music -g music -m 0700 /srv/dubplate-snapshot
    ```
 
-   Run it for each file the failed run names, then run the backup again.
-5. Know the exit statuses. `dubplate-server backup` exits 0 on success, 1 on a
-   failure or a refusal before it starts, 69 when `DUBPLATE_BACKUP_ENABLED` is
-   off, 75 when a backup is already running, and 130 when canceled by any
-   means.
+   Put it outside staging, the library, and the state directory. The verb
+   refuses a folder in the last two. The command in step 2 can't see a folder
+   under `/home`, `/tmp`, or `/var/tmp`. Use a folder on a mounted drive
+   and not the drive's top, because `lost+found` there stops the run. Give each
+   server a separate folder.
+2. Run the verb. In short it is
+   `sudo -u music dubplate-server snapshot --to DIR`, but the verb also needs
+   the server's settings, and only root can read `/etc/dubplate/server.env`.
+   `systemd-run` loads them and drops to `music`:
 
-### What a backup carries
+   ```sh
+   systemd-run --wait --pipe --collect \
+     -p User=music -p EnvironmentFile=/etc/dubplate/server.env \
+     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict \
+     -p ProtectHome=yes -p PrivateDevices=yes -p PrivateNetwork=yes \
+     -p CapabilityBoundingSet= -p UMask=0077 \
+     -p 'ReadWritePaths=/var/lib/dubplate/store /srv/dubplate-snapshot' \
+     /usr/local/bin/dubplate-server snapshot --to /srv/dubplate-snapshot
+   ```
 
-A run sends three things, in this order:
+   A run that works prints one line, such as `/srv/dubplate-snapshot/dubplate.db:
+   12 pictures copied, 840 already there`.
+3. Read the exit status:
 
-1. The library tree, to `library/`.
-2. The pictures leaf, `/var/lib/dubplate/pictures`, to `pictures/`. A picture
-   a member uploaded can't be fetched again, so the backup carries every
-   stored picture, covers and photos alike.
-3. A store snapshot, to `snapshots/<stamp>.db`.
+   | Status | Meaning |
+   | --- | --- |
+   | 0 | The database and the pictures are in the folder. |
+   | 1 | The run failed, the folder was refused, or a stored picture is damaged or missing. The message says which. |
+   | 75 | Another snapshot is running. Wait for it to end. |
 
-An album repair moves files and then records the move in the store, so one that
-ends during the library sync would leave the remote's files and the snapshot
-apart. The run checks for that:
+4. Copy the folder off the server, then copy the music. In that order, an album
+   added in between is in the music but not in the database, and you can add it
+   as [After a restore](#after-a-restore) says. The other order
+   can leave the database listing an album the copy lacks. Don't repair or edit
+   an album between the two copies, or the database and the files can disagree
+   about it.
 
-1. After the library sync, it waits up to 30 seconds for a store write still
-   in progress. When another process holds that write, the wait ends at the
-   store's busy timeout if that is shorter. If the wait runs out, the run fails with `snapshot_failed` and sends no snapshot.
-   Run the backup again.
-2. It copies the store and compares the repairs that had ended when the sync
-   started with those that the copy holds, done and refused alike.
-3. If they differ, it discards the copy, checks the library against the guard
-   again, and repeats the library sync. The pictures sync once a run.
-4. After three library syncs that each met a repair, the run fails with
-   `library_changing` and sends no snapshot. Run the backup again once the
-   repairs have finished.
+Each snapshot replaces the database in the folder, so keep dated copies off the
+server. With only the newest copy, a mistake you notice late is already in it.
+Each copy holds every member's name and address, so encrypt it or keep it where
+only you can read it.
 
-A repair that is still open, or an album added during the run, never causes a
-repeat.
+To take snapshots on a schedule, put the properties from step 2 in a service of
+type `oneshot` and start it from a timer. Stop that timer before you start a
+server on an empty or rebuilt state directory, and leave it off until the
+restore is done. A snapshot of a new, empty store exits 0 and replaces the good
+database. Don't [deploy](#the-rollback-copies) during a snapshot.
 
-A file the library sync replaces or deletes moves to `archive/<stamp>/` on
-the remote. Each repeated sync takes a later stamp, so a run can leave up to
-three archive directories, and its snapshot keeps the first stamp. The
-archive prune removes each directory whole once it's older than the archive
-retention. The pictures sync never replaces or deletes a remote file, so it archives
-nothing.
+#### When a snapshot names a picture
 
-The pictures step has its own guard, read before rclone starts:
+A run that finds a damaged or missing picture still puts the new database in
+place. It names the path of each such picture in the server's `pictures` folder
+and exits 1. It never replaces a copy in your snapshot folder with a damaged
+one.
 
-- With rows in the store's `pictures` table, a leaf that holds fewer pictures
-  than the guard fraction (`DUBPLATE_BACKUP_GUARD_FRACTION`) of them fails the
-  run with `pictures_short`, so a lost leaf never moves the remote's copy into
-  the archive. Only a file under a name the store writes counts as a picture.
-- A leaf that is missing while rows name pictures fails with
-  `pictures_missing`. A leaf that is a symlink, holds one, or is not a
-  directory fails with `pictures_unreadable`.
-- With no rows and no files, the run skips the step.
+A picture's name is the SHA-256 of its bytes, so you can check any copy. This
+prints each picture under a folder whose bytes don't match its name, and prints
+nothing when all of them do:
 
-The pictures sync carries `--max-delete 0` and `--ignore-existing`, so it never
-deletes, moves, or replaces a remote file. A picture's name is its hash, and an
-upload can't be fetched again. An exit 7 while the job's phase reads "syncing
-the pictures" means the sync wanted to delete a remote picture the leaf lacks.
-The job's failure message holds only rclone's last line, a count of failed
-deletes, so it doesn't name the picture. The run fails before it sends the store
-snapshot, so the newest snapshot predates the first failed run, and a restore is
-a full restore of the store: restore only when the state directory itself was
-lost. If the store is intact and the leaf lost some pictures, copy them back
-from the remote and run the backup again, with `rclone copy --ignore-existing`
-from `<remote>/pictures` to the leaf and the name filter and link flags below.
-If a restore dropped a fetched file because its bytes didn't match its name, the
-restore's "removed" line names the file, and the remote still holds it, so the
-next sync exits 7 on it: move it on the remote with `rclone moveto
-<remote>/pictures/<2 hex>/<hash>.jpg
-<remote>/archive/<stamp>/pictures/<2 hex>/<hash>.jpg`, then run the backup
-again. A cleanup that removes pictures (BACKLOG #238) has to revisit this
-bound.
+```sh
+find /srv/dubplate-snapshot/pictures -name '*.jpg' -exec sha256sum {} + |
+  awk '{ n = $2; sub(".*/", "", n); if (n != $1 ".jpg") print $2 }'
+```
 
-The pictures sync and the restore's copy pass only the names the store writes,
-`<2 hex>/<64 hex>.jpg`, and pin `--copy-links=false`, `--links=false`,
-`--local-links=false`, and `--metadata=false`. Every rclone run over the
-pictures, the restore's listing of `pictures/` included, runs without any
-`RCLONE_*` variable from the environment except the `RCLONE_CONFIG` ones that
-name the remote, since a variable such as `RCLONE_INCLUDE` adds to a flag
-rather than yielding to it. Two kinds of `RCLONE_CONFIG` variable are dropped
-too. One holding a dot, such as `RCLONE_CONFIG_VAULT_GLOBAL.MAX_DELETE`, would set
-an option over every run on that remote. One under `RCLONE_CONFIG_LOCAL_` would
-set the local backend's options, because rclone reads a plain path as the remote
-`local`, unless it configures a remote such as `local_nas` whose
-`RCLONE_CONFIG_LOCAL_NAS_TYPE` is set beside another of its keys. A `global.` or `override.` key in the
-rclone config file still applies, since that file is the operator's own. The library sync and the
-store's runs still take the whole environment, so a remote that needs
-`RCLONE_PASSWORD_COMMAND` or any other variable outside `RCLONE_CONFIG` works
-for the library and fails the pictures step: define the remote through
-`RCLONE_CONFIG_<NAME>_*`, as the setup above does.
+Run it now and then, since a snapshot compares only the size of a picture it
+already copied. Delete a damaged copy from the snapshot folder, and the next run
+copies the picture again.
 
-Nothing else under the state directory leaves the server. The `tokens` leaf,
-which holds the picture sources' account tokens, is never read, listed, or
-sent: a token stays on the server where an admin saved it.
+To repair the server's picture, find a copy that passes the check in the
+snapshot folder or an older backup, and put it at the path the run named:
+
+```sh
+install -d -o music -g music -m 0700 /var/lib/dubplate/pictures/<2 hex>
+install -o music -g music -m 0600 /srv/dubplate-snapshot/pictures/<2 hex>/<hash>.jpg \
+  /var/lib/dubplate/pictures/<2 hex>/<hash>.jpg
+```
+
+With no good copy, move the damaged file out of the `pictures` folder and have a
+member choose that cover or photo again. The server writes no picture over a
+file that already has its name, and it doesn't look for a lost one by itself.
+
+### Restore a snapshot
+
+Use the version of dubplate that took the snapshot, or a later one. A later one
+migrates the database when it starts, and an older one refuses it. Run these
+commands as root, with your copy of the snapshot at `/srv/dubplate-snapshot`.
+Make that folder first, as in step 1 of [Take a snapshot](#take-a-snapshot), so
+that no one else on the box can read the members' addresses. Before you stop
+the server, check the copy's pictures by their names, as in [When a snapshot
+names a picture](#when-a-snapshot-names-a-picture).
+
+1. Take the site out of the front proxy, or stop the proxy if it serves nothing
+   else. It stays closed until step 10, so that no one signs in with access you
+   have yet to remove. Then stop the server, and any timer that runs a
+   `dubplate-server` verb:
+
+   ```sh
+   systemctl stop dubplate-server-serve.service
+   ```
+
+   Stopping a timer doesn't stop a run it already started, so check that no
+   `dubplate-server` process is left:
+
+   ```sh
+   pgrep -a dubplate-server
+   ```
+
+2. Move the old database folder aside whole, and make an empty one. The old
+   `dubplate.db-wal` and `dubplate.db-shm` must not sit beside the new database,
+   because SQLite would read them as part of it. If `db-before-restore` is left
+   from an earlier restore, move it away first.
+
+   ```sh
+   mv -T /var/lib/dubplate/store/db /var/lib/dubplate/db-before-restore &&
+   install -d -o music -g music -m 0700 /var/lib/dubplate/store/db
+   ```
+
+3. Copy the database in:
+
+   ```sh
+   install -o music -g music -m 0600 /srv/dubplate-snapshot/dubplate.db \
+     /var/lib/dubplate/store/db/dubplate.db
+   ```
+
+4. Copy the pictures back:
+
+   ```sh
+   cp -R /srv/dubplate-snapshot/pictures/. /var/lib/dubplate/pictures/
+   ```
+
+5. Set the owner and the modes, folders 0700 and files 0600:
+
+   ```sh
+   chown -R music:music /var/lib/dubplate/store /var/lib/dubplate/pictures
+   find /var/lib/dubplate/store /var/lib/dubplate/pictures -type d -exec chmod 0700 {} +
+   find /var/lib/dubplate/store /var/lib/dubplate/pictures -type f -exec chmod 0600 {} +
+   ```
+
+   The server refuses to start when `store` has another owner or mode, or when
+   others can open `pictures`. It can't open a database that root owns.
+6. If you lost the music too, copy it back to `DUBPLATE_LIBRARY_ROOT`, owned by
+   `music`. If you kept it, copy the staging folder somewhere else. The server
+   deletes an upload the restored database doesn't know, so an upload made since
+   the snapshot that isn't yet in the library is lost without that copy.
+7. Replace both sign-in secrets in `/etc/dubplate/server.env`. Make each new
+   value with `openssl rand -base64 48`, and leave the previous ones empty:
+
+   ```sh
+   DUBPLATE_MAGIC_LINK_SECRET=<a new value>
+   DUBPLATE_MAGIC_LINK_SECRET_PREVIOUS=
+   DUBPLATE_SESSION_SECRET=<another new value>
+   DUBPLATE_SESSION_SECRET_PREVIOUS=
+   ```
+
+   The old secrets could let a sign-in link or a session work again that had
+   ended since the snapshot. A value in a `_PREVIOUS` row keeps the old secret
+   working. If `scripts/deploy.sh` writes your file, replace the values in its
+   secret store too, or the next deploy puts the old ones back.
+8. Remove again the access that ended since the snapshot. Until you do, a removed
+   member is a member again, a demoted admin is an admin again, and a removed app
+   password or share link works again. Run each verb in the `systemd-run` form of
+   install step 10. If one says the store is at an older version and to start
+   serve, do step 9 first, and then this step while the front is still closed.
+
+   1. If the snapshot's only admin has been removed or demoted since, add the
+      new admin first, with `member add` and `--admin`. The server always keeps
+      one admin. `member add` refuses an address that is already a member's, so
+      run `member remove` on that address before it.
+   2. Run again every `member remove`, `member demote`, and `settings reset` made
+      since the snapshot.
+   3. List the members who removed an app password or a share link since the
+      snapshot. This needs the `sqlite3` command:
+
+      ```sh
+      sqlite3 -readonly /var/lib/dubplate/db-before-restore/dubplate.db "
+        ATTACH '/srv/dubplate-snapshot/dubplate.db' AS snap;
+        SELECT u.address FROM app_passwords o
+          JOIN snap.app_passwords n USING (id) JOIN users u ON u.id = o.user_id
+          WHERE o.revoked_at IS NOT NULL AND n.revoked_at IS NULL
+        UNION SELECT u.address FROM shares o
+          JOIN snap.shares n USING (id) JOIN users u ON u.id = o.user_id
+          WHERE o.deleted_at IS NOT NULL AND n.deleted_at IS NULL;"
+      ```
+
+      On a new box, or when the old database can't be read, this can't find
+      them, so ask the members.
+   4. For each member listed who is still a member, run `member remove` and then
+      `member add`. That ends all their app passwords and share links. It also
+      deletes their preferences and takes them off the playlists they help edit.
+9. Start the server:
+
+   ```sh
+   systemctl start dubplate-server-serve.service
+   ```
+
+10. Open the front proxy again, and follow [After a restore](#after-a-restore).
+
+Keep `db-before-restore` and any copy of staging until members have signed in
+and albums play. Then delete them, and delete the snapshot from
+`/srv/dubplate-snapshot` if you don't take snapshots there.
+
+#### Restore a copy the server took
+
+The server copies its database to `/var/lib/dubplate/store/snapshots/` before it
+migrates, as `pre-migrate-v<N>.db`, where `<N>` is the database's version. The
+restore command of earlier versions left copies there too, as
+`pre-restore-*.db`. When the database is gone and such a copy exists, the server
+refuses to start, and its message names the newest one. If you have a newer
+snapshot, restore that.
+Otherwise, follow the steps above with the copy in place of
+`/srv/dubplate-snapshot/dubplate.db`, and skip step 4. If `store/db` is already
+gone, run only the `install` command of step 2. Copy the file out of `snapshots`
+first, because a later migration can delete it.
+
+#### Clear a restore that never finished
+
+Earlier versions had a restore command, which left a `restore-intent` file in
+`/var/lib/dubplate/store` while it worked. If one is still there, every verb
+that opens the store refuses and names the file. Finish the restore by hand:
+
+1. Do steps 1 to 7 of [Restore a snapshot](#restore-a-snapshot). If `store/db`
+   is already gone, run only the `install` command of step 2.
+2. Move everything in `store/staging`, and any file in `store/snapshots` whose
+   name starts with `discarded-`, to a folder outside `store`. One of them can
+   be the only copy of a database.
+3. Delete `store/restore-intent` last. While it exists, nothing can start on a
+   half-restored store.
+4. Go on from step 8 of [Restore a snapshot](#restore-a-snapshot).
+
+### Restore on a new box
+
+Install the server by the steps in this runbook, and start it once so that it
+makes an empty store. Don't add an admin, since the snapshot brings the
+members. Then [restore the snapshot](#restore-a-snapshot).
+
+The new box has a new key for app passwords and share links, because the old one
+was in the `auth` folder. These things change for members:
+
+- App passwords stop working. Each member removes the old ones and makes new
+  ones for their music apps.
+- Share links keep playing until they expire, at most 30 days after they were
+  made, but they leave their owner's list. A link its owner deleted since the
+  snapshot plays again too, and it shows in no list to delete it from. To end one
+  early, run `member remove` and add the member again, as in step 8 of the
+  restore. If that member is the only admin, add another admin first.
+
+A restore on the same box keeps the key, so app passwords and the list of share
+links go on working.
 
 ### After a restore
 
-A library restore (`--library`) copies the remote's `pictures/` into the
-pictures leaf after the library. When the state directory has no leaf, the
-restore creates it at mode 0700, so run the restore as the service's user,
-`music`, and the leaf it creates is the service's. A `--resume` runs the
-pictures copy again, and rclone skips each file already in place. The restore
-refuses a leaf that is a symlink or holds one. A remote written before backups
-carried the pictures holds no `pictures/`: the restore says so and goes on,
-and the fill finds each album's cover again from its uploaded files. The copy
-never replaces a picture already in the leaf.
+Members sign in again by mail after any restore.
 
-The restore treats the remote's bytes as outside input. A symlink in the leaf
-stops the restore before the copy. Before the copy and again after it, the
-restore removes each file in the leaf the store could not have written: a name
-outside `<2 hex>/<64 hex>.jpg`, a file whose SHA-256 is not its name, or a
-symlink the copy left. It prints a line for each one it removes, and sets
-what stays to the store's modes, 0700 for a directory and 0600 for a file. A
-damaged local picture is removed before the copy, so the copy brings the
-remote's good one back. A picture the remote holds only damaged is removed
-after it: a cover comes back through the fill, and a photo a member uploaded is
-lost until the member uploads it again. A restore without `--library`
-leaves the leaf as it finds it, so on a new server the restored rows name
-pictures the leaf lacks, and the next backup fails with `pictures_missing` or
-`pictures_short` until a `--library` restore brings them back.
+No snapshot holds a picture source's token. On a new box, an admin enters each
+one again on the web, on the page where it was first saved. Until then, a source
+that needs a token finds nothing.
 
-A restore brings back no token, since no backup holds one. After a restore, an
-admin enters each picture source's token again on the web, on the page where
-it was first saved. Until then, a source that needs a token finds nothing.
+A restore brings the members and the settings back as they stood when the
+snapshot was taken. Step 8 removes again the access that ended since then. Check
+`member list` against the other changes: add again each member or admin added
+since the snapshot, and make any other settings change again.
 
-A restore brings back the member and settings tables as they stood when the
-snapshot was taken, and nothing else undoes a removal or a demotion made after
-it. A member removed since the snapshot comes
-back, and an admin flag a demotion cleared is set again. Re-run any removal or
-demotion made since the snapshot with `member remove` or `member demote`, and
-re-run any `settings reset` the same way. Then check `member list`.
+An album added since the snapshot is in the library but not in dubplate. To
+bring it back, move its folder out of the library and run
+[`folder-admit`](#bring-in-music-already-on-disk) on it. Keep the folder until
+you have checked the album's scans, which `folder-admit` leaves behind.
 
 A database restored without its library can name an album the library doesn't
 hold. When a repair of that album left its files in staging, the server keeps
@@ -1029,14 +1180,14 @@ shell acts on. To use a path from the log in a command, write it in Bash's
 For example, `place="/srv/music/Boston/Don't Look Back"` becomes
 `$'/srv/music/Boston/Don\'t Look Back'`.
 
-Staging is in no backup, so that folder can be the only copy of the album. If
+If your backup leaves staging out, that folder can be the only copy of the album. If
 the cause is that the server couldn't open or read the library or the database,
 fix that first, since the album may be in place. Otherwise, put the album back:
 
 1. Stop the server: `sudo systemctl stop dubplate-server-serve.service`. Stop any
-   timer that runs `dubplate-server backup` too, since a backup taken now can
-   move the album out of the backup's `library/`. Check that no backup is
-   running. Start that timer again once the album plays.
+   timer that backs up the music too, since a backup taken now can drop the
+   album from your copy. Check that no backup is running. Start that timer again
+   once the album plays.
 2. Copy the whole `repair/<id>` folder to a directory outside staging and the
    library. If the log names more than one folder with the same `place`, copy
    each, and use the folder with the newest date in step 4. The server deletes
@@ -1047,14 +1198,14 @@ fix that first, since the album may be in place. Otherwise, put the album back:
    of `place` is missing, make it, owned by `music`.
 4. Put one copy of the album at `place`, the first of these that exists:
    - When `state` is `done`, the database describes the new files. Move
-     `repair/<id>/new` there, or copy the album's folder from the backup's
-     `library/`, or move `repair/<id>/old`.
+     `repair/<id>/new` there, or copy the album's folder from your
+     backup of the music, or move `repair/<id>/old`.
    - When `state` is anything else, the database describes the files from before
      the repair, and `new` may be a build the server turned down. Copy the
-     album's folder from the backup's `library/`, or move `repair/<id>/old`, or
+     album's folder from your backup of the music, or move `repair/<id>/old`, or
      move `repair/<id>/new`.
 
-   If the backup's `library/` lacks the album, look in its `archive/` before you
+   If your newest backup lacks the album, look in the older ones before you
    go on to the next copy. The last copy in each list keeps the music, but its
    names and tags may differ from the database, and a later repair may refuse it.
 5. Make `music` the owner of the album's folder and everything in it.
@@ -1082,10 +1233,9 @@ Three other records name a repair but no `place`:
     folder that is already there. Add the album from the folder you moved out, or
     else from the copy of `new`, or of `old` when there is no `new`. The steps
     are in [Bring in music already on disk](#bring-in-music-already-on-disk).
-  - If dubplate lists it but a song is missing, find the album's folder in the
-    backup's `library/`, or in its `archive/` when a repair moved the album
-    since. Its path under `library/` or `archive/<stamp>/` is its place in the
-    library. Follow the same steps from step 1, with the order for a repair that
+  - If dubplate lists it but a song is missing, find the album's folder in your
+    backup of the music, or in an older one when a repair moved the album since.
+    Its path in that copy of the library is its place in the library. Follow the same steps from step 1, with the order for a repair that
     isn't `done`.
 
   Delete the folder in staging yourself once the album plays, since the server
@@ -1180,7 +1330,7 @@ owned by `music`, and `auth` and `store` must be mode 0700. A miss, or a host
 the script cannot reach, stops the run with nothing written, and the message
 names `roles/dubplate-host`. Converge that role on the host, then run the
 script again. The script still creates the leaves the contract does not list:
-`pictures`, `tokens`, and `unidecode`.
+`pictures`, `tokens`, `copies`, and `unidecode`.
 
 ### The table install and its rollback
 
@@ -1232,8 +1382,10 @@ Before the first deploy that carries the unit:
 ### The rollback copies
 
 Immediately before an apply, on the box, stop any timer that runs a
-`dubplate-server` verb, confirm its service is not running, and keep copies of
-every file the apply rewrites together:
+`dubplate-server` verb, and confirm that neither its service nor a snapshot you
+started by hand is running. A version that has to migrate the store waits for a
+snapshot only as long as `DUBPLATE_STORE_MIGRATION_WAIT`, and then refuses to
+start. Then keep copies of every file the apply rewrites together:
 
 ```sh
 cp -p /usr/local/bin/dubplate-server /usr/local/bin/dubplate-server.prev

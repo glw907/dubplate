@@ -33,7 +33,7 @@ const (
 // testDescription is the description every test setting carries.
 const testDescription = "a test setting"
 
-// keepSetting is an integer setting shaped like the backup snapshot
+// keepSetting is an integer setting that holds a count to
 // keep: default def, bounds 3 to 1000.
 func keepSetting(def string) config.Setting {
 	return config.Setting{

@@ -26,9 +26,8 @@ var identitySourceSelectorRow = config.KeyDecl{
 
 // The magic-link identity source's key names. [magicLinkIdentitySource]
 // declares them, its Validate hook checks them, and [ConfigFrom] reads
-// them; restore names the four secrets in its rotation advice. None of
-// these constants carries a secret value. Each names the environment
-// variable a real deployment carries one under.
+// them. None of these constants carries a secret value. Each names the
+// environment variable a real deployment carries one under.
 const (
 	MagicLinkSecretKey         = "DUBPLATE_MAGIC_LINK_SECRET"          // secret-guard-allow
 	MagicLinkSecretPreviousKey = "DUBPLATE_MAGIC_LINK_SECRET_PREVIOUS" // secret-guard-allow

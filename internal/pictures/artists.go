@@ -293,8 +293,9 @@ const maxLookupsARound = 12
 // up. An outage, or ctx ending, returns at once and leaves the row at
 // the head of the queue.
 //
-// The order is the rowid's. A restore's VACUUM INTO may renumber
-// rowids, which reorders only the lookups still waiting.
+// The order is the rowid's. A snapshot's VACUUM INTO may renumber
+// rowids, which reorders only the lookups still waiting in a store
+// restored from it.
 func (s *Store) fillLinks(ctx context.Context, mb *musicbrainz.Client, log *slog.Logger) error {
 	type queued struct {
 		row   id.ID
