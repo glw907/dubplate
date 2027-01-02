@@ -51,7 +51,7 @@ given, names the album the form belongs to on a list of several.
       {@render field('artist', NAMES.artist, album.artist, (v) => (album.artist = v))}
       {@render field('album', NAMES.album, album.album, (v) => (album.album = v))}
       {@render field('year', NAMES.year, album.year, (v) => (album.year = v), { optional: true, numeric: true })}
-      <EnteredKindField id={id('kind')} kind={album.enteredKind} onpick={(kind) => (album.enteredKind = kind)} />
+      <EnteredKindField id={id('kind')} bind:kind={album.enteredKind} />
     </div>
   </fieldset>
 {:else if album.kind === 'tracks'}

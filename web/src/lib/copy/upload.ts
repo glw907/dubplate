@@ -121,9 +121,8 @@ export const SOURCE_LABELS = {
 
 /**
  * What kind of album Unlisted music is, keyed by the `entered_kind` the
- * server stores (`internal/intake/names.go`), in the order the select
- * shows them. The deck has none of these words, nor the `kind` label in
- * `NAMES`.
+ * server stores (`internal/intake/names.go`). The deck has none of these
+ * words, nor the `kind` label in `NAMES`.
  */
 export const ENTERED_KIND_LABELS = {
   album: 'Album',

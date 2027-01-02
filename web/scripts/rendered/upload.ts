@@ -76,23 +76,29 @@ const readyHeading = (page: Page) => page.getByRole('heading', { level: 2, name:
 /** Every album row's "Add as" select. */
 const kindSelect = (page: Page) => page.locator(`#ready-heading ~ fieldset ul select[aria-label$=": ${READY.addAs}"]`);
 
-/**
- * Writes the scene at the two widths the unlisted form is read at, and
- * throws when the page scrolls sideways at either. The capture matrix
- * measures that only on a phone and has no 1280 cell.
- */
-async function captureForm(page: Page, name: string): Promise<void> {
-  const scheme = await page.evaluate(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: 2000 });
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
-    if (wide > width) throw new Error(`${name} is ${wide} px wide at ${width}`);
-    await captureScene(page, 'rendered-captures/upload', `${name}-${width}-${scheme}`);
-  }
-}
+/** Where the unlisted forms' captures go, and the widths they are read at. */
+const FORM_DIR = 'rendered-captures/upload';
+const FORM_WIDTHS = [390, 1280];
 
 /** The unlisted form's select of what kind of album it is. */
 const enteredKind = (scope: Page | Locator) => scope.getByLabel(NAMES.kind, { exact: true });
+
+/**
+ * Captures the unlisted form in `scope` as `<name>-<width>`, and reports
+ * whether its kind is the field after its year, starts on Album, and sits
+ * on a page that does not scroll sideways.
+ */
+async function captureForm(page: Page, scope: Page | Locator, name: string, width: number): Promise<{ holds: boolean; detail: string }> {
+  await page.setViewportSize({ width, height: 2000 });
+  await captureScene(page, FORM_DIR, `${name}-${width}`);
+  const next = await scope.getByLabel(/^Year/).evaluate((year) => {
+    const fields = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')];
+    return fields[fields.indexOf(year as HTMLInputElement) + 1]?.labels?.[0]?.textContent.trim();
+  });
+  const shown = await enteredKind(scope).locator('option:checked').innerText();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  return { holds: next === 'Kind' && shown === 'Album' && wide === width, detail: `after the year ${json(next)}, showing ${json(shown)}; ${wide} px wide` };
+}
 
 /** The states a journey ends in, which "Earlier" holds. */
 const EARLIER_STATES = ['accepted', 'admitted', 'rejected', 'cancelled', 'expired'];
@@ -229,6 +235,14 @@ async function dropOn(page: Page, selector: string, files: DropFile[]): Promise<
  */
 async function answer(page: Page, value: string): Promise<void> {
   await page.locator(`input[name="source"][value="${value}"]`).check();
+}
+
+/** Picks one album of loose files and names it as Unlisted music. */
+async function fillUnlisted(page: Page): Promise<void> {
+  await pickLoose(page, 'LKJ Rainbow 81', 12);
+  await kindSelect(page).selectOption('unlisted');
+  await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
+  await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
 }
 
 /** Waits until `locator`'s input holds a non-empty value, the prefill's mark. */
@@ -477,6 +491,19 @@ export async function uploadRows(kit: Kit): Promise<void> {
       detail: `${detail}; shows ${json(shown)} of ${json(offered)}; sent ${json(sent.bodies)}; stored route ${json(read?.route)}, kind ${json(read?.entered_kind)}`
     };
   });
+
+  for (const width of FORM_WIDTHS) {
+    await guardedRow(kit, `upload/unlisted-form-${width}`, async (context) => {
+      const { page, ok, detail } = await openUpload(kit, context);
+      await pick(page, [flacFile('01 Inglan Is a Bitch.flac', { ARTIST: 'Linton Kwesi Johnson', ALBUM: 'Rainbow 81' })]);
+      await kindSelect(page).selectOption('unlisted');
+      await filled(page, 'main input[id$="-artist"]');
+      const form = await captureForm(page, page, 'unlisted', width);
+      await enteredKind(page).selectOption({ label: 'Compilation' });
+      await captureScene(page, FORM_DIR, `unlisted-kind-${width}`);
+      return { fixture: ok, property: form.holds, detail: `${detail}; ${form.detail}` };
+    });
+  }
 
   // A kind picked as Unlisted music goes no further once the album turns
   // into separate tracks: no field shows it and the request leaves it out.
@@ -1017,23 +1044,15 @@ const readyCaptures: PageCapture[] = [
     return 'loose files and a .zip picked';
   }),
   scene('upload-unlisted', async (page) => {
-    await pickLoose(page, 'LKJ Rainbow 81', 12);
-    await kindSelect(page).selectOption('unlisted');
-    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
-    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await fillUnlisted(page);
     await answer(page, 'bought');
-    await captureForm(page, 'unlisted');
     return 'one album of loose files as Unlisted music';
   }),
   scene('upload-unlisted-kind', async (page) => {
-    await pickLoose(page, 'LKJ Rainbow 81', 12);
-    await kindSelect(page).selectOption('unlisted');
-    await page.getByLabel(/^Artist/).fill('Linton Kwesi Johnson');
-    await page.getByLabel(/^Album/).fill('Live at the Rainbow, 1981');
+    await fillUnlisted(page);
     await page.getByLabel(/^Year/).fill('1981');
     await enteredKind(page).selectOption({ label: 'Compilation' });
     await answer(page, 'bought');
-    await captureForm(page, 'unlisted-kind');
     return 'one album as Unlisted music with its kind picked';
   }),
   scene('upload-tracks', async (page) => {
@@ -2118,7 +2137,6 @@ const verdictCaptures: PageCapture[] = [
     await decide(row);
     await pickMove(row, 'It isn’t a published album');
     const artist = await row.getByLabel(NAMES.artist, { exact: true }).isVisible();
-    await captureForm(page, 'push-back-unlisted');
     return { reached: artist, detail: `the unpublished choice picked; its names shown ${artist}` };
   }),
   {
@@ -2525,6 +2543,17 @@ async function verdictRows(kit: Kit): Promise<void> {
       detail: `${detail}; starts on ${json(shown)}; posted ${json(posted.route_unlisted)}, want ${json(want)}; unlisted line ${done}; console ${json(unexpected)}`
     };
   });
+
+  for (const width of FORM_WIDTHS) {
+    await guardedRow(kit, `upload/route-unlisted-form-${width}`, async (context) => {
+      const { page, ok, detail } = await openJourney(kit, context, { list: 'push-back' });
+      const row = rowOf(page, FIXTURE.pushedBack);
+      await decide(row);
+      await pickMove(row, 'It isn’t a published album');
+      const form = await captureForm(page, row, 'route-unlisted', width);
+      return { fixture: ok, property: form.holds, detail: `${detail}; ${form.detail}` };
+    });
+  }
 
   // A refused route names its field: the server's detail lands as that
   // field's line under it, the field reads invalid and is described by

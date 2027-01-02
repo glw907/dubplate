@@ -9,7 +9,7 @@ import { releaseOf } from './release.js';
 import { dateOf, isCount, isCoverHash, isId, isRecord, listOf, oneOf, post, type Failure, type Result } from './request.js';
 import type { Release } from '#lib/release.js';
 
-/** The kinds of album someone can say Unlisted music is, as `entered_kind` carries them. */
+/** The kinds of album someone can say Unlisted music is, as `entered_kind` carries them, in the order the select shows them. */
 export const ENTERED_KINDS = [
   'album',
   'ep',
@@ -25,8 +25,6 @@ export const ENTERED_KINDS = [
 ] as const;
 
 export type EnteredKind = (typeof ENTERED_KINDS)[number];
-
-export const isEnteredKind = (value: unknown): value is EnteredKind => oneOf(ENTERED_KINDS, value);
 
 /** An upload whose member asked an admin to choose for it. */
 export interface WaitingAsk {
@@ -117,7 +115,7 @@ function askOf(value: Record<string, unknown>): WaitingAsk | undefined {
   if (!isText(who) || !isText(note) || !isText(artist) || !isText(album)) return undefined;
   if (!isText(enteredArtist) || !isText(enteredAlbum) || !isText(droppedBy)) return undefined;
   if (enteredYear !== null && typeof enteredYear !== 'number') return undefined;
-  if (enteredKind !== undefined && !isEnteredKind(enteredKind)) return undefined;
+  if (enteredKind !== undefined && !oneOf(ENTERED_KINDS, enteredKind)) return undefined;
   return { submissionId, who, askedAt, note, artist, album, trackCount, enteredArtist, enteredAlbum, enteredYear, enteredKind, droppedBy };
 }
 

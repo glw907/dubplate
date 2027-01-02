@@ -149,8 +149,7 @@ and gets the button that focus returns to.
   const choice = $derived(choices.find((c) => c.value === picked));
   const move = $derived(choice?.value);
   // The names fill the form once: a refresh must not write over what was typed.
-  let typed = $state(untrack(() => ({ release: '', artist, album, year: year === null ? '' : String(year), note: '' })));
-  let pickedKind = $state(untrack(() => kind));
+  let typed = $state(untrack(() => ({ release: '', artist, album, year: year === null ? '' : String(year), kind, note: '' })));
   let errors = $state<Partial<Record<FieldName, string>>>({});
   let notice = $state<Notice | null>(null);
   let sender = $state<HTMLButtonElement | null>(null);
@@ -194,7 +193,7 @@ and gets the button that focus returns to.
       enteredArtist: typed.artist,
       enteredAlbum: typed.album,
       ...(year !== '' && { enteredYear: Number(year) }),
-      ...(pickedKind !== undefined && { enteredKind: pickedKind })
+      enteredKind: typed.kind
     });
   }
 
@@ -320,7 +319,7 @@ and gets the button that focus returns to.
       {@render field('artist', NAMES.artist)}
       {@render field('album', NAMES.album)}
       {@render field('year', NAMES.year)}
-      <EnteredKindField id={`${id}-kind`} kind={pickedKind} disabled={busy} onpick={(kind) => (pickedKind = kind)} />
+      <EnteredKindField id={`${id}-kind`} bind:kind={typed.kind} disabled={busy} />
     </div>
     <p class="opacity-80">{DECIDE.unlistedNames}</p>
   {:else if choice?.note}
