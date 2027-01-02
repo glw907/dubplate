@@ -496,16 +496,16 @@ func (in *Intake) writeRepaired(ctx context.Context, tx *store.Tx, r catalog.Rep
 		return err
 	}
 	if b.release != nil {
+		for _, t := range b.tracks {
+			if err := catalog.RenameTrack(ctx, tx, r.Album, t.track); err != nil {
+				return err
+			}
+		}
 		if err := catalog.RenameAlbum(ctx, tx, b.album); err != nil {
 			return err
 		}
 	}
 	for _, t := range b.tracks {
-		if b.release != nil {
-			if err := catalog.RenameTrack(ctx, tx, r.Album, t.track); err != nil {
-				return err
-			}
-		}
 		if err := catalog.RetagTrack(ctx, tx, r.Album, t.track.ID, b.album.RelDir+"/"+t.name, t.hash, t.size); err != nil {
 			return err
 		}

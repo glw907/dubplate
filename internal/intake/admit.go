@@ -1370,6 +1370,9 @@ func (in *Intake) admit(ctx context.Context, tx *store.Tx, at int64, lib *os.Roo
 			return err
 		}
 	}
+	if err := catalog.FillGenres(ctx, tx, p.album.ID); err != nil {
+		return err
+	}
 	return in.closeAdmitted(ctx, tx, at, lib, p)
 }
 
@@ -1393,6 +1396,9 @@ func addOneTrackAlbums(ctx context.Context, tx *store.Tx, at int64, p *planned) 
 			return err
 		}
 		if err := catalog.AddTrack(ctx, tx, a, t.track); err != nil {
+			return err
+		}
+		if err := catalog.FillGenres(ctx, tx, a.ID); err != nil {
 			return err
 		}
 	}

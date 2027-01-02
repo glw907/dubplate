@@ -3,6 +3,7 @@ package catalog
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -119,18 +120,18 @@ func topVoted(votes map[listedGenre]int, share, limit int) []listedGenre {
 	return top[:min(len(top), limit)]
 }
 
-// addAlbumGenres writes the genres and styles of an album that
-// MusicBrainz gave the names g. The artist's names speak for the album
-// only when none of the album's is on the list.
-func addAlbumGenres(ctx context.Context, tx *store.Tx, album id.ID, g musicbrainz.Genres) error {
-	ids, err := pickGenres(ctx, tx, g.Album)
+// FillGenres picks album's genres and styles again and writes them in
+// place of the ones it has. The names MusicBrainz gave the album decide,
+// then its artist's, then its files' tags, and the first of the three
+// with a name on the list decides alone. An album being admitted has no
+// tags to read until its tracks are in, so it is filled again after them.
+func FillGenres(ctx context.Context, tx *store.Tx, album id.ID) error {
+	ids, err := albumPick(ctx, tx, album)
 	if err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		if ids, err = pickGenres(ctx, tx, g.Artist); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(ctx, `DELETE FROM album_genres WHERE album_id = ?`, album); err != nil {
+		return fmt.Errorf("clear the genres of album %s: %w", album, err)
 	}
 	for i, genre := range ids {
 		if _, err := tx.Exec(ctx, `INSERT INTO album_genres (album_id, genre_id, position) VALUES (?, ?, ?)`,
@@ -139,6 +140,61 @@ func addAlbumGenres(ctx context.Context, tx *store.Tx, album id.ID, g musicbrain
 		}
 	}
 	return nil
+}
+
+// albumPick returns what [pickGenres] makes of the first source of album
+// that has a name on the list.
+func albumPick(ctx context.Context, tx *store.Tx, album id.ID) ([]int64, error) {
+	var stored sql.NullString
+	if err := tx.QueryRow(ctx, `SELECT mb_genres FROM albums WHERE id = ?`, album).Scan(&stored); err != nil {
+		return nil, fmt.Errorf("read the genre names of album %s: %w", album, err)
+	}
+	var names musicbrainz.Genres
+	if stored.Valid {
+		if err := json.Unmarshal([]byte(stored.String), &names); err != nil {
+			return nil, fmt.Errorf("decode the genre names of album %s: %w", album, err)
+		}
+	}
+	for _, source := range [][]musicbrainz.GenreCount{names.Album, names.Artist} {
+		if ids, err := pickGenres(ctx, tx, source); err != nil || len(ids) > 0 {
+			return ids, err
+		}
+	}
+	tags, err := genreTags(ctx, tx, album)
+	if err != nil {
+		return nil, err
+	}
+	for _, tag := range tags {
+		if ids, err := pickGenres(ctx, tx, []musicbrainz.GenreCount{{Name: tag, Count: 1}}); err != nil || len(ids) > 0 {
+			return ids, err
+		}
+	}
+	return nil, nil
+}
+
+// genreTags returns the genre tags of album's tracks, each once, the
+// commonest first. Of two as common, the one on the earlier track leads.
+func genreTags(ctx context.Context, tx *store.Tx, album id.ID) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT genre FROM (
+			SELECT genre, row_number() OVER (ORDER BY disc, track, id) AS place
+			FROM tracks WHERE album_id = ? AND genre IS NOT NULL)
+		GROUP BY genre ORDER BY count(*) DESC, min(place)`, album)
+	if err != nil {
+		return nil, fmt.Errorf("read the genre tags of album %s: %w", album, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var tags []string
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return nil, fmt.Errorf("scan a genre tag of album %s: %w", album, err)
+		}
+		tags = append(tags, tag)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("finish the genre tags of album %s: %w", album, err)
+	}
+	return tags, nil
 }
 
 // genresColumn is g as the JSON text albums.mb_genres stores, or nil,

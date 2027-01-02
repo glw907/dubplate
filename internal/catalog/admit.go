@@ -179,15 +179,14 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	if n == 0 {
 		return fmt.Errorf("%w: album key %x, release %q", ErrAlbumHeld, a.AlbumKey, a.ReleaseID)
 	}
-	if a.Genres != nil {
-		if err := addAlbumGenres(ctx, tx, a.ID, *a.Genres); err != nil {
-			return err
-		}
+	if err := FillGenres(ctx, tx, a.ID); err != nil {
+		return err
 	}
 	return addCredits(ctx, tx, albumCredit, a.ID, albumCredits(a))
 }
 
-// AddTrack inserts t, a track of album a, and its credits in tx.
+// AddTrack inserts t, a track of album a, and its credits in tx. Its
+// genre tag counts toward the album's genres at the next [FillGenres].
 func AddTrack(ctx context.Context, tx *store.Tx, a Album, t Track) error {
 	values := map[string]any{
 		"tracks.audio_key":       t.AudioKey,

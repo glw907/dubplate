@@ -1,11 +1,16 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/glw907/dubplate/internal/engine/musicbrainz"
+	"github.com/glw907/dubplate/internal/id"
+	"github.com/glw907/dubplate/internal/identity"
 	"github.com/glw907/dubplate/internal/store"
 )
 
@@ -19,6 +24,19 @@ func genreNames(ctx context.Context, t *testing.T, tx *store.Tx, ids []int64) []
 			t.Fatalf("read genre %d: %v", id, err)
 		}
 		names = append(names, name)
+	}
+	return names
+}
+
+// albumGenres reads the names of album's genres and styles, by position.
+func albumGenres(t *testing.T, h *store.Handle, album id.ID) []string {
+	t.Helper()
+	names, err := store.QueryAll(deadline(t), h, func(rows *sql.Rows) (string, error) {
+		var name string
+		return name, rows.Scan(&name)
+	}, `SELECT g.name FROM album_genres a JOIN genres g ON g.id = a.genre_id WHERE a.album_id = ? ORDER BY a.position`, album)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return names
 }
@@ -117,6 +135,76 @@ func TestGenrePick(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("pickGenres(%v) = %q, want %q", tt.votes, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestFileGenreStep: the commonest track tag that leads anywhere gives
+// an album its genres when no MusicBrainz name does. Fixture state: for
+// each case, an album with the names MusicBrainz gave it, or with no
+// release, whose tracks are added in the order listed.
+//
+// Mutation: split-on-slash, a tag is looked up in its parts.
+// Mutation: file-always, the file's tag is added to the album's names.
+func TestFileGenreStep(t *testing.T) {
+	h := openStore(t)
+	owner := insertUser(t, h, userSpec{admin: true, createdAt: 1})
+	coll := plantCollection(t, h, owner, "library")
+	type tagged struct {
+		disc, track int
+		genre       string
+	}
+	named := func(album, artist string) *musicbrainz.Genres {
+		g := &musicbrainz.Genres{Album: []musicbrainz.GenreCount{{Name: album, Count: 3}}}
+		if artist != "" {
+			g.Artist = []musicbrainz.GenreCount{{Name: artist, Count: 2}}
+		}
+		return g
+	}
+	tests := []struct {
+		name   string
+		names  *musicbrainz.Genres
+		tracks []tagged
+		want   []string
+	}{
+		{"the commonest tag decides alone", nil, []tagged{{1, 1, "Dub"}, {1, 2, "Dub"}, {1, 3, "Rock"}}, []string{"Reggae", "Dub"}},
+		{"a later track can make a tag the commonest", nil, []tagged{{1, 1, "Rock"}, {1, 2, "Dub"}, {1, 3, "Dub"}}, []string{"Reggae", "Dub"}},
+		{"a tag off the list is passed over", nil, []tagged{{1, 1, "Other"}, {1, 2, "Other"}, {1, 3, "Jazz"}}, []string{"Jazz"}},
+		{"a tag is not split on a slash", nil, []tagged{{1, 1, "Blues/Jazz"}}, nil},
+		{"a tag is not split on a comma", nil, []tagged{{1, 1, "Blues, Jazz"}}, nil},
+		{"a tie goes to the earlier track", nil, []tagged{{1, 2, "Jazz"}, {1, 1, "Rock"}}, []string{"Rock"}},
+		{"a tie goes to the earlier disc", nil, []tagged{{2, 1, "Jazz"}, {1, 9, "Rock"}}, []string{"Rock"}},
+		{"no track has a tag", nil, []tagged{{1, 1, ""}, {1, 2, ""}}, nil},
+		{"an album name keeps the tag out", named("jazz", ""), []tagged{{1, 1, "Rock"}, {1, 2, "Rock"}}, []string{"Jazz"}},
+		{"an artist name keeps the tag out", named("quiet storm", "jazz"), []tagged{{1, 1, "Rock"}}, []string{"Jazz"}},
+		{"names off the list leave it to the tag", named("quiet storm", "!!!"), []tagged{{1, 1, "Rock"}}, []string{"Rock"}},
+		{"a release with no names leaves it to the tag", &musicbrainz.Genres{}, []tagged{{1, 1, "Trip-Hop"}}, []string{"Electronic", "Trip Hop"}},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fmt.Sprintf("Album %d", i)
+			a := Album{ID: id.New(), Collection: coll, Submission: plantSubmission(t, h, owner, coll), User: identity.UserID(owner),
+				Source: "bought", AlbumKey: bytes.Repeat([]byte{byte(i + 1)}, 32), RelDir: dir, Title: dir, Artist: "Artist",
+				DiscTotal: 2, Genres: tt.names}
+			err := h.Update(deadline(t), func(ctx context.Context, tx *store.Tx) error {
+				if err := AddAlbum(ctx, tx, a, 1); err != nil {
+					return err
+				}
+				for _, tr := range tt.tracks {
+					if err := AddTrack(ctx, tx, a, Track{ID: id.New(), RelPath: fmt.Sprintf("%s/%d-%d.flac", dir, tr.disc, tr.track),
+						Disc: tr.disc, Track: tr.track, Title: "Track", Artist: "Artist", Genre: tr.genre,
+						AudioKey: bytes.Repeat([]byte{1}, 16), FileHash: bytes.Repeat([]byte{1}, 32)}); err != nil {
+						return err
+					}
+				}
+				return FillGenres(ctx, tx, a.ID)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := albumGenres(t, h, a.ID); !slices.Equal(got, tt.want) {
+				t.Errorf("the album's genres = %q, want %q", got, tt.want)
 			}
 		})
 	}
