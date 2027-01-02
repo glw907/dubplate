@@ -98,7 +98,7 @@ func queueSuccesses() map[ops.Op]fakeAnswer {
 			HoldDays: 7,
 			Asks: []ops.WaitingAsk{
 				{SubmissionID: testID, Who: "Mara", AskedAt: annAnchor, Note: "A radio session.", Artist: "The Pines", Album: "Live 1998", TrackCount: 11,
-					EnteredArtist: "The Pines", EnteredAlbum: "Live 1998", EnteredYear: new(1998),
+					EnteredArtist: "The Pines", EnteredAlbum: "Live 1998", EnteredYear: new(1998), EnteredKind: "live",
 					Closest: []ops.ClosestRelease{{ReleaseID: testRelease, Artist: "The Pines", Album: "Live"}}, DroppedBy: "June"},
 				{SubmissionID: testID, Who: "Mara", AskedAt: annAnchor, Closest: []ops.ClosestRelease{}},
 			},
@@ -181,9 +181,9 @@ func TestQueueOperations(t *testing.T) {
 		{ops.OpNameRelease, false, `{"submission_id":"` + h + `","release":"` + testRelease + `"}`,
 			ops.NameReleaseRequest{SubmissionID: testID, Release: testRelease},
 			[]string{"release", "submission_id"}, nil},
-		{ops.OpDecideAsk, true, `{"submission_id":"` + h + `","move":"unlisted","release":"r","artist":"The Pines","album":"Live 1998","year":1998,"note":"n"}`,
-			ops.DecideAskRequest{SubmissionID: testID, Move: "unlisted", Release: "r", Artist: "The Pines", Album: "Live 1998", Year: new(1998), Note: "n"},
-			[]string{"album", "artist", "move", "note", "release", "submission_id", "year"}, nil},
+		{ops.OpDecideAsk, true, `{"submission_id":"` + h + `","move":"unlisted","release":"r","artist":"The Pines","album":"Live 1998","year":1998,"entered_kind":"live","note":"n"}`,
+			ops.DecideAskRequest{SubmissionID: testID, Move: "unlisted", Release: "r", Artist: "The Pines", Album: "Live 1998", Year: new(1998), EnteredKind: "live", Note: "n"},
+			[]string{"album", "artist", "entered_kind", "move", "note", "release", "submission_id", "year"}, nil},
 		{ops.OpListWaiting, false, `{"submission_id":"` + h + `"}`,
 			ops.ListWaitingRequest{SubmissionID: new(testID)},
 			[]string{"submission_id"}, []string{"asks", "hold_days", "reports", "settled", "stopped"}},
@@ -263,7 +263,7 @@ func TestQueueOperations(t *testing.T) {
 		path   []string
 		want   []string
 	}{
-		{"ListWaitingResponse", []string{"asks"}, []string{"album", "artist", "asked_at", "closest", "dropped_by", "entered_album", "entered_artist", "entered_year", "note", "submission_id", "track_count", "who"}},
+		{"ListWaitingResponse", []string{"asks"}, []string{"album", "artist", "asked_at", "closest", "dropped_by", "entered_album", "entered_artist", "entered_kind", "entered_year", "note", "submission_id", "track_count", "who"}},
 		{"ListWaitingResponse", []string{"asks", "closest"}, []string{"album", "artist", "release_id"}},
 		{"ListWaitingResponse", []string{"reports"}, []string{"album", "kind", "note", "report_id", "reported_at", "track", "who"}},
 		{"ListWaitingResponse", []string{"reports", "album"}, []string{"album_id", "artist", "cover_hash", "title"}},

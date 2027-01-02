@@ -35,7 +35,7 @@ func (s *Service) ListWaiting(ctx context.Context, actor identity.Actor, granted
 	asks, err := store.QueryAll(ctx, s.h, scanAsk, `SELECT s.id, u.display_name, i.opened_at, coalesce(i.note, ''),
 			`+shownNames+`, (SELECT count(*) FROM submission_files f
 				WHERE f.submission_id = s.id AND f.role = 'audio' AND f.verdict IS NULL),
-			coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year,
+			coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, coalesce(s.entered_kind, ''),
 			coalesce(s.match_candidate, ''),
 			CASE WHEN i.named_dropped_at IS NOT NULL THEN coalesce(a.display_name, '') ELSE '' END
 		FROM queue_items i JOIN submissions s ON s.id = i.submission_id JOIN users u ON u.id = i.user_id
@@ -77,7 +77,7 @@ func scanAsk(rows *sql.Rows) (ops.WaitingAsk, error) {
 	var asked int64
 	var match string
 	if err := rows.Scan(&a.SubmissionID, &a.Who, &asked, &a.Note, &a.Artist, &a.Album, &a.TrackCount,
-		&a.EnteredArtist, &a.EnteredAlbum, &a.EnteredYear, &match, &a.DroppedBy); err != nil {
+		&a.EnteredArtist, &a.EnteredAlbum, &a.EnteredYear, &a.EnteredKind, &match, &a.DroppedBy); err != nil {
 		return ops.WaitingAsk{}, err
 	}
 	a.AskedAt = store.TimeFromMicros(asked)

@@ -61,6 +61,11 @@ type CreateSubmissionRequest struct {
 	EnteredArtist string `json:"entered_artist,omitempty"`
 	EnteredAlbum  string `json:"entered_album,omitempty"`
 	EnteredYear   *int   `json:"entered_year,omitempty"`
+	// EnteredKind is the kind of album the member says it is, any kind but
+	// "song", and empty when the member gives none. Only an album with no
+	// release takes it, and one with none given is an "album". Separate
+	// tracks are songs whatever it holds.
+	EnteredKind string `json:"entered_kind,omitempty"`
 }
 
 // A CreatedFile is the id a declared file uploads under.
@@ -95,6 +100,9 @@ type ListSubmissionsRequest struct{}
 // Either is absent from the wire when it is 0, as a v1 client that
 // predates them reads it.
 //
+// EnteredKind is the kind of album the member or an admin said the upload
+// is, and empty when neither gave one.
+//
 // Added is what the library made of an admitted submission, and nil for
 // any other or once the library holds none of it. DroppedCount is how
 // many files an admitted album was sent with that the library does not
@@ -116,6 +124,7 @@ type SubmissionSummary struct {
 	Artist        string           `json:"artist"`
 	Album         string           `json:"album"`
 	Route         string           `json:"route"`
+	EnteredKind   string           `json:"entered_kind,omitempty"`
 	TrackCount    int              `json:"track_count,omitempty"`
 	MissingCount  int              `json:"missing_count,omitempty"`
 	Added         *SubmissionAdded `json:"added,omitempty"`
@@ -235,6 +244,7 @@ type GetSubmissionResponse struct {
 	Artist        string              `json:"artist"`
 	Album         string              `json:"album"`
 	Route         string              `json:"route"`
+	EnteredKind   string              `json:"entered_kind,omitempty"`
 	Container     string              `json:"container"`
 	Source        string              `json:"source"`
 	TrackCount    int                 `json:"track_count,omitempty"`
@@ -264,13 +274,15 @@ type RetrySubmissionResponse GetSubmissionResponse
 
 // A RouteUnlistedRequest names the pushed-back album
 // [Submissions.RouteUnlisted] sends to "Unlisted music", with the names
-// the member enters for it. EnteredYear is nil when the member gives
-// none.
+// the member enters for it. EnteredYear is nil and EnteredKind empty when
+// the member gives none, and EnteredKind is read as
+// [CreateSubmissionRequest]'s is.
 type RouteUnlistedRequest struct {
 	SubmissionID  id.ID  `json:"submission_id"`
 	EnteredArtist string `json:"entered_artist"`
 	EnteredAlbum  string `json:"entered_album"`
 	EnteredYear   *int   `json:"entered_year,omitempty"`
+	EnteredKind   string `json:"entered_kind,omitempty"`
 }
 
 // A RouteUnlistedResponse carries the submission after the route.
@@ -306,9 +318,10 @@ type NameReleaseResponse struct{}
 
 // A DecideAskRequest is an admin's decision on an ask. Move is
 // "release", which reads Release as [NameReleaseRequest] does;
-// "unlisted", which reads Artist, Album, and Year; or "back" or
-// "reject", which need a Note of at most 1,000 characters for the
-// member. Year is nil when the admin gives none.
+// "unlisted", which reads Artist, Album, Year, and EnteredKind as
+// [RouteUnlistedRequest] reads its own; or "back" or "reject", which need
+// a Note of at most 1,000 characters for the member. Year is nil and
+// EnteredKind empty when the admin gives none.
 type DecideAskRequest struct {
 	SubmissionID id.ID  `json:"submission_id"`
 	Move         string `json:"move"`
@@ -316,6 +329,7 @@ type DecideAskRequest struct {
 	Artist       string `json:"artist,omitempty"`
 	Album        string `json:"album,omitempty"`
 	Year         *int   `json:"year,omitempty"`
+	EnteredKind  string `json:"entered_kind,omitempty"`
 	Note         string `json:"note,omitempty"`
 }
 

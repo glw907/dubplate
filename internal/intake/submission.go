@@ -259,12 +259,12 @@ func (s *submissions) create(ctx context.Context, uploader identity.UserID, n su
 		c = createdSubmission{id: id.New()}
 		// database/sql binds a nil *int as NULL and any other as its value.
 		_, err = tx.Exec(ctx, `INSERT INTO submissions (id, user_id, collection_id, verdict_unit, container, state,
-			source, source_note, store_url, entered_artist, entered_album, entered_year,
+			source, source_note, store_url, entered_artist, entered_album, entered_year, entered_kind,
 			declared_bytes, reserved_bytes, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			c.id, uploader, coll, string(n.manifest.Unit), string(n.manifest.Container), stateUploading,
 			n.manifest.Source, nullable(n.sourceNote), nullable(n.storeURL),
-			nullable(n.entered.artist), nullable(n.entered.album), n.entered.year, total, total, at, at)
+			nullable(n.entered.artist), nullable(n.entered.album), n.entered.year, nullable(n.entered.kind), total, total, at, at)
 		if err != nil {
 			return fmt.Errorf("write submission: %w", err)
 		}
@@ -377,10 +377,11 @@ func matchAgainst(ctx context.Context, tx *store.Tx, sub id.ID, at int64, r ops.
 }
 
 // entered is the form that places an album in the unlisted collection,
-// its names trimmed. year is nil when the form gives none.
+// its names trimmed. year is nil and kind empty when the form gives none.
 type entered struct {
 	artist, album string
 	year          *int
+	kind          string
 }
 
 // routeUnlisted places the uploader's pushed-back album in the unlisted
@@ -409,8 +410,8 @@ func (s *submissions) acceptUnlisted(ctx context.Context, tx *store.Tx, sub id.I
 	}
 	// database/sql binds a nil *int as NULL and any other as its value.
 	if _, err := tx.Exec(ctx, `UPDATE submissions SET collection_id = ?, entered_artist = ?, entered_album = ?,
-		entered_year = ?, mb_release_id = NULL, match_candidate = NULL WHERE id = ?`,
-		coll, form.artist, form.album, form.year, sub); err != nil {
+		entered_year = ?, entered_kind = ?, mb_release_id = NULL, match_candidate = NULL WHERE id = ?`,
+		coll, form.artist, form.album, form.year, nullable(form.kind), sub); err != nil {
 		return fmt.Errorf("route to the unlisted collection: %w", err)
 	}
 	to, reason, err := accept(ctx, tx, sub)

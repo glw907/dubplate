@@ -17,6 +17,12 @@ const maxEnteredName = 512
 // as well as its paths, so each has a cap of this size.
 const maxEnteredNamesBytes = 512 << 10
 
+// enteredKinds are the kinds a person can say an album is. song is none
+// of them, since only an album of one separate track is a song.
+var enteredKinds = []string{
+	"album", "ep", "single", "live", "compilation", "mixtape", "dj_mix", "soundtrack", "remixes", "demo", "spoken_word",
+}
+
 // A nameField is one name a member enters, with the details that refuse
 // it.
 type nameField struct {
