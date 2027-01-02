@@ -280,8 +280,8 @@ func (fx signOutFixture) wantRecords(t *testing.T, want ...string) {
 	}
 }
 
-// TestRunSignOutSweep: the driver sweeps once before any tick and again
-// on each tick, a failed sweep stops neither, and canceling ctx returns.
+// TestRunSignOutSweep: the driver sweeps on each tick, a failed sweep does
+// not stop it, and canceling ctx returns.
 func TestRunSignOutSweep(t *testing.T) {
 	fx := newSignOutFixture(t)
 	fx.post(mintAt(t, currentFixture, "member@example.com", verifierBirth))
@@ -295,6 +295,7 @@ func TestRunSignOutSweep(t *testing.T) {
 		fx.epoch.RunSignOutSweep(ctx, tick, func() time.Time { return time.Date(2028, 5, 1, 0, 0, 0, 0, time.UTC) }, slog.New(slog.NewJSONHandler(logs, nil)))
 	}()
 
+	tick <- time.Time{}
 	if rec := logs.waitFor(t, "sign-out sweep completed"); rec["removed"] != float64(1) {
 		t.Errorf("first sweep removed %v, want 1", rec["removed"])
 	}

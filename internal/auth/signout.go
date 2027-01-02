@@ -68,24 +68,29 @@ func (e *EpochStore) signOutPath(s Session) (string, error) {
 	return e.authDir.recordPath(signOutSubdir, recordID(signOutSubdir, value))
 }
 
-// RunSignOutSweep removes expired sign-out records once at now(), then
-// again for every value received on tick, until ctx is done. The caller
-// owns the ticker. A sweep's error is logged, never returned, so one
-// failure does not stop later sweeps.
+// RunSignOutSweep calls [EpochStore.SweepSignOuts] for every value
+// received on tick, until ctx is done. The caller owns the ticker.
 func (e *EpochStore) RunSignOutSweep(ctx context.Context, tick <-chan time.Time, now func() time.Time, logger *slog.Logger) {
 	for {
-		sweep, err := e.sweepSignOuts(now())
-		if err != nil {
-			logger.Error("sign-out sweep failed", "reason", err.Error())
-		} else {
-			logger.Info("sign-out sweep completed", "removed", sweep.removed, "malformed", sweep.malformed)
-		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick:
+			e.SweepSignOuts(now(), logger)
 		}
 	}
+}
+
+// SweepSignOuts removes the sign-out records expired at now. Its error is
+// logged, never returned: a record left behind only refuses a session
+// that has already ended.
+func (e *EpochStore) SweepSignOuts(now time.Time, logger *slog.Logger) {
+	sweep, err := e.sweepSignOuts(now)
+	if err != nil {
+		logger.Error("sign-out sweep failed", "reason", err.Error())
+		return
+	}
+	logger.Info("sign-out sweep completed", "removed", sweep.removed, "malformed", sweep.malformed)
 }
 
 // A signOutSweep reports one sweep's counts. malformed counts the records

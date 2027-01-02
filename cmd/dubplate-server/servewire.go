@@ -238,6 +238,9 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 		defer close(nonceSweepDone)
 		sweepNonces(sweepCtx, nonces, shell.Logger())
 	}()
+	// The first sweep finishes before the build returns, so its log line
+	// never lands beside a caller reading the log.
+	epoch.SweepSignOuts(time.Now(), shell.Logger())
 	signOutSweepDone := make(chan struct{})
 	go func() {
 		defer close(signOutSweepDone)
@@ -414,8 +417,8 @@ func sweepNonces(ctx context.Context, nonces *auth.NonceStore, logger *slog.Logg
 	nonces.RunSweep(ctx, ticker.C, time.Now, logger)
 }
 
-// sweepSignOuts runs the sign-out sweep at once and every
-// [auth.SweepInterval], and returns when ctx is canceled.
+// sweepSignOuts runs the sign-out sweep every [auth.SweepInterval] and
+// returns when ctx is canceled.
 func sweepSignOuts(ctx context.Context, epoch *auth.EpochStore, logger *slog.Logger) {
 	ticker := time.NewTicker(auth.SweepInterval)
 	defer ticker.Stop()
