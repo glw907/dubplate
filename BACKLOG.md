@@ -1043,7 +1043,7 @@ Items that wait for work on a named path.
 
 Swept first. Each sweep places these items or drops them.
 
-- [ ] **#201** Record 0060 says only `internal/backup` runs an outside program today. That holds for the server, but
+- [ ] **#201** Keep record 0060's sentence on outside programs readable `#improvement` `#infra` *(2026-11-30)*
   Record 0102 says how record 0060 now reads. Record 0060 itself can't be superseded cleanly, so its sentence about what runs an outside program stays inexact. Found by `new-records` (PR #41).
   Placement: unplaced.
 
