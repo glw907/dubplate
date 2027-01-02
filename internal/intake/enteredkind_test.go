@@ -22,10 +22,13 @@ func enteredKindOf(t *testing.T, h *store.Handle, sub id.ID) string {
 }
 
 // kindRefused checks that err refuses a kind with no detail.
-func kindRefused(t *testing.T, err error) {
+func kindRefused(t *testing.T, kind string, err error) {
 	t.Helper()
+	if err == nil {
+		t.Fatalf("kind %q was taken, want a refusal", kind)
+	}
 	if e := opsError(t, err); e.Code != ops.CodeInvalidRequest || e.Detail != "" {
-		t.Errorf("code %q detail %q, want invalid_request and none", e.Code, e.Detail)
+		t.Errorf("kind %q refused with code %q detail %q, want invalid_request and none", kind, e.Code, e.Detail)
 	}
 }
 
@@ -47,27 +50,23 @@ func TestEnteredKind(t *testing.T) {
 	}
 
 	t.Run("create_submission", func(t *testing.T) {
+		h, seam := newTestService(t)
 		for _, tc := range []struct{ kind, want string }{
 			{"album", "album"}, {"ep", "ep"}, {"single", "single"}, {"live", "live"}, {"compilation", "compilation"},
 			{"mixtape", "mixtape"}, {"dj_mix", "dj_mix"}, {"soundtrack", "soundtrack"}, {"remixes", "remixes"},
 			{"demo", "demo"}, {"spoken_word", "spoken_word"}, {"", "NULL"},
 		} {
-			h, seam := newTestService(t)
 			resp := mustCreateVia(t, seam, member(t, h), requestOf(named(tc.kind), []byte("one")))
 			if got := enteredKindOf(t, h, resp.SubmissionID); got != tc.want {
 				t.Errorf("create with kind %q stores %s, want %s", tc.kind, got, tc.want)
 			}
 		}
+		before := countSubmissions(t, h)
 		for _, kind := range []string{"song", "polka", "Live", " live"} {
-			h, seam := newTestService(t)
 			_, err := seam.CreateSubmission(deadline(t), actorOf(member(t, h)), requestOf(named(kind), []byte("one")))
-			if err == nil {
-				t.Errorf("create took kind %q, want a refusal", kind)
-				continue
-			}
-			kindRefused(t, err)
-			if n := countSubmissions(t, h); n != 0 {
-				t.Errorf("%d submissions after create refused %q, want 0", n, kind)
+			kindRefused(t, kind, err)
+			if n := countSubmissions(t, h); n != before {
+				t.Errorf("%d submissions after create refused %q, want %d", n, kind, before)
 			}
 		}
 	})
@@ -90,11 +89,7 @@ func TestEnteredKind(t *testing.T) {
 				SubmissionID: c.id, EnteredArtist: "Artist", EnteredAlbum: "Album", EnteredKind: tc.kind,
 			})
 			if tc.want == "" {
-				if err == nil {
-					t.Errorf("route_unlisted took kind %q, want a refusal", tc.kind)
-					continue
-				}
-				kindRefused(t, err)
+				kindRefused(t, tc.kind, err)
 				if after := rowsOf(t, h, "submissions"); !slices.Equal(after, before) {
 					t.Errorf("a refused %q changed the submission:\n%q\nfrom\n%q", tc.kind, after, before)
 				}
@@ -121,7 +116,7 @@ func TestEnteredKind(t *testing.T) {
 		for _, kind := range []string{"song", "polka"} {
 			d := newDeciding(t)
 			sub := d.asked(t, "")
-			kindRefused(t, d.refused(t, ops.DecideAskRequest{SubmissionID: sub, Move: "unlisted", Artist: "Lee Perry", Album: "Acetates", EnteredKind: kind}))
+			kindRefused(t, kind, d.refused(t, ops.DecideAskRequest{SubmissionID: sub, Move: "unlisted", Artist: "Lee Perry", Album: "Acetates", EnteredKind: kind}))
 		}
 	})
 
@@ -187,15 +182,10 @@ func TestEnteredKind(t *testing.T) {
 		sub, album := m.album(t, 1, otherRelease)
 		m.exec(t, `UPDATE submissions SET entered_kind = 'live' WHERE id = ?`, sub)
 		m.exec(t, `UPDATE albums SET kind = 'live' WHERE id = ?`, album)
+		sums := fileSums(t, m.albumDir(t, sub))
 		m.mustMove(t, album, m.main)
 		m.pass(t)
-		var in id.ID
-		if err := m.h.QueryRow(deadline(t), `SELECT collection_id FROM albums WHERE id = ?`, album).Scan(&in); err != nil {
-			t.Fatal(err)
-		}
-		if in != m.main {
-			t.Fatalf("the album is in collection %s, want the Library, %s", in, m.main)
-		}
+		m.assertAt(t, sub, m.main, sums)
 		if got := enteredKindOf(t, m.h, sub); got != "live" {
 			t.Errorf("entered_kind = %s after a move, want live", got)
 		}
@@ -205,24 +195,12 @@ func TestEnteredKind(t *testing.T) {
 	})
 
 	t.Run("the answers", func(t *testing.T) {
-		h, seam := newTestService(t)
-		m := member(t, h)
+		f := newAdmitFixture(t)
+		m := member(t, f.h)
 		for _, kind := range []string{"live", ""} {
-			resp := mustCreateVia(t, seam, m, requestOf(named(kind), []byte("one")))
-			got, err := seam.GetSubmission(deadline(t), actorOf(m), ops.GetSubmissionRequest{SubmissionID: resp.SubmissionID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.EnteredKind != kind {
-				t.Errorf("get_submission answers kind %q, want %q", got.EnteredKind, kind)
-			}
-			list, err := seam.ListSubmissions(deadline(t), actorOf(m), ops.ListSubmissionsRequest{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			i := slices.IndexFunc(list.Submissions, func(s ops.SubmissionSummary) bool { return s.SubmissionID == resp.SubmissionID })
-			if i < 0 || list.Submissions[i].EnteredKind != kind {
-				t.Errorf("list_submissions answers %+v, want kind %q", list.Submissions, kind)
+			resp := mustCreateVia(t, f.in.Service(), m, requestOf(named(kind), []byte("one")))
+			if one, listed := f.readBoth(t, m, resp.SubmissionID); one.EnteredKind != kind || listed.EnteredKind != kind {
+				t.Errorf("get_submission answers kind %q and list_submissions %q, want %q", one.EnteredKind, listed.EnteredKind, kind)
 			}
 		}
 	})
