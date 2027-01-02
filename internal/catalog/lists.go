@@ -43,8 +43,7 @@ var albumOrders = map[AlbumOrder]string{
 
 // hasGenre keeps the albums a that have the genre or ticked style whose
 // [GenreKey] is its one parameter, whichever of the album's it is.
-const hasGenre = `EXISTS (SELECT 1 FROM album_genres ag JOIN genres g ON g.id = ag.genre_id
-	WHERE ag.album_id = a.id AND g.ticked = 1 AND g.name_key = ?)`
+const hasGenre = `a.id IN (SELECT ag.album_id FROM ` + shownGenres + ` WHERE g.name_key = ?)`
 
 // An AlbumQuery names one page of an album list. Folder, when not 0,
 // narrows the list to the collection with that wire id. Genre is a genre

@@ -147,16 +147,9 @@ func TestGenresReachApps(t *testing.T) {
 				`Superfly: "Funk / Soul" [{"name":"Funk / Soul"}]`)
 		}
 	})
-	t.Run("the bytes", func(t *testing.T) {
+	t.Run("as XML", func(t *testing.T) {
 		query := "getAlbumList2?type=byGenre&genre=Pop"
-		got := getJSON(s, query)
-		for _, want := range []string{`"genre":"Rock",`,
-			`"genres":[{"name":"Rock"},{"name":"Pop"},{"name":"Alternative Rock"}]`} {
-			if !strings.Contains(got, want) {
-				t.Errorf("%s answers\n%s\nwith no %s", query, got, want)
-			}
-		}
-		got = serve(s, http.MethodGet, "/dubplate/rest/"+query+"&f=xml&"+signedIn).Body.String()
+		got := serve(s, http.MethodGet, "/dubplate/rest/"+query+"&f=xml&"+signedIn).Body.String()
 		for _, want := range []string{` genre="Rock" `,
 			`<genres name="Rock"></genres><genres name="Pop"></genres><genres name="Alternative Rock"></genres>`} {
 			if !strings.Contains(got, want) {

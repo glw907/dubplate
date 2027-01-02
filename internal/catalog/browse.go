@@ -118,11 +118,15 @@ type AlbumView struct {
 	DiscTitles          []DiscTitle
 }
 
-// shownGenres is the JSON array of the names of album a's genres and
-// ticked styles, in the order the album stores them. A genre is always
-// ticked.
-const shownGenres = `(SELECT json_group_array(g.name ORDER BY ag.position)
-		FROM album_genres ag JOIN genres g ON g.id = ag.genre_id WHERE ag.album_id = a.id AND g.ticked = 1)`
+// shownGenres joins albums to the genres g they show: every genre, which
+// is always ticked, and each style an admin has ticked. An album stores
+// its unticked styles too, so a read for an app goes through this join.
+const shownGenres = `album_genres ag JOIN genres g ON g.id = ag.genre_id AND g.ticked = 1`
+
+// genresJSON is the JSON array of the names of the genres album a shows,
+// in the order it stores them.
+const genresJSON = `(SELECT json_group_array(g.name ORDER BY ag.position)
+		FROM ` + shownGenres + ` WHERE ag.album_id = a.id)`
 
 // albumColumns are an AlbumView's columns over albums a. A track's
 // length in seconds rounds half up, as [SongView]'s Duration does.
@@ -132,7 +136,7 @@ const albumColumns = `a.id,
 	(SELECT count(*) FROM tracks t WHERE t.album_id = a.id),
 	(SELECT coalesce(sum((t.samples + t.sample_rate / 2) / nullif(t.sample_rate, 0)), 0) FROM tracks t WHERE t.album_id = a.id),
 	a.admitted_at, coalesce(a.year, 0), coalesce(a.month, 0), coalesce(a.day, 0),
-	` + shownGenres + `, coalesce(a.mb_release_id, ''), a.kind, a.other_kinds, a.compilation, a.disc_titles`
+	` + genresJSON + `, coalesce(a.mb_release_id, ''), a.kind, a.other_kinds, a.compilation, a.disc_titles`
 
 func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 	var a AlbumView
@@ -216,7 +220,7 @@ type CreditedArtist struct {
 // The last is the credits, a JSON array of CreditedArtist.
 const songColumns = `t.id, t.album_id,
 	coalesce((SELECT aa.artist_id FROM album_artists aa WHERE aa.album_id = t.album_id ORDER BY aa.position LIMIT 1), zeroblob(16)),
-	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), ` + shownGenres + `, t.size, t.rel_path,
+	t.title, a.title, t.artist, a.artist, t.track, t.disc, coalesce(a.year, 0), ` + genresJSON + `, t.size, t.rel_path,
 	t.samples, t.bits_per_sample, t.sample_rate, t.channels, a.admitted_at, coalesce(t.mb_recording_id, ''),
 	coalesce(nullif((SELECT json_group_array(json_object('id', lower(hex(ar.id)), 'name', ar.name) ORDER BY ta.position)
 			FROM track_artists ta JOIN artists ar ON ar.id = ta.artist_id WHERE ta.track_id = t.id), '[]'),
@@ -297,9 +301,9 @@ func Genres(ctx context.Context, h *store.Handle, v Viewer) ([]Genre, error) {
 	genres, err := store.QueryAll(ctx, h, func(rows *sql.Rows) (Genre, error) {
 		var g Genre
 		return g, rows.Scan(&g.Name, &g.SongCount, &g.AlbumCount)
-	}, `SELECT g.name, count(*), count(DISTINCT t.album_id)
-		FROM genres g JOIN album_genres ag ON ag.genre_id = g.id JOIN tracks t ON t.album_id = ag.album_id
-		WHERE g.ticked = 1 AND t.collection_id IN (`+visible+`) GROUP BY g.id ORDER BY g.name`, string(v))
+	}, `SELECT g.name, sum((SELECT count(*) FROM tracks t WHERE t.album_id = a.id)), count(*)
+		FROM `+shownGenres+` JOIN albums a ON a.id = ag.album_id
+		WHERE a.collection_id IN (`+visible+`) GROUP BY g.id ORDER BY g.name`, string(v))
 	if err != nil {
 		return nil, fmt.Errorf("read genres: %w", err)
 	}
