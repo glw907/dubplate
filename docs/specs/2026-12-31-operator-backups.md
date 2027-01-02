@@ -1,7 +1,7 @@
 # Spec: backups left to the operator, and three fixes
 
 Initiative: dubplate-server
-Status: approved. Geoff settled the design on 2026-12-31 ("design is settled.") and approved the spec in advance, as long as
+Status: done 2027-01-01, approved. Geoff settled the design on 2026-12-31 ("design is settled.") and approved the spec in advance, as long as
 it matches that design, by answering "yes, commit and push it, then start the chain".
 Merge rule: deviation
 

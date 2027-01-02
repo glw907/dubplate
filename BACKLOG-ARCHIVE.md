@@ -2,6 +2,168 @@
 
 > Closed items from `BACKLOG.md`, newest first. A closed item moves here from the backlog.
 
+- [x] **#507** A backup can report success without a repaired album's files `#bug` `#backup` *(2026-12-30 → 2027-01-01)*
+  If the server stops while it puts an album back, that repair is queued again and never counts as ended. A
+  backup spanning that moment can succeed without the album's files. The next run carries them. Found by PR #220.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#503** The runbook puts the sign-in token in the query string `#bug` `#infra` *(2026-12-30 → 2027-01-01)*
+  `docs/server-runbook.md:768` says `?t=`. Record 0082 moved the token to the fragment. Found by PR #217.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
+  Done: PR #238 (`backup-docs`): the runbook paragraph on the sign-in link and the access log is corrected.
+
+- [x] **#445** Give share links their own cover-sizing pool `#bug` `#infra` *(2026-12-23 → 2027-01-01)*
+  One caller can hold all 64 sizing places, and every member's sized covers then answer error 0. A share link holder can do it with no sign-in (`internal/share/route.go:345`). The share route also answers a full queue as 500 `error` though it has a `busy` state, and each busy answer logs at Error (`internal/subsonic/art.go:95`). Rated Medium by PR #177, after #392.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task share-cover-slot (2026-12-31).
+  Done: PR #226 (`share-cover-slot`).
+
+- [x] **#349** Rewrite the runbook's "Keep the sign-in link out of the access log" (`docs/server-runbook.md:702`) after `link-fragment` merges. `#docs` *(2026-12-16 → 2027-01-01)*
+  The section describes the query token; the fragment makes the access-log mitigation moot. `deploy-orpheus` held
+  the runbook, so `link-fragment` left it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
+  Done: PR #238 (`backup-docs`): the runbook paragraph on the sign-in link and the access log is corrected.
+
+- [x] **#341** Rewrite the runbook's sign-in link paragraph once the token rides the fragment `#docs` `#auth` *(2026-12-16 → 2027-01-01)*
+  `docs/server-runbook.md:702`, "Keep the sign-in link out of the access log", describes the `?t=` query form.
+  `link-fragment` of `docs/specs/2026-12-15-launch-groundwork.md` moves the token to the fragment, but the runbook is `deploy-orpheus`' file
+  tonight. Found by that spec.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
+  Done: PR #238 (`backup-docs`): the runbook paragraph on the sign-in link and the access log is corrected.
+
+- [x] **#326** A remote with no server-side move or copy fails every backup that uses `--backup-dir`. `#docs` *(2027-01-01)*
+  `#backup` *(2026-12-14)*
+  rclone exits 7 with "can't use --backup-dir on a remote which doesn't support server-side move or copy" on such a
+  remote, for the library sync as well as the pictures. The runbook should say so, since the exit code alone reads
+  like a deletion refusal. Found by the second security review of the pictures sync change; it predates it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#325** After a total state loss, old snapshots may roll off under keep-N pruning. `#bug` `#backup` *(2027-01-01)*
+  *(2026-12-14)*
+  A fresh store with no picture rows and no leaf files skips the pictures step. The library guard with no tracks
+  allows the run, so the snapshot is sent and the prune removes the pre-loss snapshots after `SnapshotKeep` runs. The
+  pictures survive on the remote, but the store data that maps them to albums may not. Not confirmed: whether a fresh
+  state directory goes on running scheduled backups with the server.env settings intact. Triage before deciding. Found
+  by the second security review of the pictures sync change; it predates it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#324** A pictures exit 7 stops every store snapshot until someone acts. `#improvement` `#backup` *(2027-01-01)*
+  *(2026-12-14)*
+  The pictures sync runs before the snapshot is sent, so a refusal leaves the store with no fresh snapshot for as long
+  as the failure lasts. Exit 7 is the intended loud failure, and the prune correctly doesn't run. Decide whether to
+  accept that, with the failure ping as the alarm, or send the snapshot after a pictures refusal while still failing
+  the job and skipping the prune. Found by the second security review of the pictures sync change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#323** Nothing checks that the remote's pictures still match the leaf. `#improvement` `#backup` *(2026-12-14 → 2027-01-01)*
+  With `--ignore-existing`, a truncated or bit-rotted remote file under a correct name is never replaced, and an
+  interrupted upload on a backend that writes in place can leave one. The loss shows only when the leaf is lost too,
+  since restore drops a file whose bytes don't match its name. A periodic one-way check of `pictures/` against the
+  leaf, as a `doctor` leg or a separate job, would report mismatches and never delete: `rclone cryptcheck --one-way`
+  for a crypt remote, `rclone check --one-way` otherwise. Found by the second security review of the pictures sync
+  change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#321** The leaf can be swapped for a symlink between `guardPictures`'s check and rclone's run. `#security` *(2027-01-01)*
+  `#backup` *(2026-12-14)*
+  `guardPictures` checks the leaf with `Lstat` and `refuseSymlinks`, and rclone opens the path later. Swapping the
+  leaf in that window takes write access to the state directory. Found by the security review of the pictures sync
+  change; the change did not introduce it.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#320** A `global.` or `override.` key in `rclone.conf` could undo the backup's bounds. `#security` `#backup` *(2027-01-01)*
+  *(2026-12-14)*
+  `scrubbedEnv` in `internal/backup/rclone.go` strips the environment form of these keys, but nothing checks the
+  config file. A remote section, or the wrapped remote of a crypt remote, holding such a key for `max_delete`,
+  `backup_dir`, or link handling would override the flags on the command line. `rclone.conf` is operator-owned, so
+  this is a trust-boundary note. `doctor` could check for the keys. Found by the security review of the pictures sync
+  change.
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#253** The pictures leaf's `lost+found` and the restore copy's size have no rule. #improvement #backup *(2027-01-01)*
+  *(2026-12-13)*
+  A `lost+found` in the pictures leaf fails closed today, and the restore copy has no `--max-size`. Decide both. Found
+  by `picture-backup` (PR #58).
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#252** The backup does not compare the library root with the state directory. #improvement #backup *(2027-01-01)*
+  *(2026-12-13)*
+  Check the two paths against each other where the backup reads them, so one can't sit inside the other. Found by
+  `picture-backup` (PR #58), "Findings outside the task".
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#198** Write the spec that retires `internal/backup`, the `dubplate-server backup` verb, and rclone, then *(2027-01-01)*
+  trims rung 16's backup scope (`docs/specs/2026-10-05-rungs-12-16-replan-design.md`). Geoff ruled on 2026-11-29 that
+  0.8 leaves backups to the operator. The retired host's `flac` package line goes with `cloud-init/` in #205.
+  household-it's `roles/dubplate-host/install.sh:8-9` still says dubplate's backup wants rclone v1.74.3 or later, a
+  note for household-it once this lands. Left alone, the binary ships a verb and two host tools that 0.8 no longer
+  offers. Source: the records plan (`docs/specs/2026-11-29-records-plan.md`) #improvement #arch (2026-11-30) *(swept
+  2026-12-07)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-out (2026-12-31).
+  Done: PR #237 (`backup-out`): the in-server backup is gone, replaced by the `snapshot` verb.
+
+- [x] **#196** `TestRestore` checks the closing line against the code's own constant: *(2027-01-01)*
+  `cmd/dubplate-server/restore_test.go:318` and `:356` build the expected text with `restoreRotation`, the const
+  `restore.go:24` prints, so a reworded or emptied instruction still passes. Compare against the literal text. Found
+  by PR #25's `cmd` read #test (2026-11-29) *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
+  Done: PR #231 (`restore-out`): the intent and restore code it names is deleted.
+
+- [x] **#148** Restore-seal and intent hardening from `cleanup-store`'s reads (PR #14), none blocking. household-it's *(2027-01-01)*
+  role creates orpheus's store leaf fresh (`roles/dubplate-host/install.sh:18`), so no old store should carry a
+  restore-intent record there; inferred from the role, not checked on the host. At the first deploy, look read-only
+  that the leaf is empty, because the flat wire shape refuses an old nested intent with `restore --resume` refusing it
+  too (or bump `intentFormat` so the refusal names the cause).
+  Pin `SealStage`'s call in `StageFile` with a test, since nothing fails if it is deleted. Make `Record` require a
+  sealed stage, not only a verified one. `SealStage` chmods and opens the stage path before `verifyStage`'s `Lstat`,
+  so lstat first or open with `O_NOFOLLOW`. Comment `RestoreIntent` as the on-disk wire. Refuse `into_nonempty`
+  without `library_root`. #improvement #store *(swept 2026-12-07)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
+  Done: PR #231 (`restore-out`): the intent and restore code it names is deleted.
+
+- [x] **#146** Two `StateRestoreInProgress` "unreadable" refusals still format their cause with `%v` *(2027-01-01)*
+  (`internal/store/intent.go:174`, `restore.go:189`); `cleanup-store` covered `StateRefused` only. Move them to `%w`
+  after reading the same three handlers. Found by `cleanup-store`'s T10 (PR #14) #improvement #store
+  *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
+  Done: PR #231 (`restore-out`): the intent and restore code it names is deleted.
+
+- [x] **#141** Three restore-intent notes from `cleanup-store`'s T3 review: `into_nonempty` now validates without *(2027-01-01)*
+  `library_root` (harmless today), no fixture refuses an old nested `source` record, and `swappedLeaf` copies only the
+  library half. Add the fixture and decide the other two. Found by `cleanup-store` (PR #14) #test #store
+  *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task restore-out (2026-12-31).
+  Done: PR #231 (`restore-out`): the intent and restore code it names is deleted.
+
+- [x] **#103** Offer a local snapshot command for host backups (`dubplate-server snapshot --to DIR`) The media server *(2027-01-01)*
+  backs up `/var/lib/dubplate` nightly with restic. Today it stops dubplate for a few seconds, copies `auth` and
+  `store` with rsync, and restarts it, because the store cannot be copied while open. A command that writes a
+  consistent copy of the state directory while the server runs, exiting non-zero on failure, lets the host drop the
+  stop and restart. Source: glw907/servers#5 (pass 2, task M6) and the self-hosting design's "Media, at 03:00".
+  2026-10-20 #infra #initiative:self-hosting *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task snapshot-verb (2026-12-31).
+  Done: PR #228 (`snapshot-verb`), without the `auth` leaf its text names.
+
+- [x] **#76** After a restore, an epoch lost with the auth leaf revives a removed member. The runbook's "After a *(2027-01-01)*
+  restore" step covers it by process until a code fix. From PR #4, 2026-10-12 #auth *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
+  Done: PR #238 (`backup-docs`): the runbook's restore steps re-run each removal.
+
+- [x] **#41** Add a restore check (C14 from the `admin-api` spec review): after a same-box restore, which replaces the *(2027-01-01)*
+  store and keeps the auth leaf, list each live member whose epoch record is later than the restored snapshot's stamp.
+  The runbook already carries the re-run-removals line. Carried from the `admin-api` spec fold, 2026-10-10 #infra
+  #milestone:launch *(swept 2026-11-30)*
+  Taken by spec docs/specs/2026-12-31-operator-backups.md, task backup-docs (2026-12-31).
+  Done: PR #238 (`backup-docs`): the runbook's restore steps re-run each removal.
+
 - [x] **#353** No rendered row holds the sign-in page's first answer back across a second link `#test` *(2026-12-16 → 2026-12-31)*
   The stale-answer guard (`attempt`) in the link page has no row that proves it. Found by `link-fragment`'s review
   (PR #105).

@@ -17,19 +17,15 @@ stopgap, retires once dubplate launches.
 - The chain of `docs/specs/2026-12-21-decision-queue.md` is done: all 15 tasks merged by 2026-12-29.
 - The chain of `docs/specs/2026-12-29-music-safety.md` is done: all 7 tasks merged by 2026-12-30.
 - The chain of `docs/specs/2026-12-28-queue-pages.md` is done: all 13 tasks merged by 2026-12-31.
+- The chain of `docs/specs/2026-12-31-operator-backups.md` is done: all 9 tasks merged by 2027-01-01.
 
 ## Next action
-1. The chain of `docs/specs/2026-12-31-operator-backups.md`, 9 tasks, approved 2026-12-31, runs in the tab
-   `operator-backups-chain`. Its last task, `sign-out-record`, waited on the queue pages spec, now done. Its launch
-   prompt, for a restart:
-   ``Start the chain for docs/specs/2026-12-31-operator-backups.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-31-operator-backups.md, by building-from-specs "Chains".` ``
-   Slice 8 of `queue` (setup and upgrades) and smart playlists have no spec.
+1. Slice 8 of `queue` (setup and upgrades) and smart playlists have no spec.
 2. `docs/specs/2026-12-31-kinds-and-genres.md`, 16 tasks for album kinds, genres and styles, and dates, was approved
-   2027-01-01, and its chain may run beside the first. Three tasks can start now. Eight wait until `internal/backup`
-   is off master, and the five for the Genres page wait until the operator-backups chain is closed. Its start prompt:
+   2027-01-01, and its chain runs in its own tab. Nothing in the operator-backups chain holds its tasks any more. Its start
+   prompt, for a restart:
    ``Start the chain for docs/specs/2026-12-31-kinds-and-genres.md by building-from-specs "Chains": run the launch checks and the usage read, under 85 percent of the weekly usage, then arm `/loop 15m Run one chain tick for docs/specs/2026-12-31-kinds-and-genres.md, by building-from-specs "Chains".` ``
-3. The rest of milestone `library` is three specs, in order: the per-library model (#334), once the operator-backups
-   chain is done, then library pages, then playlists. The mockup is in `docs/research/2026-12-24-library-mockup/`.
+3. The rest of milestone `library` is three specs, in order: the per-library model (#334), then library pages, then playlists. The mockup is in `docs/research/2026-12-24-library-mockup/`.
    `README.md` says how a spec uses it, `PAGES.md` lists every page and state, and `SPEC-NOTES.md` holds Geoff's
    rulings and the specs and record they change. The album page lists the artist's website first, then stores by what
    they pay the artist, with buyers beside each. Pickup prompt: `Start the per-library model brainstorm from BACKLOG #334 and docs/research/2026-12-24-library-mockup/README.md.`

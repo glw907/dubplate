@@ -171,7 +171,7 @@ finding whose cost exceeds the risk it removes, with a one-line reason in the pu
   - `internal/auth` does not import `serve`.
   - `internal/member` imports neither `auth` nor `serve`: it reaches revocation through its `Revoker`.
   - `internal/settings` imports none of `auth`, `serve`, `member`, `notify`, `intake/...`,
-    `backup/...`, or `ops/...`: those packages read their settings through it.
+    or `ops/...`: those packages read their settings through it.
   - `internal/ops` and `internal/ops/opshttp` import neither `auth` nor `settings`, and
     `internal/intake` imports no `auth`.
 - Exports follow record 0049.
