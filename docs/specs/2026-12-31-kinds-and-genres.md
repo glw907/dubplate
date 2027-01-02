@@ -4,6 +4,9 @@ Initiative: dubplate-server
 Status: approved. Geoff approved the spec and its merges on 2027-01-01, by answering "approved".
 Amended: 2027-01-01, on Geoff's "recomendations accepted". `app-dates`, `apps-kinds`, and `apps-genres` may
 update the pinned difference counts in `cmd/harness/grade_dubplate_test.go`.
+Amended: 2027-01-01, on Geoff's "Yes." `genre-list-ops` may change `cmd/dubplate-server/servewire_test.go`, and
+`genres-page-changes` may change `README.md` and `docs/server-runbook.md`. The records pass with whatever count
+master holds, since backlog #529 may add a record.
 Merge rule: deviation
 
 ## Intent
@@ -157,7 +160,7 @@ No check is weakened. Each edit below adds a subject or moves an assertion to th
 | `internal/ops/privilege_test.go`, `internal/ops/opshttp/document_test.go` | `genre-list-ops`, `genre-change-ops` | Six admin operations join the pinned lists |
 | `web/scripts/rendered/header.ts`, `web/scripts/gates/deck-coverage.ts` | `genres-page` | `Genres` joins the admin's entries after `Members`, and the page's copy module joins the gate |
 | `internal/ops/details.go`, `web/src/lib/copy/deck.ts` | `genre-list-ops` | Two details, `invalid_genre_name` and `genre_list_full`, each with its deck line |
-| The record count | `genre-list-ops` | `104 records checked` |
+| The record count | `genre-list-ops` | One more than master holds |
 
 ## Sources
 
@@ -322,13 +325,13 @@ fail; `## Proofs` holds both and the `--- FAIL` output.
 | Every task | Command | Today | When it holds |
 | --- | --- | --- | --- |
 | The full gate passes on the head | `bash scripts/gate.sh --merge` | not run | `gate exit: 0` |
-| The other chain's last files are untouched | `git diff --name-only "$B" -- internal/backup internal/auth internal/settings internal/config internal/intake/config.go cmd/dubplate-server/servewire.go cmd/dubplate-server/servewire_test.go cmd/dubplate-server/folderadmit.go web/scripts/rendered/run.ts docs/decisions docs/server-runbook.md README.md` | nothing | nothing; for `genre-list-ops`, `servewire.go` and the record; for `genres-page`, `run.ts` |
+| The other chain's last files are untouched | `git diff --name-only "$B" -- internal/backup internal/auth internal/settings internal/config internal/intake/config.go cmd/dubplate-server/servewire.go cmd/dubplate-server/servewire_test.go cmd/dubplate-server/folderadmit.go web/scripts/rendered/run.ts docs/decisions docs/server-runbook.md README.md` | nothing | nothing; for `genre-list-ops`, `servewire.go`, `servewire_test.go`, and the record; for `genres-page`, `run.ts`; for `genres-page-changes`, `README.md` and `docs/server-runbook.md` |
 | Tasks 1 to 3 stay out of the files that wait | `git diff --name-only "$B" -- internal/store internal/ops cmd internal/catalog/tracks.go internal/catalog/tracks_test.go internal/catalog/repairs_closed.go internal/catalog/repairs_closed_test.go internal/catalog/collection.go ':!cmd/harness/grade_dubplate_test.go'` | nothing | nothing |
 | The ledgers and the seed file are untouched | `git diff --name-only "$B" -- BACKLOG.md IDEAS.md docs/STATUS.md .claude docs/research` | nothing | nothing |
 | No shipped migration changes | `git diff --name-only --diff-filter=MD "$B" -- internal/store/migrations` | nothing | nothing |
 | The dead-code list doesn't grow | `git diff --numstat "$B" -- scripts/deadcode-exclusions.txt` | nothing | nothing |
 | No recorded reply and no tag writer changes | `git diff --name-only "$B" -- corpus internal/harness/corpus internal/engine/tagio` | nothing | nothing |
-| The records pass | `bash scripts/check-records.sh docs/decisions` | `100 records checked, 0 problems` | `0 problems`, with the count master holds; 104 from `genre-list-ops` on |
+| The records pass | `bash scripts/check-records.sh docs/decisions` | `100 records checked, 0 problems` | `0 problems`, with whatever count the head holds; record 0104 is there from `genre-list-ops` on |
 | Owners and layers hold | `T ./internal/store/ -run '^TestTablesAreWrittenOnlyByTheirOwner$'`; `T ./internal/archtest/ -run '^TestLayering$'` | `ok`; `ok` | `ok`; `ok` |
 
 ### Task 1: `mb-genres`
@@ -635,7 +638,7 @@ gate fails on a detail without one: `That name can’t be used.` and `The list i
 | 4 | Only an admin may call them | `T ./internal/ops/ -run '^TestGenreOperationNames$'`; `T ./internal/ops/ -run '^TestPrivilegeOf$'` | none; `--- PASS` | both `--- PASS`, the three names pinned as admin's |
 | 5 | They are mounted and documented, with their refusals | `T ./internal/ops/opshttp/ -run '^(TestRoutesCoverThePrivilegeTable\|TestDocument_PathsMatchTheCatalogBothWays)$'`; `git grep -c -i 'genre' -- internal/ops/opshttp/openapi.yaml`; `git grep -c -E 'invalid_genre_name\|genre_list_full' -- internal/ops/details.go web/src/lib/copy/deck.ts` | two `--- PASS`; nothing; nothing | two `--- PASS`; a count; `details.go:2` and `deck.ts:2` |
 | 6 | The layer and the owner hold | The "Owners and layers" row | `ok`; `ok` | `ok`; `ok`, with the `catalog/genreops` row, and `genres` and `genre_names` under the catalog |
-| 7 | The record is in | `bash scripts/check-records.sh docs/decisions` | `100 records checked` | `104 records checked, 0 problems` |
+| 7 | The record is in | `bash scripts/check-records.sh docs/decisions` | `100 records checked` | `0 problems`, with `docs/decisions/0104-genres-live-in-the-library.md` among the records |
 | 8 | The tests can fail | `## Proofs` | no pull request | `count-unseen` (claim 1), `add-takes-the-name` (an added name stops leading where it led; claim 1), `tick-writes-albums` (claim 1), `write-every-album` (claim 2), `member-allowed` (claim 4), `retag-on-add` (an add that writes a file's tag; claim 3) |
 
 ### Task 13: `genres-page`
