@@ -60,8 +60,8 @@ func cleanText(v any) any {
 }
 
 // matchAlbum sets album a's facts from release rel: its names, dates,
-// ids, credits, kinds, discs, purchase links, and the tracks of rel no
-// pair names. Its sort keys fold through translit.
+// ids, credits, kinds, genre names, discs, purchase links, and the tracks
+// of rel no pair names. Its sort keys fold through translit.
 func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (string, bool)) {
 	rel := mc.Release
 	a.Title, a.Artist = rel.Album, rel.AlbumArtist
@@ -74,6 +74,7 @@ func matchAlbum(a *catalog.Album, mc *matchCandidate, translit func(rune) (strin
 	a.Links = catalog.PurchaseLinks(rel.Links)
 	a.Kind, a.OtherKinds = catalog.KindsOf(rel.AlbumTypes)
 	a.Compilation = rel.Comp
+	a.Genres = &rel.Genres
 	a.DiscTitles = discTitles(rel.Tracks)
 	paired := make(map[int]bool, len(mc.Pairs))
 	for _, p := range mc.Pairs {

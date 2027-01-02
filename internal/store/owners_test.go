@@ -43,6 +43,7 @@ var tableOwners = map[string]tableOwner{
 	"track_artists":   {dir: "internal/catalog"},
 	"search_index":    {dir: "internal/catalog"},
 	"album_repairs":   {dir: "internal/catalog"},
+	"album_genres":    {dir: "internal/catalog"},
 
 	"submissions":         {dir: "internal/intake"},
 	"submission_files":    {dir: "internal/intake"},
@@ -93,7 +94,6 @@ var tableOwners = map[string]tableOwner{
 	"member_overrides": {round: "library"},
 	"genres":           {round: "library"},
 	"genre_names":      {round: "library"},
-	"album_genres":     {round: "library"},
 
 	"device_credentials": {round: "playback"},
 }
