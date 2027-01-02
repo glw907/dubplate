@@ -503,6 +503,12 @@ Amended by: #198, #203, #204, #206, and #207. Needs: every earlier milestone, by
 
 Items that wait for work on a named path.
 
+- [ ] **#531** Name the entered kind in the comments on where `albums.kind` comes from `#improvement` `#infra` *(2027-01-02)*
+  `internal/catalog/facts.go:45` and the comment at `internal/catalog/admit.go:47` leave out that a member's
+  entered kind fills it for an album with no release, so a reader would take the release as its only source.
+  Found by `entered-kind` (PR #246).
+  Placement: on touch `internal/catalog/facts.go`.
+
 - [ ] **#529** Record that genre ids are integers, an exception to record 0034 `#improvement` `#infra` *(2027-01-01)*
   PR #242 (task `genre-seed`, spec docs/specs/2026-12-31-kinds-and-genres.md) keys `genres`, `genre_names`, and
   `album_genres` by integer ids and exempts the three tables in `internal/store/invariant_test.go`
