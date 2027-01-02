@@ -15,13 +15,16 @@ import (
 // per record kind.
 const dirName = "auth"
 
-// nonceSubdir and epochSubdir are the two record subdirectories Open
-// creates beneath the auth dir. They double as [recordID]'s
-// domain-separation labels.
+// The record subdirectories double as [recordID]'s domain-separation
+// labels.
 const (
-	nonceSubdir = "nonce"
-	epochSubdir = "epoch"
+	nonceSubdir   = "nonce"
+	epochSubdir   = "epoch"
+	signOutSubdir = "signout"
 )
+
+// recordSubdirs is every subdirectory [Open] creates beneath the auth dir.
+var recordSubdirs = []string{nonceSubdir, epochSubdir, signOutSubdir}
 
 // dirPerm and filePerm are the auth dir's directory and record-file
 // permissions: identity state is private, so the package states its own
@@ -44,7 +47,7 @@ type Dir struct {
 	root string
 }
 
-// Open creates the auth dir and both record subdirectories under stateDir
+// Open creates the auth dir and its record subdirectories under stateDir
 // if they do not already exist, and returns a Dir rooted there.
 //
 // It refuses to start when the auth dir itself already has a mode wider
@@ -55,7 +58,7 @@ type Dir struct {
 // a listing of how many links are outstanding.
 func Open(stateDir string) (*Dir, error) {
 	s := &Dir{root: dirPath(stateDir)}
-	for _, sub := range []string{nonceSubdir, epochSubdir} {
+	for _, sub := range recordSubdirs {
 		if err := os.MkdirAll(s.subdir(sub), dirPerm); err != nil {
 			return nil, fmt.Errorf("open auth dir: create %s: %w", sub, err)
 		}
@@ -96,8 +99,8 @@ func (s *Dir) recordPath(sub, id string) (string, error) {
 // recordID derives a record's filename from kind and value: the hex of
 // the SHA-256 digest of the two together, untruncated. kind
 // domain-separates the digest the same way macInput length-prefixes a
-// MAC's purpose label, so a nonce record and an epoch record can never
-// share a name. Callers pass [nonceSubdir] or [epochSubdir] as kind.
+// MAC's purpose label, so records of two kinds can never share a name.
+// Callers pass one of [recordSubdirs] as kind.
 func recordID(kind, value string) string {
 	buf := appendField(nil, []byte(kind))
 	buf = appendField(buf, []byte(value))

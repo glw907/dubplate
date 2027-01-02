@@ -879,7 +879,10 @@ runs: the database, as `dubplate.db`, and the stored pictures, under
 - The picture sources' tokens. An admin enters them again, as
   [After a restore](#after-a-restore) says.
 - The `auth` folder, with the key for app passwords and share links.
-  [Restore on a new box](#restore-on-a-new-box) says what its loss costs.
+  [Restore on a new box](#restore-on-a-new-box) says what its loss costs. Its
+  `signout` folder holds one small file for each session a member signed out
+  of, so the server refuses a copy of that cookie. The server deletes each file
+  two years after the sign-in it names.
 
 `/etc/dubplate/server.env` isn't in a snapshot either. Keep its values in your
 password manager.

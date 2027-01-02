@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -86,13 +88,15 @@ func TestServeWiresTheProbe(t *testing.T) {
 	}
 }
 
-// TestServeJoinsTheNonceSweep: Close returns only after the nonce
-// sweep's goroutine has exited. The sweep is mid-interval when Close
-// runs, since its interval is an hour, so a Close that does not join it
-// returns with the goroutine still waiting on its ticker.
+// TestServeJoinsTheAuthSweeps: Close returns only after the nonce and
+// sign-out sweeps' goroutines have exited. Both are mid-interval when
+// Close runs, since their interval is an hour, so a Close that does not
+// join one returns with its goroutine still waiting on its ticker. The
+// expired sign-out record laid down first is gone by then, which only
+// the sweep at start explains.
 //
-// Mutation: Close neither cancels nor waits for the sweep.
-func TestServeJoinsTheNonceSweep(t *testing.T) {
+// Mutation: Close neither cancels nor waits for a sweep.
+func TestServeJoinsTheAuthSweeps(t *testing.T) {
 	environ := rosterAPIEnviron(t)
 	cfg, err := config.Load(environ, productionRegistry())
 	if err != nil {
@@ -102,24 +106,46 @@ func TestServeJoinsTheNonceSweep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("serve.ParseConfig: %v", err)
 	}
+	folder := filepath.Join(cfg.StateDir, "auth", "signout")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatalf("fixture state: %v", err)
+	}
+	expired := filepath.Join(folder, "expired")
+	if err := os.WriteFile(expired, []byte("dubplate-signout-1 1\n"), 0o600); err != nil {
+		t.Fatalf("fixture state: %v", err)
+	}
 	srv, err := newServeShell(t.Context(), environ, productionRegistry(), listen.Prefix, listen.BindAddrs, cfg, discardTestLogger())
 	if err != nil {
 		t.Fatalf("newServeShell: %v", err)
 	}
-	select {
-	case <-srv.nonceSweepDone:
-		t.Fatal("the nonce sweep exited before Close")
-	default:
+	sweeps := []struct {
+		name string
+		done <-chan struct{}
+	}{
+		{"nonce", srv.nonceSweepDone},
+		{"sign-out", srv.signOutSweepDone},
+	}
+	for _, s := range sweeps {
+		select {
+		case <-s.done:
+			t.Fatalf("the %s sweep exited before Close", s.name)
+		default:
+		}
 	}
 
 	if err := srv.Close(); err != nil {
 		t.Fatalf("close the serve build: %v", err)
 	}
 
-	select {
-	case <-srv.nonceSweepDone:
-	default:
-		t.Fatal("Close returned while the nonce sweep still ran")
+	for _, s := range sweeps {
+		select {
+		case <-s.done:
+		default:
+			t.Errorf("Close returned while the %s sweep still ran", s.name)
+		}
+	}
+	if _, err := os.Stat(expired); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat the expired record = %v, want it swept at start", err)
 	}
 }
 

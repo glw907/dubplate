@@ -152,6 +152,7 @@ var gateRefusals = []error{
 	errSessionCapReached,
 	errSessionExpired,
 	errSessionRevoked,
+	errSessionSignedOut,
 	member.ErrMemberNotFound,
 }
 

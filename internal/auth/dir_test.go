@@ -17,7 +17,7 @@ func TestOpen_CreatesDirectoriesWithPermissions(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	for _, sub := range []string{"", "nonce", "epoch"} {
+	for _, sub := range []string{"", "nonce", "epoch", "signout"} {
 		dir := filepath.Join(dirPath(stateDir), sub)
 		info, err := os.Stat(dir)
 		if err != nil {

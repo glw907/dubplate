@@ -122,9 +122,8 @@ func sessionCookie(value string, now, expiresAt time.Time) *http.Cookie {
 // clearSessionCookie returns a cookie that deletes the session cookie,
 // repeating the __Host- attributes so the browser matches it.
 //
-// Sessions are stateless: a value captured before sign-out keeps
-// verifying until its expiry or an epoch bump, and sign-out copy must
-// not claim more.
+// It is advice to one browser. [EpochStore.recordSignOut] is what stops
+// the server admitting a copy of the value.
 func clearSessionCookie() *http.Cookie {
 	return &http.Cookie{
 		Name:     sessionCookieName,

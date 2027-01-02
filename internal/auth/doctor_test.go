@@ -80,6 +80,18 @@ func TestDirStatus(t *testing.T) {
 			wantFailed: true,
 		},
 		{
+			name: "a sign-out subdirectory the process may not write",
+			setup: func(t *testing.T, stateDir string) (string, int) {
+				if _, err := Open(stateDir); err != nil {
+					t.Fatalf("fixture state: Open: %v", err)
+				}
+				signOut := filepath.Join(stateDir, "auth", "signout")
+				chmodRestoring(t, signOut, 0o500)
+				return signOut + " is not writable: permission denied", own
+			},
+			wantFailed: true,
+		},
+		{
 			name: "an absent epoch subdirectory under an auth dir the process may not write",
 			setup: func(t *testing.T, stateDir string) (string, int) {
 				if _, err := Open(stateDir); err != nil {

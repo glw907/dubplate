@@ -250,6 +250,7 @@ type fixtureOptions struct {
 	mailErr    error
 	maxCalls   int
 	linkExpiry time.Duration
+	noEpoch    bool // the handlers hold a nil Epoch
 
 	genericReader                           settings.Reader[bool]
 	bodyCapReader                           settings.Reader[int64]
@@ -300,6 +301,11 @@ func newHandlerFixture(t *testing.T, opts fixtureOptions) handlerFixture {
 		linkExpiry = fixtureExpiry
 	}
 
+	handlerEpoch := epoch
+	if opts.noEpoch {
+		handlerEpoch = nil
+	}
+
 	h := NewHandlers(HandlersConfig{
 		LinkSecret:         []byte(currentFixture),
 		PreviousLinkSecret: []byte(previousFixture),
@@ -312,7 +318,7 @@ func newHandlerFixture(t *testing.T, opts fixtureOptions) handlerFixture {
 		GenericAnswer:      orFixed(opts.genericReader, opts.generic),
 		Roster:             roster,
 		Nonces:             nonces,
-		Epoch:              epoch,
+		Epoch:              handlerEpoch,
 		Limiter:            limiter,
 		Send:               mail.Send,
 		ClientIP:           func(r *http.Request) string { return serve.ClientIP(r, opts.proxy) },
@@ -1195,7 +1201,7 @@ func TestLogsCarryNoCredential(t *testing.T) {
 // zero or less as "expire now", and net/http renders a negative MaxAge
 // as Max-Age=0, which is the form on the wire.
 func TestSignOut_ClearsCookie(t *testing.T) {
-	fx := newHandlerFixture(t, fixtureOptions{})
+	fx := newHandlerFixture(t, fixtureOptions{noEpoch: true})
 	w := serveOne(fx.handlers.SignOut, post("/logout", peerIPPort, ""))
 	want := []string{"__Host-dubplate_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; Secure; SameSite=Lax"}
 	if got := w.Header().Values("Set-Cookie"); !reflect.DeepEqual(got, want) {
@@ -1691,7 +1697,7 @@ func TestSignOut_ReadsNoSetting(t *testing.T) {
 		reads++
 		return 0, errFixtureRead
 	})
-	fx := newHandlerFixture(t, fixtureOptions{bodyCapReader: bodyCap})
+	fx := newHandlerFixture(t, fixtureOptions{bodyCapReader: bodyCap, noEpoch: true})
 	w := serveOne(fx.handlers.SignOut, post("/logout", peerIPPort, "signout=1"))
 	if w.Code != http.StatusOK || outcomeOf(t, w) != outcomeSignedOut {
 		t.Errorf("response = %d %s, want 200 %s", w.Code, w.Body.String(), outcomeSignedOut)
