@@ -483,7 +483,7 @@ In the nine Go files only comments change: the lines `research`, "Comments", lis
 | 4 | The README names no rclone | `grep -ci rclone README.md` | `1` | `0` |
 | 5 | Go files change in comments only | `git diff "$B" -- '*.go' \| grep -E '^[+-]' \| grep -vE '^(\+\+\+\|---)' \| grep -vcE '^[+-][[:space:]]*(//.*)?$'` | `0` | `0` |
 | 6 | The prose passes | `bash scripts/gate.sh --merge` | not run | `gate exit: 0`, its Vale leg included |
-| 7 | The tree names nothing that left | `git grep -liE 'rclone\|DUBPLATE_BACKUP\|dubplate-server (backup\|restore)' -- . ':!docs' ':!BACKLOG*.md' ':!IDEAS.md' ':!.claude'` | 51 files | only the two archives in `cmd/dubplate-server/testdata/`, files in `internal/config/`, `internal/store/migrations/0007_snake_case.sql`, `internal/store/respell_test.go`, and `internal/store/testdata/fixtures/0004_settings.sql` |
+| 7 | The tree names nothing that left | `git grep -liE 'rclone\|DUBPLATE_BACKUP\|dubplate-server (backup\|restore)' -- . ':!docs' ':!BACKLOG*.md' ':!IDEAS.md' ':!.claude'` | 51 files | only the two archives in `cmd/dubplate-server/testdata/`, files in `internal/config/`, `internal/store/migrations/0007_snake_case.sql`, `internal/store/respell_test.go`, `internal/store/testdata/fixtures/0004_settings.sql`, and test data in `cmd/dubplate-server/placedarchive_test.go` and `internal/ops/jobs/runner_test.go` (added 2027-01-01, Geoff: "merge and continue") |
 
 ### Task 9: `sign-out-record`
 
