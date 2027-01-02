@@ -46,11 +46,16 @@ func RenameAlbum(ctx context.Context, tx *store.Tx, a Album) error {
 	if err != nil {
 		return err
 	}
+	kind, others, discs, err := kindColumns(a)
+	if err != nil {
+		return err
+	}
 	if err := updateOne(ctx, tx, `UPDATE albums SET title = ?, artist = ?, title_sort_key = ?, artist_sort_key = ?,
 		year = ?, month = ?, day = ?, original_year = ?, disc_total = ?, missing_tracks = ?, release_links = ?,
+		kind = ?, other_kinds = ?, compilation = ?, disc_titles = ?,
 		mb_release_id = ?, mb_release_group_id = ? WHERE id = ?`,
 		a.Title, a.Artist, a.TitleSortKey, a.ArtistSortKey, a.Year, a.Month, a.Day, a.OriginalYear, a.DiscTotal,
-		missing, links, nullable(a.ReleaseID), nullable(a.ReleaseGroupID), a.ID); err != nil {
+		missing, links, kind, others, a.Compilation, discs, nullable(a.ReleaseID), nullable(a.ReleaseGroupID), a.ID); err != nil {
 		return fmt.Errorf("rename album %s: %w", a.ID, err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE tracks SET rel_path = CAST('.repair/' || hex(id) AS BLOB) WHERE album_id = ?`, a.ID); err != nil {

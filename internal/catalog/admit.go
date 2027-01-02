@@ -43,6 +43,15 @@ type Album struct {
 	// Links its purchase relations; each stores NULL when empty.
 	MissingTracks []MissingTrack
 	Links         []Link
+	// Kind is the album's main kind and OtherKinds the rest, as [KindsOf]
+	// gives them. An empty Kind stores album, and a OneTrack album is a
+	// song with no others whatever these hold.
+	Kind       string
+	OtherKinds []string
+	// Compilation reports a release credited to Various Artists.
+	Compilation bool
+	// DiscTitles are the discs that have a title, in order.
+	DiscTitles []DiscTitle
 	// Artists are the artists the album credits, in order.
 	Artists []Credit
 	// Loudness, in LUFS, and TruePeak, in dBTP, are nil where the gate
@@ -102,6 +111,10 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 	if err != nil {
 		return err
 	}
+	kind, others, discs, err := kindColumns(a)
+	if err != nil {
+		return err
+	}
 	values := map[string]any{
 		"albums.album_key":           a.AlbumKey,
 		"albums.loudness":            a.Loudness,
@@ -117,6 +130,10 @@ func AddAlbum(ctx context.Context, tx *store.Tx, a Album, at int64) error {
 		"albums.day":                 a.Day,
 		"albums.original_year":       a.OriginalYear,
 		"albums.missing_tracks":      missing,
+		"albums.kind":                kind,
+		"albums.other_kinds":         others,
+		"albums.compilation":         a.Compilation,
+		"albums.disc_titles":         discs,
 		"albums.release_links":       links,
 		"albums.mb_release_id":       nullable(a.ReleaseID),
 		"albums.mb_release_group_id": nullable(a.ReleaseGroupID),
