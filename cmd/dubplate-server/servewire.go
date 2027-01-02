@@ -233,40 +233,47 @@ func newServeShell(ctx context.Context, environ []string, reg *config.Registry, 
 	stopPrune := startPrune(ctx, h, time.Now, shell.Logger())
 
 	sweepCtx, stopSweep := context.WithCancel(ctx)
-	sweepDone := make(chan struct{})
+	nonceSweepDone := make(chan struct{})
 	go func() {
-		defer close(sweepDone)
+		defer close(nonceSweepDone)
 		sweepNonces(sweepCtx, nonces, shell.Logger())
 	}()
-	return &server{shell: shell, store: h, intake: in, stopNonceSweep: stopSweep, nonceSweepDone: sweepDone, stopFill: stopFill, stopCopies: stopCopies, stopPrune: stopPrune}, nil
+	signOutSweepDone := make(chan struct{})
+	go func() {
+		defer close(signOutSweepDone)
+		sweepSignOuts(sweepCtx, epoch, shell.Logger())
+	}()
+	return &server{shell: shell, store: h, intake: in, stopAuthSweeps: stopSweep, nonceSweepDone: nonceSweepDone, signOutSweepDone: signOutSweepDone, stopFill: stopFill, stopCopies: stopCopies, stopPrune: stopPrune}, nil
 }
 
 // A server is what newServeShell builds: the shell, the store it holds
-// open, intake, whose work runs against that store, the nonce sweep's
-// stop and its done channel, which closes once the sweep has returned,
-// the cover fill's stop, which returns once the fill has, the copy
-// encoder's, which returns once the encoder has, and the history prune's,
-// which returns once the prune has.
+// open, intake, whose work runs against that store, the one stop for the
+// nonce and sign-out sweeps and a done channel for each, which closes
+// once that sweep has returned, the cover fill's stop, which returns once
+// the fill has, the copy encoder's, which returns once the encoder has,
+// and the history prune's, which returns once the prune has.
 type server struct {
-	shell          *serve.Shell
-	store          *store.Handle
-	intake         *intake.Intake
-	stopNonceSweep context.CancelFunc
-	nonceSweepDone <-chan struct{}
-	stopFill       func()
-	stopCopies     func()
-	stopPrune      func()
+	shell            *serve.Shell
+	store            *store.Handle
+	intake           *intake.Intake
+	stopAuthSweeps   context.CancelFunc
+	nonceSweepDone   <-chan struct{}
+	signOutSweepDone <-chan struct{}
+	stopFill         func()
+	stopCopies       func()
+	stopPrune        func()
 }
 
-// Close tears the build down in the one safe order: the nonce sweep, the
-// cover fill, the copy encoder, and the history prune are stopped and
-// waited for, intake's context is cancelled and its workers and sweep
-// waited for, then its lease is released, and only then is the store
-// closed, so no sweep, verdict, cleanup, cover write, or prune outlives
-// Close.
+// Close tears the build down in the one safe order: the nonce and sign-out
+// sweeps, the cover fill, the copy encoder, and the history prune are
+// stopped and waited for, intake's context is cancelled and its workers
+// and sweep waited for, then its lease is released, and only then is the
+// store closed, so no sweep, verdict, cleanup, cover write, or prune
+// outlives Close.
 func (s *server) Close() error {
-	s.stopNonceSweep()
+	s.stopAuthSweeps()
 	<-s.nonceSweepDone
+	<-s.signOutSweepDone
 	s.stopFill()
 	s.stopCopies()
 	s.stopPrune()
@@ -405,6 +412,14 @@ func sweepNonces(ctx context.Context, nonces *auth.NonceStore, logger *slog.Logg
 	ticker := time.NewTicker(auth.SweepInterval)
 	defer ticker.Stop()
 	nonces.RunSweep(ctx, ticker.C, time.Now, logger)
+}
+
+// sweepSignOuts runs the sign-out sweep at once and every
+// [auth.SweepInterval], and returns when ctx is canceled.
+func sweepSignOuts(ctx context.Context, epoch *auth.EpochStore, logger *slog.Logger) {
+	ticker := time.NewTicker(auth.SweepInterval)
+	defer ticker.Stop()
+	epoch.RunSignOutSweep(ctx, ticker.C, time.Now, logger)
 }
 
 // apiVerifier admits a request whose session verifies as any member,

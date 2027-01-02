@@ -113,10 +113,10 @@ type Handlers struct {
 	// request supplies.
 	ConsumeLink http.Handler
 
-	// SignOut clears the session cookie. It does not revoke the
-	// session: sessions are stateless, so a copy of the cookie taken
-	// before sign-out keeps working until its own expiry or until the
-	// member's revocation epoch is bumped.
+	// SignOut ends the session its cookie carries, refreshed copies
+	// included, and clears the cookie. The member's other sessions stay.
+	// When the session cannot be recorded as ended, it answers 500 and
+	// keeps the cookie. A request with no valid session only clears it.
 	SignOut http.Handler
 }
 
@@ -449,16 +449,36 @@ func (h *endpoints) consume(ctx context.Context, now time.Time, token string) (s
 
 // signOut caps and reads its body like every auth endpoint, though at
 // the body cap's registered ceiling rather than its value in force,
-// then clears the session cookie. See [Handlers.SignOut] for what it
-// does not do.
+// then records the session as signed out and clears its cookie. The
+// record comes before the answer, so no member reads "signed out" while a
+// copy of the cookie still verifies.
 func (h *endpoints) signOut(w http.ResponseWriter, r *http.Request) {
 	log := h.cfg.Logger.With("client_ip", h.cfg.ClientIP(r))
 	if !readForm(w, r, requestBodyCapCeiling, log) {
 		return
 	}
+	if err := h.endSession(r); err != nil {
+		log.Error("auth sign-out failed", "reason", err.Error())
+		writeAnswer(w, http.StatusInternalServerError, answer{Outcome: outcomeFailed})
+		return
+	}
 	http.SetCookie(w, clearSessionCookie())
 	log.Info("auth signed out")
 	writeAnswer(w, http.StatusOK, answer{Outcome: outcomeSignedOut})
+}
+
+// endSession records r's session as signed out. Only a cookie that
+// verifies names a session, so any other leaves nothing to end.
+func (h *endpoints) endSession(r *http.Request) error {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return nil
+	}
+	sess, err := authenticateSession(h.cfg.SessionSecret, h.cfg.PreviousSessionSecret, cookie.Value)
+	if err != nil {
+		return nil
+	}
+	return h.cfg.Epoch.recordSignOut(sess)
 }
 
 // readForm caps r's body at bodyCap and parses it, answering the

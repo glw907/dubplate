@@ -33,12 +33,13 @@ var errEpochBackward = errors.New("revocation epoch would move backward")
 // label, so a record is read with the meanings it was written under.
 const epochRecordVersion = "dubplate-epoch-1"
 
-const epochRecordFieldCount = 2
+const timeRecordFieldCount = 2
 
-// An EpochStore is the set of revocation epochs, one record per
-// normalized login address under the auth dir's epoch subdirectory. A
-// revocation is stamped on the person, so it is keyed on the address a
-// credential carries.
+// An EpochStore holds the two ways a session ends before it expires. A
+// revocation epoch is stamped on the person, one record per normalized
+// login address under the auth dir's epoch subdirectory, and refuses
+// every session and link that address carried until then. A sign-out
+// record refuses one session and sits in the signout subdirectory.
 type EpochStore struct {
 	authDir *Dir
 	logger  *slog.Logger
@@ -47,7 +48,7 @@ type EpochStore struct {
 	mu sync.Mutex
 }
 
-// NewEpochStore returns the revocation-epoch store under authDir. It
+// NewEpochStore returns the epoch and sign-out store under authDir. It
 // logs a refused backward bump through logger.
 func NewEpochStore(authDir *Dir, logger *slog.Logger) *EpochStore {
 	return &EpochStore{authDir: authDir, logger: logger}
@@ -106,7 +107,7 @@ func (e *EpochStore) advance(normalized string, epoch time.Time) error {
 		return err
 	}
 	return atomicfile.WriteStream(path, filePerm, func(w io.Writer) error {
-		_, err := w.Write(epochRecord(epoch))
+		_, err := w.Write(timeRecord(epochRecordVersion, epoch))
 		return err
 	})
 }
@@ -133,7 +134,7 @@ func (e *EpochStore) readNormalized(normalized string) (time.Time, bool, error) 
 		}
 		return time.Time{}, false, fmt.Errorf("read epoch: %w", err)
 	}
-	epoch, err := parseEpochRecord(data)
+	epoch, err := parseTimeRecord(epochRecordVersion, data)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("read epoch: %w", err)
 	}
@@ -183,18 +184,20 @@ func (e *EpochStore) revokedAt(address string, t time.Time) (bool, error) {
 	return ok && !t.After(epoch), nil
 }
 
-func epochRecord(epoch time.Time) []byte {
-	return fmt.Appendf(nil, "%s %d\n", epochRecordVersion, epoch.Unix())
+// timeRecord renders a record that holds one time: its layout's version
+// label, then the Unix second.
+func timeRecord(version string, t time.Time) []byte {
+	return fmt.Appendf(nil, "%s %d\n", version, t.Unix())
 }
 
-func parseEpochRecord(data []byte) (time.Time, error) {
+func parseTimeRecord(version string, data []byte) (time.Time, error) {
 	fields := strings.Fields(string(data))
-	if len(fields) != epochRecordFieldCount || fields[0] != epochRecordVersion {
-		return time.Time{}, fmt.Errorf("epoch record: unparseable")
+	if len(fields) != timeRecordFieldCount || fields[0] != version {
+		return time.Time{}, fmt.Errorf("%s record: unparseable", version)
 	}
 	seconds, err := strconv.ParseInt(fields[1], 10, 64)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("epoch record: unparseable: %w", err)
+		return time.Time{}, fmt.Errorf("%s record: unparseable: %w", version, err)
 	}
 	return time.Unix(seconds, 0).UTC(), nil
 }

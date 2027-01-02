@@ -66,7 +66,7 @@ func dirStatus(cfg *config.Config, euid int) (status string, failed bool) {
 	} else if int(st.Uid) != euid {
 		problems = append(problems, fmt.Sprintf("%s is owned by uid %d, want uid %d", root, st.Uid, euid))
 	}
-	for _, name := range []string{nonceSubdir, epochSubdir} {
+	for _, name := range recordSubdirs {
 		sub := filepath.Join(root, name)
 		_, err := os.Stat(sub)
 		switch {

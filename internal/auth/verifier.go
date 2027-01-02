@@ -91,6 +91,9 @@ func (m *MagicLinkVerifier) VerifyIdentity(r *http.Request, now time.Time, sameO
 	if err := m.epoch.checkSession(sess); err != nil {
 		return VerifiedIdentity{}, fmt.Errorf("verify identity: %w", err)
 	}
+	if err := m.epoch.checkSignOut(sess); err != nil {
+		return VerifiedIdentity{}, fmt.Errorf("verify identity: %w", err)
+	}
 	member, err := m.roster.Lookup(r.Context(), sess.Address)
 	if err != nil {
 		return VerifiedIdentity{}, fmt.Errorf("verify identity: %w", err)

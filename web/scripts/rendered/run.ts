@@ -6174,7 +6174,6 @@ interface SignOutCase {
 }
 
 const SIGN_OUT_CASES: SignOutCase[] = [
-  { id: 'header/sign-out/signed-out', mode: 'real', stays: null },
   { id: 'header/sign-out/network-failure', mode: 'abort', stays: NETWORK_FAILURE },
   { id: 'header/sign-out/cross-origin', mode: { status: 403, contentType: 'text/plain', body: 'Forbidden' }, stays: CROSS_ORIGIN_REFUSED },
   // The outcome alone is not enough: a non-2xx answer that names it
@@ -6193,7 +6192,10 @@ const SIGN_OUT_CASES: SignOutCase[] = [
     id: 'header/sign-out/not-found',
     mode: { status: 404, contentType: 'text/html', body: '<html><body>Not Found</body></html>' },
     stays: AUTH_OUTCOMES.failed
-  }
+  },
+  // Last because the cases share one cookie, and the server refuses it
+  // once it has signed out.
+  { id: 'header/sign-out/signed-out', mode: 'real', stays: null }
 ];
 
 /**
