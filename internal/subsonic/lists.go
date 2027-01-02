@@ -217,13 +217,14 @@ type albumChild struct {
 // and its album's.
 func wireAlbumChild(a catalog.AlbumView) albumChild {
 	artist := wireID(a.Artist)
+	genre, genres := wireGenres(a.Genres)
 	return albumChild{
 		ID: a.ID.String(), Parent: artist, IsDir: true, Title: a.Title, Album: a.Title, Artist: a.ArtistName,
-		Year: a.Year, Genre: a.Genre, CoverArt: a.ID.String(), Duration: a.Duration, Created: wireTime(a.Admitted),
+		Year: a.Year, Genre: genre, CoverArt: a.ID.String(), Duration: a.Duration, Created: wireTime(a.Admitted),
 		ArtistID: artist, MediaType: "album", MusicBrainzID: a.MBID,
 		Artists: artistRefs(a.Artist, a.ArtistName), AlbumArtists: artistRefs(a.Artist, a.ArtistName),
 		DisplayAlbumArtist: a.ArtistName,
-		childAdditions:     newChildAdditions(a.Genre, a.ArtistName),
+		childAdditions:     newChildAdditions(genres, a.ArtistName),
 		item:               a.ID,
 	}
 }
@@ -310,8 +311,8 @@ func getRandomSongs(c *call) {
 	c.replySongs("randomSongs", list)
 }
 
-// getSongsByGenre answers a page of the tracks carrying genre. Its page
-// size is the count parameter.
+// getSongsByGenre answers a page of the songs on the albums that have
+// genre. Its page size is the count parameter.
 func getSongsByGenre(c *call) {
 	genre := c.query.Get("genre")
 	if genre == "" {

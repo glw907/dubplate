@@ -23,7 +23,7 @@ const (
 	// ByYear keeps the albums from FromYear to ToYear, sorted by year,
 	// descending when FromYear is the later year.
 	ByYear
-	// ByGenre keeps the albums with a track carrying Genre, by title.
+	// ByGenre keeps the albums that have Genre, by title.
 	ByGenre
 	// Random shuffles.
 	Random
@@ -41,8 +41,14 @@ var albumOrders = map[AlbumOrder]string{
 	Random:   `random()`,
 }
 
+// hasGenre keeps the albums a that have the genre or ticked style whose
+// [GenreKey] is its one parameter, whichever of the album's it is.
+const hasGenre = `EXISTS (SELECT 1 FROM album_genres ag JOIN genres g ON g.id = ag.genre_id
+	WHERE ag.album_id = a.id AND g.ticked = 1 AND g.name_key = ?)`
+
 // An AlbumQuery names one page of an album list. Folder, when not 0,
-// narrows the list to the collection with that wire id.
+// narrows the list to the collection with that wire id. Genre is a genre
+// or ticked style by name, in any spelling with the same [GenreKey].
 type AlbumQuery struct {
 	Order            AlbumOrder
 	Folder           int64
@@ -74,8 +80,8 @@ func AlbumList(ctx context.Context, h *store.Handle, v Viewer, q AlbumQuery) ([]
 		where += ` AND a.year BETWEEN ? AND ?`
 		args = append(args, min(q.FromYear, q.ToYear), max(q.FromYear, q.ToYear))
 	case ByGenre:
-		where += ` AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.genre = ?)`
-		args = append(args, q.Genre)
+		where += ` AND ` + hasGenre
+		args = append(args, GenreKey(q.Genre))
 	}
 	albums, err := store.QueryAll(ctx, h, scanAlbum, `SELECT `+albumColumns+`
 		FROM (`+page(`a.id`, `albums a`, where, order)+`) p JOIN albums a ON a.id = p.id ORDER BY p.n`,
@@ -88,8 +94,9 @@ func AlbumList(ctx context.Context, h *store.Handle, v Viewer, q AlbumQuery) ([]
 
 // A SongQuery names one page of a song list. Folder, when not 0, narrows
 // the list to the collection with that wire id; Genre, when set, to the
-// tracks carrying it; FromYear and ToYear, when set, to the tracks whose
-// album's year is in the range they bound.
+// tracks of the albums that have it, as in an [AlbumQuery]; FromYear and
+// ToYear, when set, to the tracks whose album's year is in the range they
+// bound.
 type SongQuery struct {
 	Folder           int64
 	Size, Offset     int
@@ -115,8 +122,8 @@ func songList(ctx context.Context, h *store.Handle, v Viewer, q SongQuery, order
 	}
 	where := `t.collection_id IN (` + scope + `)`
 	if q.Genre != "" {
-		where += ` AND t.genre = ?`
-		args = append(args, q.Genre)
+		where += ` AND ` + hasGenre
+		args = append(args, GenreKey(q.Genre))
 	}
 	if q.FromYear != nil {
 		where += ` AND a.year >= ?`
