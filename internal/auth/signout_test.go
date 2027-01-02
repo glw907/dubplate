@@ -30,14 +30,12 @@ func newSignOutFixture(t *testing.T) signOutFixture {
 	)
 	logs := newLogCapture()
 	h := NewHandlers(HandlersConfig{
-		Config: Config{
-			SessionSecret:         []byte(currentFixture),
-			PreviousSessionSecret: []byte(previousFixture),
-		},
-		Epoch:    fx.epoch,
-		ClientIP: func(*http.Request) string { return peerIP },
-		Now:      func() time.Time { return verifierBirth.Add(2 * time.Hour) },
-		Logger:   slog.New(slog.NewJSONHandler(logs, nil)),
+		SessionSecret:         []byte(currentFixture),
+		PreviousSessionSecret: []byte(previousFixture),
+		Epoch:                 fx.epoch,
+		ClientIP:              func(*http.Request) string { return peerIP },
+		Now:                   func() time.Time { return verifierBirth.Add(2 * time.Hour) },
+		Logger:                slog.New(slog.NewJSONHandler(logs, nil)),
 	})
 	return signOutFixture{verifierFixture: fx, signOut: h.SignOut, logs: logs, folder: filepath.Join(fx.dir, "auth", "signout")}
 }
