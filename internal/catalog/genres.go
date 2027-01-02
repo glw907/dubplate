@@ -143,8 +143,8 @@ func addAlbumGenres(ctx context.Context, tx *store.Tx, album id.ID, g musicbrain
 
 // genresColumn is g as the JSON text albums.mb_genres stores, or nil,
 // which stores NULL, for an album with no release. An empty list is
-// written [] and never null, so a release with no names reads apart from
-// an album no one has asked about.
+// written [] and never null. A match stored before matches carried genres
+// has two empty lists, as a release with no names has.
 func genresColumn(g *musicbrainz.Genres) (any, error) {
 	if g == nil {
 		return nil, nil

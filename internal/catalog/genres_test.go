@@ -96,6 +96,8 @@ func TestGenrePick(t *testing.T) {
 			[]string{"Rock", "Pop", "Heavy Metal", "Metal"}},
 		{"a dropped genre takes its styles along", votes{{Name: "rock", Count: 10}, {Name: "trip hop", Count: 2}},
 			[]string{"Rock"}},
+		{"a dropped genre's style does not set the third", votes{{Name: "rock", Count: 10}, {Name: "hard rock", Count: 1}, {Name: "trip hop", Count: 4}},
+			[]string{"Rock", "Hard Rock"}},
 		{"six styles at most", votes{{Name: "house", Count: 5}, {Name: "techno", Count: 5}, {Name: "ambient", Count: 5},
 			{Name: "trance", Count: 5}, {Name: "electro", Count: 5}, {Name: "idm", Count: 5}, {Name: "downtempo", Count: 5}},
 			[]string{"Electronic", "Ambient", "Downtempo", "Electro", "House", "IDM", "Techno"}},
