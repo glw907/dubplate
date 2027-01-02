@@ -334,24 +334,11 @@ type album struct {
 	memberFields
 }
 
-// releaseTypes maps a kind to MusicBrainz's lowercase name for it. A kind
-// with no row is spelled the same in both. MusicBrainz has no type for a
-// song on its own, so one goes out as a single.
-var releaseTypes = map[string]string{
-	"dj_mix":      "dj-mix",
-	"mixtape":     "mixtape/street",
-	"remixes":     "remix",
-	"song":        "single",
-	"spoken_word": "spokenword",
-}
-
 // releaseTypesOf is a's kinds as release types, the main one first.
 func releaseTypesOf(a catalog.AlbumView) []string {
-	types := append([]string{a.Kind}, a.OtherKinds...)
-	for i, kind := range types {
-		if t, ok := releaseTypes[kind]; ok {
-			types[i] = t
-		}
+	types := []string{catalog.ReleaseType(a.Kind)}
+	for _, kind := range a.OtherKinds {
+		types = append(types, catalog.ReleaseType(kind))
 	}
 	return types
 }
