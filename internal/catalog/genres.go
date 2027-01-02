@@ -130,6 +130,12 @@ func FillGenres(ctx context.Context, tx *store.Tx, album id.ID) error {
 	if err != nil {
 		return err
 	}
+	return writeAlbumGenres(ctx, tx, album, ids)
+}
+
+// writeAlbumGenres puts ids, in their order, in place of the genres and
+// styles album has.
+func writeAlbumGenres(ctx context.Context, tx *store.Tx, album id.ID, ids []int64) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM album_genres WHERE album_id = ?`, album); err != nil {
 		return fmt.Errorf("clear the genres of album %s: %w", album, err)
 	}

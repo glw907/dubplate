@@ -90,6 +90,10 @@ var privileges = map[Op]Privilege{
 	OpMoveAlbum:     PrivilegeAdmin,
 	OpRetryStopped:  PrivilegeAdmin,
 	OpDropStopped:   PrivilegeAdmin,
+
+	OpListGenres:     PrivilegeAdmin,
+	OpAddGenre:       PrivilegeAdmin,
+	OpSetStyleTicked: PrivilegeAdmin,
 }
 
 // PrivilegeOf returns the privilege op requires and reports whether op

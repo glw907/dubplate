@@ -50,6 +50,9 @@ func TestPrivilegeOf(t *testing.T) {
 		{OpMoveAlbum, PrivilegeAdmin, true},
 		{OpRetryStopped, PrivilegeAdmin, true},
 		{OpDropStopped, PrivilegeAdmin, true},
+		{OpListGenres, PrivilegeAdmin, true},
+		{OpAddGenre, PrivilegeAdmin, true},
+		{OpSetStyleTicked, PrivilegeAdmin, true},
 		{"start_backup", 0, false},
 		{"job_status", 0, false},
 		{"cancel_job", 0, false},
@@ -177,6 +180,26 @@ func TestQueueOperationNames(t *testing.T) {
 	for got, literal := range want {
 		if string(got) != literal {
 			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+	}
+}
+
+// TestGenreOperationNames pins the genre operations' wire names as
+// literals, each an admin's: a client posts to each one.
+//
+// Mutation: member-allowed, a genre operation takes a member.
+func TestGenreOperationNames(t *testing.T) {
+	want := map[Op]string{
+		OpListGenres:     "list_genres",
+		OpAddGenre:       "add_genre",
+		OpSetStyleTicked: "set_style_ticked",
+	}
+	for got, literal := range want {
+		if string(got) != literal {
+			t.Errorf("operation constant = %q, want %q", got, literal)
+		}
+		if p, ok := PrivilegeOf(Op(literal)); !ok || p != PrivilegeAdmin {
+			t.Errorf("PrivilegeOf(%q) = %v, %t, want an admin's", literal, p, ok)
 		}
 	}
 }

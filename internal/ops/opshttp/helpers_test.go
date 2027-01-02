@@ -484,6 +484,7 @@ type fixture struct {
 	notes    *fakeNotes
 	queue    *fakeQueue
 	repairs  *fakeRepairs
+	genres   *fakeGenres
 	verified int
 	log      *bytes.Buffer
 }
@@ -501,13 +502,14 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 		notes:   &fakeNotes{answers: noteSuccesses()},
 		queue:   &fakeQueue{answers: queueSuccesses()},
 		repairs: &fakeRepairs{answers: repairSuccesses()},
+		genres:  &fakeGenres{answers: genreSuccesses()},
 		log:     &bytes.Buffer{},
 	}
 	verify := func(w http.ResponseWriter, r *http.Request) (identity.Actor, ops.Privilege, error) {
 		f.verified++
 		return decide(w, r)
 	}
-	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, f.notes, f.notes, f.queue, f.repairs, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
+	h, err := NewMount(f.admin, f.subs, f.pics, f.pass, f.pass, f.vol, f.lists, f.notes, f.notes, f.queue, f.repairs, f.genres, testPrefix(t), verify, slog.New(slog.NewTextHandler(f.log, nil)))
 	if err != nil {
 		t.Fatalf("NewMount: %v", err)
 	}
@@ -523,7 +525,7 @@ func newFixture(t *testing.T, decide Verifier) *fixture {
 // received.
 func operationCalls(f *fixture) int {
 	return len(f.admin.calls) + len(f.subs.calls) + len(f.pics.calls) + len(f.pass.calls) + len(f.vol.calls) + len(f.lists.calls) + len(f.notes.calls) +
-		len(f.queue.calls) + len(f.repairs.calls)
+		len(f.queue.calls) + len(f.repairs.calls) + len(f.genres.calls)
 }
 
 // do sends one request to target, which follows the mount's v1 base

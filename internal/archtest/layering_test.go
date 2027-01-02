@@ -37,7 +37,9 @@ type layer struct {
 // through it. The picture store sits below the gate and the shell that
 // mount its route, and above intake and the engine, whose facts it reads.
 // The catalog, which owns the library's rows, sits below intake, the
-// picture store, and every package that serves or configures a request.
+// picture store, and every package that serves or configures a request;
+// its genre list's operations live in internal/catalog/genreops, below
+// the music API and the server shell.
 // The music API reads no session, intake, operation, or web app code: it
 // authenticates by its own parameters and reads the library through its
 // owners. The app password store sits below the music API that signs in
@@ -93,6 +95,11 @@ var layers = []layer{
 		forbidden: internal(
 			"intake", "pictures", "auth$", "serve$", "ops", "settings$",
 		),
+	},
+	{
+		name:      "catalog/genreops",
+		pattern:   "./internal/catalog/genreops",
+		forbidden: internal("subsonic", "serve", "auth", "webapp"),
 	},
 	{
 		name:    "pictures",

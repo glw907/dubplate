@@ -54,7 +54,7 @@ func newPlaylistFixture(t *testing.T) *playlistFixture {
 	for name, user := range map[string]string{"ana": playAna, "ben": playBen, "carol": playCarol} {
 		who := identity.Identity{Address: name + "@example.com", UserID: identity.UserID(parseID(user)), Username: name + "_login", Channel: identity.ChannelCookie}
 		mounted, err := NewMount(&fakeAdmin{}, &fakeSubmissions{}, &fakePictures{}, &fakeAppPasswords{}, &fakeAppPasswords{}, &fakeVolume{},
-			service, &fakeNotes{}, &fakeNotes{}, &fakeQueue{}, &fakeRepairs{}, testPrefix(t), grant(who, ops.PrivilegeMember), slog.New(slog.DiscardHandler))
+			service, &fakeNotes{}, &fakeNotes{}, &fakeQueue{}, &fakeRepairs{}, &fakeGenres{}, testPrefix(t), grant(who, ops.PrivilegeMember), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatalf("NewMount: %v", err)
 		}

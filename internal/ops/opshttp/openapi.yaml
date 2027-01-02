@@ -1172,6 +1172,72 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /list_genres:
+    post:
+      operationId: list_genres
+      summary: List every genre and style.
+      description: >-
+        The rows come by id, an unticked style's included.
+      requestBody: { $ref: "#/components/requestBodies/Empty" }
+      responses:
+        "200":
+          description: The genre list.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListGenresResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /add_genre:
+    post:
+      operationId: add_genre
+      summary: Add a genre, or a style under one.
+      description: >-
+        A style is added ticked, and every album's genres are picked again. A
+        name that can't be used, or that a row already has, answers
+        invalid_request with the detail invalid_genre_name, and a list at its
+        limit answers genre_list_full. A genre_id that is not a genre's answers
+        invalid_request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddGenreRequest" }
+      responses:
+        "200":
+          description: The row added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddGenreResponse" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /set_style_ticked:
+    post:
+      operationId: set_style_ticked
+      summary: Tick or untick a style.
+      description: >-
+        No album changes. An id that is not a style's answers invalid_request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetStyleTickedRequest" }
+      responses:
+        "200":
+          description: The style's tick is set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Empty" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   requestBodies:
     Empty:
@@ -1286,6 +1352,8 @@ components:
                 - needs_release
                 - album_gone
                 - already_reported
+                - invalid_genre_name
+                - genre_list_full
             rejects: { $ref: "#/components/schemas/Rejects" }
             tracks: { $ref: "#/components/schemas/TrackCounts" }
             decided: { $ref: "#/components/schemas/Decided" }
@@ -2248,3 +2316,37 @@ components:
         album_id: { $ref: "#/components/schemas/AlbumID" }
         collection_id: { $ref: "#/components/schemas/CollectionID" }
         report_id: { $ref: "#/components/schemas/ReportID", description: "The report the move answers." }
+    Genre:
+      type: object
+      required: [id, name, ticked, albums]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        genre_id: { type: integer, format: int64, description: "The genre a style is under; absent for a genre." }
+        ticked: { type: boolean, description: "Always true of a genre." }
+        albums: { type: integer, minimum: 0, description: "How many albums the caller can see that have it." }
+    ListGenresResponse:
+      type: object
+      required: [genres]
+      properties:
+        genres:
+          type: array
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/Genre" }
+    AddGenreRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "At most 64 bytes." }
+        genre_id: { type: integer, format: int64, description: "The genre the style goes under; absent to add a genre." }
+    AddGenreResponse:
+      type: object
+      required: [genre]
+      properties:
+        genre: { $ref: "#/components/schemas/Genre" }
+    SetStyleTickedRequest:
+      type: object
+      required: [style_id, ticked]
+      properties:
+        style_id: { type: integer, format: int64 }
+        ticked: { type: boolean }
