@@ -138,7 +138,7 @@ func TestListWaitingAsks(t *testing.T) {
 	second := f.ask(t, "Augustus Pablo", "Unknown Dubplate", "", testNow+2*minute)
 	first := f.ask(t, "The Upsetters", "Black Ark Dubplates", "Which pressing is this?", testNow+minute)
 	third := f.ask(t, "", "", "", testNow+3*minute)
-	f.write(t, `UPDATE submissions SET entered_year = 1975, match_candidate = ? WHERE id = ?`,
+	f.write(t, `UPDATE submissions SET entered_year = 1975, entered_kind = 'live', match_candidate = ? WHERE id = ?`,
 		`{"release_id":"r-1","artist":"The Upsetters","album":"Vol. 2","closest":[
 			{"release_id":"r-1","artist":"The Upsetters","album":"Vol. 2","distance":0.2},
 			{"release_id":"r-2","artist":"Lee Perry","album":"Vol. 1","distance":0.4}]}`, first)
@@ -158,7 +158,7 @@ func TestListWaitingAsks(t *testing.T) {
 	at := func(minutes int64) time.Time { return store.TimeFromMicros(testNow + minutes*minute) }
 	want := ops.ListWaitingResponse{HoldDays: 7, Reports: []ops.WaitingReport{}, Stopped: []ops.StoppedAlbum{}, Asks: []ops.WaitingAsk{
 		{SubmissionID: first, Who: "Mara", AskedAt: at(1), Note: "Which pressing is this?", Artist: "The Upsetters",
-			Album: "Black Ark Dubplates", TrackCount: 2, EnteredArtist: "The Upsetters", EnteredAlbum: "Black Ark Dubplates", EnteredYear: &year,
+			Album: "Black Ark Dubplates", TrackCount: 2, EnteredArtist: "The Upsetters", EnteredAlbum: "Black Ark Dubplates", EnteredYear: &year, EnteredKind: "live",
 			Closest: []ops.ClosestRelease{{ReleaseID: "r-1", Artist: "The Upsetters", Album: "Vol. 2"}, {ReleaseID: "r-2", Artist: "Lee Perry", Album: "Vol. 1"}}},
 		{SubmissionID: second, Who: "Mara", AskedAt: at(2), Artist: "Augustus Pablo", Album: "Unknown Dubplate", TrackCount: 2,
 			EnteredArtist: "Augustus Pablo", EnteredAlbum: "Unknown Dubplate", Closest: []ops.ClosestRelease{}},

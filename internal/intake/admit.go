@@ -669,6 +669,7 @@ type admittedSubmission struct {
 	albumKey         []byte
 	artist, album    string
 	year             sql.NullInt64
+	kind             string
 	unit             gate.Unit
 	container        gate.Container
 	level            catalog.Level
@@ -705,11 +706,11 @@ var errSourceChanged = errors.New("a file changed since its hash was recorded")
 func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 	var s admittedSubmission
 	err := in.cfg.Store.QueryRow(ctx, `SELECT s.collection_id, c.root_path, s.user_id, s.source, coalesce(s.store_url, ''),
-		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, s.verdict_unit,
+		s.album_key, coalesce(s.entered_artist, ''), coalesce(s.entered_album, ''), s.entered_year, coalesce(s.entered_kind, ''), s.verdict_unit,
 		s.container, s.loudness, s.true_peak, coalesce(s.mb_release_id, ''), coalesce(s.match_candidate, ''), s.origin_dir
 		FROM submissions s JOIN collections c ON c.id = s.collection_id WHERE s.id = ? AND s.state = ?`,
 		sub, stateAccepted).Scan(&s.coll, &s.root, &s.user, &s.source, &s.storeURL, &s.albumKey, &s.artist, &s.album,
-		&s.year, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak, &s.release, &s.candidate, &s.origin)
+		&s.year, &s.kind, &s.unit, &s.container, &s.level.Loudness, &s.level.TruePeak, &s.release, &s.candidate, &s.origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s is not accepted", errWrongState, sub)
 	}
@@ -730,7 +731,7 @@ func (in *Intake) readBuild(ctx context.Context, sub id.ID) (*built, error) {
 
 	b := &built{sub: sub, root: string(s.root), album: catalog.Album{
 		Collection: s.coll, Submission: sub, User: s.user, Source: s.source, StoreURL: s.storeURL,
-		AlbumKey: s.albumKey, Title: strings.TrimSpace(s.album), Artist: strings.TrimSpace(s.artist), DiscTotal: 1,
+		AlbumKey: s.albumKey, Title: strings.TrimSpace(s.album), Artist: strings.TrimSpace(s.artist), Kind: s.kind, DiscTotal: 1,
 		Loudness: s.level.Loudness, TruePeak: s.level.TruePeak, OneTrack: s.unit == gate.UnitTrack,
 		OriginDir: string(s.origin),
 	}}

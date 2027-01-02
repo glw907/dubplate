@@ -253,7 +253,7 @@ var requestSamples = map[ops.Op]string{
 
 	ops.OpAskAdmin:    `{"submission_id":"` + testHandle + `","note":"A radio session."}`,
 	ops.OpNameRelease: `{"submission_id":"` + testHandle + `","release":"` + testRelease + `"}`,
-	ops.OpDecideAsk:   `{"submission_id":"` + testHandle + `","move":"unlisted","artist":"The Pines","album":"Live 1998","year":1998}`,
+	ops.OpDecideAsk:   `{"submission_id":"` + testHandle + `","move":"unlisted","artist":"The Pines","album":"Live 1998","year":1998,"entered_kind":"live"}`,
 
 	ops.OpListWaiting:   `{"submission_id":"` + testHandle + `"}`,
 	ops.OpFindAlbums:    `{"q":"super ape"}`,
@@ -488,6 +488,11 @@ func TestDocument_EnumerationsMatchTheCode(t *testing.T) {
 		t.Errorf("kind enum = %v, want the Kind constants %v", got, kinds)
 	}
 
+	entered := []string{"album", "ep", "single", "live", "compilation", "mixtape", "dj_mix", "soundtrack", "remixes", "demo", "spoken_word"}
+	if got := enumOf(t, d, "EnteredKind"); !sameSet(got, entered) {
+		t.Errorf("entered kind enum = %v, want %v", got, entered)
+	}
+
 	if d.operation(t, ops.OpRemoveMember).Responses.Status(http.StatusConflict) == nil {
 		t.Error("remove_member declares no 409 response")
 	}
@@ -683,7 +688,7 @@ func TestDocument_SchemasMatchTheGoTypes(t *testing.T) {
 	}
 	// Each of these has no struct of its own: a pattern-checked string, a
 	// nullable wrapper, or the error body the next block checks.
-	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID", "PlaylistID", "CoverHashes", "AlbumID", "TrackID", "ReportID", "CollectionID", "ReportKind"}
+	notStructs := []string{"Handle", "UserID", "SubmissionID", "NullableReason", "ErrorBody", "PictureHash", "NullableString", "AppPasswordID", "PlaylistID", "CoverHashes", "AlbumID", "TrackID", "ReportID", "CollectionID", "ReportKind", "EnteredKind"}
 	for name := range d.doc.Components.Schemas {
 		if _, ok := parity[name]; !ok && !slices.Contains(notStructs, name) {
 			t.Errorf("document schema %s has no Go type in the parity map", name)

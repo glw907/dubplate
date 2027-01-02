@@ -102,6 +102,7 @@ var migrationUndo = map[int][]string{
 	// share.
 	22: {"ALTER TABLE shares ADD COLUMN token BLOB NOT NULL DEFAULT x'00000000000000000000000000000000' CHECK (length(token) = 16)"},
 	23: {"DROP TRIGGER users_removal_ends_access"},
+	27: {"ALTER TABLE submissions DROP COLUMN entered_kind"},
 	26: {"ALTER TABLE albums DROP COLUMN mb_genres"},
 	25: {
 		"ALTER TABLE albums DROP COLUMN kind", "ALTER TABLE albums DROP COLUMN other_kinds",

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/glw907/dubplate/internal/id"
@@ -111,7 +112,7 @@ func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate
 		return n, ops.NewError(ops.CodeInvalidRequest, `route must be "" or "unlisted"`)
 	}
 	var err error
-	if n.entered, err = checkEntered(req.EnteredArtist, req.EnteredAlbum, req.EnteredYear, n.route == routeUnlisted); err != nil {
+	if n.entered, err = checkEntered(req.EnteredArtist, req.EnteredAlbum, req.EnteredYear, req.EnteredKind, n.route == routeUnlisted); err != nil {
 		return n, err
 	}
 	total := len(n.entered.artist) + len(n.entered.album)
@@ -133,10 +134,11 @@ func createNames(req ops.CreateSubmissionRequest, unit gate.Unit, container gate
 	return n, nil
 }
 
-// checkEntered checks an album's entered names and year, requiring both
-// names when required, and returns them trimmed of surrounding space.
-func checkEntered(artist, album string, year *int, required bool) (entered, error) {
-	form := entered{year: year}
+// checkEntered checks an album's entered names, year, and kind, requiring
+// both names when required, and returns the names trimmed of surrounding
+// space.
+func checkEntered(artist, album string, year *int, kind string, required bool) (entered, error) {
+	form := entered{year: year, kind: kind}
 	var err error
 	if form.artist, err = artistField.check(artist, required); err != nil {
 		return entered{}, err
@@ -147,6 +149,9 @@ func checkEntered(artist, album string, year *int, required bool) (entered, erro
 	if year != nil && (*year < 1000 || *year > 9999) {
 		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_year must be from 1000 to 9999").
 			WithDetail(ops.DetailEnteredYear)
+	}
+	if kind != "" && !slices.Contains(enteredKinds, kind) {
+		return entered{}, ops.NewError(ops.CodeInvalidRequest, "entered_kind must be one of "+strings.Join(enteredKinds, ", "))
 	}
 	return form, nil
 }
@@ -218,7 +223,7 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 		var ask askColumn
 		var sum ops.SubmissionSummary
 		if err := rows.Scan(&sum.SubmissionID, &sum.State, &sum.VerdictUnit, &createdAt, &updatedAt,
-			&sum.Artist, &sum.Album, &sum.Route, &sum.TrackCount, &candidate,
+			&sum.Artist, &sum.Album, &sum.Route, &sum.EnteredKind, &sum.TrackCount, &candidate,
 			&named.id, &named.release, &sum.NamedDropped,
 			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt, &sum.NotAddedBy); err != nil {
 			return sum, err
@@ -232,7 +237,7 @@ func (s *Service) ListSubmissions(ctx context.Context, actor identity.Actor, _ o
 		sum.MissingCount = len(missing)
 		sum.NamedRelease, err = named.read()
 		return sum, err
-	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
+	}, `SELECT s.id, s.state, s.verdict_unit, s.created_at, s.updated_at, `+shownColumns+`, coalesce(s.entered_kind, ''), `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
 		WHERE s.user_id = ? ORDER BY s.created_at DESC, s.id DESC`, uploader)
 	if err != nil {
@@ -313,7 +318,7 @@ func (s *Service) RetrySubmission(ctx context.Context, actor identity.Actor, req
 
 // RouteUnlisted implements [ops.Submissions].
 func (s *Service) RouteUnlisted(ctx context.Context, actor identity.Actor, req ops.RouteUnlistedRequest) (ops.RouteUnlistedResponse, error) {
-	form, err := checkEntered(req.EnteredArtist, req.EnteredAlbum, req.EnteredYear, true)
+	form, err := checkEntered(req.EnteredArtist, req.EnteredAlbum, req.EnteredYear, req.EnteredKind, true)
 	if err != nil {
 		return ops.RouteUnlistedResponse{}, err
 	}
@@ -379,11 +384,11 @@ func (s *Service) status(ctx context.Context, uploader identity.UserID, sub id.I
 	var named namedColumn
 	var ask askColumn
 	err := s.subs.store.QueryRow(ctx, `SELECT s.state, s.verdict_unit, s.container, s.source, s.collection_id,
-		s.created_at, s.updated_at, `+shownColumns+`, `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
+		s.created_at, s.updated_at, `+shownColumns+`, coalesce(s.entered_kind, ''), `+countColumns+`, `+namedColumns+`, `+askColumns+`, `+notAddedByColumn+`
 		FROM submissions s JOIN collections c ON c.id = s.collection_id`+askJoin+`
 		WHERE s.id = ? AND s.user_id = ?`, sub, uploader).
 		Scan(&out.State, &out.VerdictUnit, &out.Container, &out.Source, &coll, &createdAt, &updatedAt,
-			&out.Artist, &out.Album, &out.Route, &out.TrackCount, &candidate,
+			&out.Artist, &out.Album, &out.Route, &out.EnteredKind, &out.TrackCount, &candidate,
 			&named.id, &named.release, &out.NamedDropped,
 			&ask.openedAt, &ask.note, &ask.outcome, &ask.by, &ask.answer, &ask.closedAt, &out.NotAddedBy)
 	if errors.Is(err, sql.ErrNoRows) {

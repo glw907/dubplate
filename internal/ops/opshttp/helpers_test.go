@@ -349,6 +349,7 @@ var testSubmission = ops.GetSubmissionResponse{
 	SubmissionID: testID,
 	State:        "rejected",
 	VerdictUnit:  "album",
+	EnteredKind:  "live",
 	Container:    "files",
 	Source:       "vinyl",
 	CreatedAt:    annAnchor,

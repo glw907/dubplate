@@ -331,6 +331,7 @@ var migrationHashes = map[string]string{
 	"0024_decision_queue.sql":      "24bb7ab029c897b402f9f6c4d5d193b94e006904d2a07e0f8fdfab4a4b08397a", // a file hash; gitleaks:allow
 	"0025_album_kinds.sql":         "694a9cf77456e24c819257279182cc0b0a5e732663a8daf0edc8c765e9770b78", // a file hash; gitleaks:allow
 	"0026_genres.sql":              "7e92f417e0121705590eb2cae48546a6c3a904faa1996fbb9b4469cb6fecd3bb", // a file hash; gitleaks:allow
+	"0027_entered_kind.sql":        "5c7dc07bffc5d66ae4dd5bac96e6a3f31ea165ccfba9d7352346ec5adc28dc44", // a file hash; gitleaks:allow
 }
 
 // TestSchemaMigrationHashPins asserts readMigrations, which every

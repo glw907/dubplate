@@ -47,7 +47,8 @@ type ListWaitingResponse struct {
 //
 // Artist and Album are the names a [SubmissionSummary] gives the upload.
 // EnteredArtist and EnteredAlbum are the ones the member entered, empty
-// when they entered none. Closest are the releases the matcher found
+// when they entered none, and EnteredKind is the kind of album they said it
+// is, empty likewise. Closest are the releases the matcher found
 // nearest, the best first. DroppedBy is the display name of the admin
 // whose named release the matcher could not take, and empty otherwise.
 type WaitingAsk struct {
@@ -61,6 +62,7 @@ type WaitingAsk struct {
 	EnteredArtist string           `json:"entered_artist"`
 	EnteredAlbum  string           `json:"entered_album"`
 	EnteredYear   *int             `json:"entered_year,omitempty"`
+	EnteredKind   string           `json:"entered_kind,omitempty"`
 	Closest       []ClosestRelease `json:"closest"`
 	DroppedBy     string           `json:"dropped_by,omitempty"`
 }
