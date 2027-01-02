@@ -106,6 +106,9 @@ func browseLibrary(t *testing.T) (h *store.Handle, artist, matched, unlisted, tr
 					return err
 				}
 			}
+			if err := catalog.FillGenres(ctx, tx, al.a.ID); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

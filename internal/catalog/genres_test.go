@@ -156,9 +156,9 @@ func TestFileGenreStep(t *testing.T) {
 		genre       string
 	}
 	named := func(album, artist string) *musicbrainz.Genres {
-		g := &musicbrainz.Genres{Album: []musicbrainz.GenreCount{{Name: album, Count: 3}}}
+		g := &musicbrainz.Genres{Album: []musicbrainz.GenreCount{{Name: album, Count: 1}}}
 		if artist != "" {
-			g.Artist = []musicbrainz.GenreCount{{Name: artist, Count: 2}}
+			g.Artist = []musicbrainz.GenreCount{{Name: artist, Count: 1}}
 		}
 		return g
 	}
