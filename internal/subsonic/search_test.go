@@ -257,11 +257,11 @@ func TestSearch(t *testing.T) {
 			json: r(`"searchResult3":{"artist":[{"id":"{bjork}","name":"Björk","coverArt":"{bjork}","albumCount":1,"musicBrainzId":"",`+
 				`"sortName":"Björk"}],"album":[{"id":"{homogenic}","name":"Homogenic","artist":"Björk","artistId":"{bjork}",`+
 				`"coverArt":"{homogenic}","songCount":3,"duration":3,"created":"2023-11-14T22:18:20Z","version":"","genres":[],`+
-				`"musicBrainzId":"","discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":[],"recordLabels":[],`+
+				`"musicBrainzId":"","discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":["album"],"isCompilation":false,"recordLabels":[],`+
 				`"moods":[],"artists":[{"id":"{bjork}","name":"Björk"}],"displayArtist":"Björk","explicitStatus":""}],"song":[]}`, ids...),
 			xml: r(`<searchResult3><artist id="{bjork}" name="Björk" coverArt="{bjork}" albumCount="1" sortName="Björk"></artist>`+
 				`<album id="{homogenic}" name="Homogenic" artist="Björk" artistId="{bjork}" coverArt="{homogenic}" songCount="3" duration="3" `+
-				`created="2023-11-14T22:18:20Z" displayArtist="Björk"><artists id="{bjork}" name="Björk"></artists></album>`+
+				`created="2023-11-14T22:18:20Z" isCompilation="false" displayArtist="Björk"><releaseTypes>album</releaseTypes><artists id="{bjork}" name="Björk"></artists></album>`+
 				`</searchResult3>`, ids...),
 		},
 		{

@@ -194,15 +194,17 @@ func (d itemDate) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeElement(plain(d), start)
 }
 
-// The library holds no record labels, disc titles, contributors, works,
-// or movements, so these lists are always empty.
+// discTitle is a DiscTitle.
+type discTitle struct {
+	Disc  int    `json:"disc" xml:"disc,attr"`
+	Title string `json:"title" xml:"title,attr"`
+}
+
+// The library holds no record labels, contributors, works, or movements,
+// so these lists are always empty.
 type (
 	recordLabel struct {
 		Name string `json:"name" xml:"name,attr"`
-	}
-	discTitle struct {
-		Disc  int    `json:"disc" xml:"disc,attr"`
-		Title string `json:"title" xml:"title,attr"`
 	}
 	contributor struct {
 		Role   string    `json:"role" xml:"role,attr"`
@@ -322,6 +324,7 @@ type album struct {
 	OriginalReleaseDate itemDate      `json:"originalReleaseDate" xml:"originalReleaseDate"`
 	ReleaseDate         itemDate      `json:"releaseDate" xml:"releaseDate"`
 	ReleaseTypes        []string      `json:"releaseTypes" xml:"releaseTypes"`
+	IsCompilation       bool          `json:"isCompilation" xml:"isCompilation,attr"`
 	RecordLabels        []recordLabel `json:"recordLabels" xml:"recordLabels"`
 	Moods               []string      `json:"moods" xml:"moods"`
 	Artists             []artistRef   `json:"artists" xml:"artists"`
@@ -329,6 +332,37 @@ type album struct {
 	ExplicitStatus      string        `json:"explicitStatus" xml:"explicitStatus,attr,omitempty"`
 
 	memberFields
+}
+
+// releaseTypes maps a kind to MusicBrainz's lowercase name for it. A kind
+// with no row is spelled the same in both. MusicBrainz has no type for a
+// song on its own, so one goes out as a single.
+var releaseTypes = map[string]string{
+	"dj_mix":      "dj-mix",
+	"mixtape":     "mixtape/street",
+	"remixes":     "remix",
+	"song":        "single",
+	"spoken_word": "spokenword",
+}
+
+// releaseTypesOf is a's kinds as release types, the main one first.
+func releaseTypesOf(a catalog.AlbumView) []string {
+	types := append([]string{a.Kind}, a.OtherKinds...)
+	for i, kind := range types {
+		if t, ok := releaseTypes[kind]; ok {
+			types[i] = t
+		}
+	}
+	return types
+}
+
+// discTitlesOf is ds as a list of disc titles, empty for none.
+func discTitlesOf(ds []catalog.DiscTitle) []discTitle {
+	out := make([]discTitle, len(ds))
+	for i, d := range ds {
+		out[i] = discTitle(d)
+	}
+	return out
 }
 
 func wireAlbum(a catalog.AlbumView) album {
@@ -342,8 +376,8 @@ func wireAlbum(a catalog.AlbumView) album {
 		ID: a.ID.String(), Name: a.Title, Artist: a.ArtistName, ArtistID: wireID(a.Artist), CoverArt: a.ID.String(),
 		SongCount: a.SongCount, Duration: a.Duration, Created: wireTime(a.Admitted),
 		Year: a.Year, Genre: a.Genre, Genres: genresOf(a.Genre), MusicBrainzID: a.MBID,
-		DiscTitles: []discTitle{}, OriginalReleaseDate: original, ReleaseTypes: []string{},
-		RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
+		DiscTitles: discTitlesOf(a.DiscTitles), OriginalReleaseDate: original, ReleaseTypes: releaseTypesOf(a),
+		IsCompilation: a.Compilation, RecordLabels: []recordLabel{}, Moods: []string{}, Artists: artistRefs(a.Artist, a.ArtistName),
 		DisplayArtist: a.ArtistName, item: a.ID,
 	}
 }

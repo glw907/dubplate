@@ -101,7 +101,9 @@ func Artists(ctx context.Context, h *store.Handle, v Viewer, folder int64) ([]Ar
 // is in whole seconds. Year, Month, and Day are the original release
 // date, or the matched release's own where MusicBrainz gives no original,
 // each 0 where the album has none. Genre, its first track's that carries
-// one, and MBID are empty where it has none.
+// one, and MBID are empty where it has none. Kind is the main
+// kind as the row stores it, and OtherKinds the rest in the order they
+// are shown. Compilation reports a release credited to Various Artists.
 type AlbumView struct {
 	ID, Artist          id.ID
 	Title, ArtistName   string
@@ -109,6 +111,10 @@ type AlbumView struct {
 	Admitted            time.Time
 	Year, Month, Day    int
 	Genre, MBID         string
+	Kind                string
+	OtherKinds          []string
+	Compilation         bool
+	DiscTitles          []DiscTitle
 }
 
 // albumColumns are an AlbumView's columns over albums a. A track's
@@ -120,15 +126,25 @@ const albumColumns = `a.id,
 	(SELECT coalesce(sum((t.samples + t.sample_rate / 2) / nullif(t.sample_rate, 0)), 0) FROM tracks t WHERE t.album_id = a.id),
 	a.admitted_at, coalesce(a.year, 0), coalesce(a.month, 0), coalesce(a.day, 0),
 	coalesce((SELECT t.genre FROM tracks t WHERE t.album_id = a.id AND t.genre IS NOT NULL ORDER BY t.disc, t.track LIMIT 1), ''),
-	coalesce(a.mb_release_id, '')`
+	coalesce(a.mb_release_id, ''), a.kind, a.other_kinds, a.compilation, a.disc_titles`
 
 func scanAlbum(rows *sql.Rows) (AlbumView, error) {
 	var a AlbumView
 	var admitted int64
+	var others, discs string
 	err := rows.Scan(&a.ID, &a.Artist, &a.Title, &a.ArtistName, &a.SongCount, &a.Duration, &admitted,
-		&a.Year, &a.Month, &a.Day, &a.Genre, &a.MBID)
+		&a.Year, &a.Month, &a.Day, &a.Genre, &a.MBID, &a.Kind, &others, &a.Compilation, &discs)
+	if err != nil {
+		return a, err
+	}
+	if err := json.Unmarshal([]byte(others), &a.OtherKinds); err != nil {
+		return a, fmt.Errorf("decode album %s's other kinds: %w", a.ID, err)
+	}
+	if err := json.Unmarshal([]byte(discs), &a.DiscTitles); err != nil {
+		return a, fmt.Errorf("decode album %s's disc titles: %w", a.ID, err)
+	}
 	a.Admitted = store.TimeFromMicros(admitted)
-	return a, err
+	return a, nil
 }
 
 // ArtistAlbums returns artist and the albums crediting it that v can

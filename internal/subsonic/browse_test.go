@@ -63,11 +63,11 @@ func TestBrowse(t *testing.T) {
 	blueJSON := r(`"id":"{blue}","name":"Blue Train","artist":"John Coltrane","artistId":"{coltrane}","coverArt":"{blue}",`+
 		`"songCount":2,"duration":500,"created":"2023-11-14T22:13:20Z","year":1957,"genre":"Jazz","version":"",`+
 		`"genres":[{"name":"Jazz"}],"musicBrainzId":"`+blueTrainMBID+`","discTitles":[],"originalReleaseDate":{"year":1957},`+
-		`"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"releaseDate":{},"releaseTypes":["album"],"isCompilation":false,"recordLabels":[],"moods":[],`+
 		`"artists":[{"id":"{coltrane}","name":"John Coltrane"}],"displayArtist":"John Coltrane","explicitStatus":""`, ids...)
 	demoJSON := r(`"id":"{demo}","name":"Demo Tape","artist":"Night Owls","artistId":"{owls}","coverArt":"{demo}",`+
 		`"songCount":1,"duration":61,"created":"2023-11-14T22:15:00Z","version":"","genres":[],"musicBrainzId":"",`+
-		`"discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":[],"recordLabels":[],"moods":[],`+
+		`"discTitles":[],"originalReleaseDate":{},"releaseDate":{},"releaseTypes":["album"],"isCompilation":false,"recordLabels":[],"moods":[],`+
 		`"artists":[{"id":"{owls}","name":"Night Owls"}],"displayArtist":"Night Owls","explicitStatus":""`, ids...)
 	// emptyAdditions are a Child's additions the fixture holds nothing for.
 	const emptyAdditions = `"bpm":0,"comment":"","isrc":[],`
@@ -139,7 +139,7 @@ func TestBrowse(t *testing.T) {
 			query: "getAlbum?id=" + l.demoTape.String(),
 			json:  `"album":{` + demoJSON + `,"song":[` + demo1JSON + `]}`,
 			xml: r(`<album id="{demo}" name="Demo Tape" artist="Night Owls" artistId="{owls}" coverArt="{demo}" songCount="1" duration="61" `+
-				`created="2023-11-14T22:15:00Z" displayArtist="Night Owls"><artists id="{owls}" name="Night Owls"></artists>`+
+				`created="2023-11-14T22:15:00Z" isCompilation="false" displayArtist="Night Owls"><releaseTypes>album</releaseTypes><artists id="{owls}" name="Night Owls"></artists>`+
 				`<song id="{demo1}" parent="{demo}" isDir="false" title="Hoot" album="Demo Tape" artist="Night Owls" track="1" coverArt="{demo}" `+
 				`size="4410000" contentType="audio/flac" suffix="flac" duration="61" bitRate="578" bitDepth="24" samplingRate="48000" channelCount="1" `+
 				`discNumber="1" created="2023-11-14T22:15:00Z" albumId="{demo}" artistId="{owls}" type="music" mediaType="song" `+
